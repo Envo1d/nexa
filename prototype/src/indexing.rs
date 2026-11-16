@@ -89,8 +89,13 @@ struct Scan<'a> {
     traversal_errors: u64,
 }
 
-/// Indexes the configured Library root and refreshes the existing collections.
-pub(crate) fn scan(paths: &Paths, config: &Config, kind: SourceKind) -> Result<ScanStatus, String> {
+/// Indexes one source and reports committed-batch progress to the caller.
+pub(crate) fn scan_with_progress(
+    paths: &Paths,
+    config: &Config,
+    kind: SourceKind,
+    mut report: impl FnMut(&ScanStatus),
+) -> Result<ScanStatus, String> {
     let root = kind
         .configured_root(config)
         .ok_or_else(|| kind.missing_root_message().to_owned())?;
@@ -126,7 +131,14 @@ pub(crate) fn scan(paths: &Paths, config: &Config, kind: SourceKind) -> Result<S
                 .unwrap_or_else(|_| PathBuf::from(value))
         });
 
-    scan_source(&mut connection, root, kind, excluded.as_deref(), paths)
+    scan_source(
+        &mut connection,
+        root,
+        kind,
+        excluded.as_deref(),
+        paths,
+        &mut report,
+    )
 }
 
 fn scan_source(
@@ -135,6 +147,7 @@ fn scan_source(
     kind: SourceKind,
     excluded: Option<&Path>,
     paths: &Paths,
+    report: &mut dyn FnMut(&ScanStatus),
 ) -> Result<ScanStatus, String> {
     let previous: Option<i64> = connection
         .query_row("SELECT max(last_seen_at) FROM media", [], |row| row.get(0))
@@ -157,10 +170,11 @@ fn scan_source(
 
     let mut buffer = Vec::with_capacity(BATCH);
 
-    walk(&mut scan, &root, &root, excluded, 0, &mut buffer)?;
+    report(&scan.status);
+    walk(&mut scan, &root, &root, excluded, 0, &mut buffer, report)?;
 
     if !buffer.is_empty() {
-        flush(&mut scan, &mut buffer)?;
+        flush(&mut scan, &mut buffer, report)?;
     }
 
     let complete = scan.traversal_errors == 0;
@@ -188,6 +202,8 @@ fn scan_source(
         database = %paths.database.display(),
         "Media scan completed"
     );
+
+    report(&status);
 
     Ok(status)
 }
@@ -315,6 +331,7 @@ fn walk(
     excluded: Option<&Path>,
     depth: usize,
     buffer: &mut Vec<Discovered>,
+    report: &mut dyn FnMut(&ScanStatus),
 ) -> Result<(), String> {
     if excluded.is_some_and(|path| {
         directory
@@ -369,7 +386,15 @@ fn walk(
         }
 
         if file_type.is_dir() {
-            walk(scan, root, &entry.path(), excluded, depth + 1, buffer)?;
+            walk(
+                scan,
+                root,
+                &entry.path(),
+                excluded,
+                depth + 1,
+                buffer,
+                report,
+            )?;
         } else if file_type.is_file() {
             match discover(entry.path(), root) {
                 Ok(Some(file)) => buffer.push(file),
@@ -381,7 +406,7 @@ fn walk(
             }
 
             if buffer.len() == BATCH {
-                flush(scan, buffer)?;
+                flush(scan, buffer, report)?;
             }
         }
     }
@@ -389,7 +414,11 @@ fn walk(
     Ok(())
 }
 
-fn flush(scan: &mut Scan<'_>, buffer: &mut Vec<Discovered>) -> Result<(), String> {
+fn flush(
+    scan: &mut Scan<'_>,
+    buffer: &mut Vec<Discovered>,
+    report: &mut dyn FnMut(&ScanStatus),
+) -> Result<(), String> {
     let files = std::mem::take(buffer);
     let count = files.len() as u64;
     let before = scan.status.errors;
@@ -403,6 +432,7 @@ fn flush(scan: &mut Scan<'_>, buffer: &mut Vec<Discovered>) -> Result<(), String
     scan.status.scanned += count;
 
     tracing::debug!(batch_files = count, "Media batch committed");
+    report(&scan.status);
 
     Ok(())
 }

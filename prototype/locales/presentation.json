@@ -183,6 +183,7 @@
   "Удалить миниатюры из кэша. При необходимости они будут созданы заново.": "Remove cached thumbnails. Thumbnails regenerate when needed.",
   "Очистка…": "Clearing…",
   "Кэш миниатюр очищен.": "Thumbnail cache cleared.",
+  "Превью недоступно": "Preview unavailable",
   "Не удалось удалить записи кэша: {count}. Повторите очистку.": "Could not remove {count} cache entries. Try clearing again.",
   "Не удалось очистить кэш миниатюр. Попробуйте ещё раз.": "Could not clear the thumbnail cache. Try again.",
   "Журналы приложения": "Application logs",

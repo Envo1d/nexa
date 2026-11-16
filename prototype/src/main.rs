@@ -6,8 +6,11 @@ mod dialogs;
 mod i18n;
 mod indexing;
 mod logging;
+#[allow(dead_code)]
+mod preview_cache;
 mod previews;
 mod taxonomy;
+mod thumbnails;
 mod ui;
 
 #[path = "../../src-tauri/src/naming.rs"]

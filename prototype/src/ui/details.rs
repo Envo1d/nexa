@@ -12,7 +12,7 @@ mod scrolling;
 pub(super) use scrolling::ScrollMotion;
 
 impl Gallery {
-    pub(super) fn details(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn details(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
         let chip_size = if f32::from(window.viewport_size().width) >= 1450.0 {
             11.0
         } else {
@@ -108,6 +108,7 @@ impl Gallery {
                     )),
             );
         };
+        self.request_thumbnail(index);
         let entry = &self.entries[index];
         let entry_favorite = entry.favorite;
         let artist: Vec<_> = entry.details.artist.iter().cloned().collect();

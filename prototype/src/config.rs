@@ -297,35 +297,6 @@ impl Store {
 
         Ok(())
     }
-
-    /// Clears only the cache directory resolved for the active mode.
-    pub(crate) fn clear_cache(&self) -> ConfigResult<usize> {
-        let directory = &self.paths.cache;
-        if !directory.exists() {
-            return Ok(0);
-        }
-
-        let entries = fs::read_dir(directory)
-            .map_err(|error| format!("Cannot read the cache directory: {error}"))?;
-        let mut removed = 0;
-        for entry in entries {
-            let entry = entry.map_err(|error| format!("Cannot read a cache entry: {error}"))?;
-            let path = entry.path();
-            let result = if entry
-                .file_type()
-                .map_err(|error| format!("Cannot inspect a cache entry: {error}"))?
-                .is_dir()
-            {
-                fs::remove_dir_all(&path)
-            } else {
-                fs::remove_file(&path)
-            };
-            result.map_err(|error| format!("Cannot remove a cache entry: {error}"))?;
-            removed += 1;
-        }
-
-        Ok(removed)
-    }
 }
 
 #[cfg(windows)]
@@ -493,21 +464,5 @@ mod tests {
         }
         assert_eq!(Locale::from_index(99), Locale::System);
         assert_eq!(Theme::from_index(99), Theme::MidnightViolet);
-    }
-
-    #[test]
-    fn cache_clear_removes_only_cache_entries() {
-        let directory = tempfile::tempdir().unwrap();
-        let paths = paths(directory.path());
-        std::fs::create_dir_all(paths.cache.join("nested")).unwrap();
-        std::fs::write(paths.cache.join("thumb.bin"), b"cache").unwrap();
-        std::fs::write(paths.cache.join("nested/thumb.bin"), b"cache").unwrap();
-        let settings = directory.path().join("settings.json");
-        std::fs::write(&settings, b"keep").unwrap();
-
-        let store = Store::load_at(paths.clone());
-        assert_eq!(store.clear_cache().unwrap(), 2);
-        assert!(std::fs::read_dir(&paths.cache).unwrap().next().is_none());
-        assert!(settings.exists());
     }
 }
