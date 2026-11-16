@@ -4,6 +4,7 @@ use gpui::{AppContext, Context, Entity, ScrollHandle, Subscription, Window, poin
 use gpui_component::input::{InputEvent, InputState};
 
 use super::{ACCENT, Gallery, LINE, MUTED, SURFACE, TEXT, motion, shell::icon};
+use crate::config::{Config, Locale, Store, Theme};
 
 mod backup;
 mod cards;
@@ -24,7 +25,6 @@ const SECTIONS: [(&str, &str, &str); 9] = [
     ("updates", "reset", "updatesDescription"),
     ("appearance", "nav-settings", "appearanceDescription"),
 ];
-const DEFAULT_FIELDS: [&str; 3] = [" х ", "Videos", "Animations"];
 const LANGUAGES: [&str; 3] = ["Системный", "English", "Русский"];
 const THEMES: [&str; 7] = [
     "themeName",
@@ -36,7 +36,14 @@ const THEMES: [&str; 7] = [
     "theme-paper",
 ];
 
+#[derive(Clone, Copy)]
+pub(super) enum SettingsAction {
+    OpenLogs,
+    ClearCache,
+}
+
 pub(super) struct Settings {
+    store: Store,
     toggles: [bool; 5],
     paths: [Option<String>; 2],
     saved_paths: [Option<String>; 2],
@@ -48,7 +55,6 @@ pub(super) struct Settings {
     select_open: [bool; 2],
     select_active: [usize; 2],
     select_focus: [gpui::FocusHandle; 2],
-    saved: bool,
     message: Option<String>,
     scroll: ScrollHandle,
     positions: [Rc<Cell<f32>>; 9],
@@ -56,34 +62,50 @@ pub(super) struct Settings {
 }
 
 impl Settings {
-    pub(super) fn new(window: &mut Window, cx: &mut Context<Gallery>) -> Self {
-        let fields = DEFAULT_FIELDS
-            .map(|value| cx.new(|cx| InputState::new(window, cx).default_value(value)));
+    pub(super) fn new(window: &mut Window, cx: &mut Context<Gallery>, store: Store) -> Self {
+        let config = store.config();
+        let values = [
+            config.character_separator.clone(),
+            config.video_subfolder.clone(),
+            config.gif_subfolder.clone(),
+        ];
+        let fields =
+            values.map(|value| cx.new(|cx| InputState::new(window, cx).default_value(value)));
         let subscriptions = fields
             .iter()
             .map(|field| {
-                cx.subscribe(field, |this, _, event, cx| {
+                cx.subscribe(field, |_, _, event, cx| {
                     if matches!(event, InputEvent::Change) {
-                        this.settings.saved = false;
                         cx.notify();
                     }
                 })
             })
             .collect();
 
+        let paths = [config.library_path.clone(), config.staging_path.clone()];
+        let toggles = [
+            config.copyright_directory,
+            config.artist_directory,
+            config.sync_structure,
+            config.auto_scan,
+            config.auto_update_check,
+        ];
+        let language = config.locale.index();
+        let theme = config.theme.index();
+
         Self {
-            toggles: [true, true, false, false, false],
-            paths: [None, None],
-            saved_paths: [None, None],
+            store,
+            toggles,
+            paths: paths.clone(),
+            saved_paths: paths,
             workflow: dialogs::Workflow::new(cx),
             fields,
-            language: 0,
-            theme: 0,
-            saved_appearance: [0, 0],
+            language,
+            theme,
+            saved_appearance: [language, theme],
             select_open: [false; 2],
             select_active: [0; 2],
             select_focus: std::array::from_fn(|_| cx.focus_handle()),
-            saved: false,
             message: None,
             scroll: ScrollHandle::new(),
             positions: std::array::from_fn(|_| Rc::new(Cell::new(f32::INFINITY))),
@@ -133,9 +155,101 @@ impl Gallery {
             operation = "interface_preferences",
             locale,
             theme = self.settings.theme,
-            storage = "demo_session",
+            storage = "gpui_settings",
             "Saved language and theme applied to all windows"
         );
+    }
+
+    fn settings_draft(&self, cx: &Context<Self>) -> Config {
+        let field = |index: usize| self.settings.fields[index].read(cx).value().to_string();
+
+        Config {
+            library_path: self.settings.paths[0].clone(),
+            staging_path: self.settings.paths[1].clone(),
+            copyright_directory: self.settings.toggles[0],
+            artist_directory: self.settings.toggles[1],
+            character_separator: field(0),
+            video_subfolder: field(1),
+            gif_subfolder: field(2),
+            sync_structure: self.settings.toggles[2],
+            auto_scan: self.settings.toggles[3],
+            auto_update_check: self.settings.toggles[4],
+            locale: Locale::from_index(self.settings.language),
+            theme: Theme::from_index(self.settings.theme),
+        }
+    }
+
+    fn settings_save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.dialog_open {
+            return;
+        }
+        let config = self.settings_draft(cx);
+        match self.settings.store.save(config) {
+            Ok(()) => {
+                self.settings.saved_paths = self.settings.paths.clone();
+                self.apply_interface_preferences(window, cx);
+                self.settings.message = None;
+                tracing::info!(
+                    operation = "save_settings",
+                    storage = "gpui_settings",
+                    "Settings saved to the isolated prototype configuration"
+                );
+            }
+            Err(error) => self.settings_result(Err(error), "save_settings"),
+        }
+        cx.notify();
+    }
+
+    fn settings_reset_defaults(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let defaults = Config::default();
+        self.settings.toggles = [
+            defaults.copyright_directory,
+            defaults.artist_directory,
+            defaults.sync_structure,
+            defaults.auto_scan,
+            defaults.auto_update_check,
+        ];
+        self.settings.paths = [defaults.library_path.clone(), defaults.staging_path.clone()];
+        self.settings.language = defaults.locale.index();
+        self.settings.theme = defaults.theme.index();
+        self.settings.message = None;
+        let values = [
+            defaults.character_separator,
+            defaults.video_subfolder,
+            defaults.gif_subfolder,
+        ];
+        for (field, value) in self.settings.fields.iter().zip(values) {
+            field.update(cx, |field, cx| field.set_value(value, window, cx));
+        }
+        cx.notify();
+    }
+
+    fn settings_open_logs(&mut self, cx: &mut Context<Self>) {
+        let path = self.settings.store.paths().logs.clone();
+        match crate::config::open_directory(&path) {
+            Ok(()) => tracing::info!(
+                operation = "open_logs",
+                path = %path.display(),
+                "Logs directory open requested"
+            ),
+            Err(error) => self.settings_result(Err(error), "open_logs"),
+        }
+        cx.notify();
+    }
+
+    fn settings_clear_cache(&mut self, cx: &mut Context<Self>) {
+        self.release_previews(cx);
+        for (_, image) in self.inactive_workspace.previews.drain() {
+            cx.drop_image(image, None);
+        }
+        match self.settings.store.clear_cache() {
+            Ok(removed) => {
+                tracing::info!(operation = "clear_cache", removed, "Preview cache cleared");
+                self.settings.message = Some(crate::i18n::text("Кэш миниатюр очищен.").to_owned());
+            }
+            Err(error) => self.settings_result(Err(error), "clear_cache"),
+        }
+        cx.notify();
     }
 
     pub(super) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -159,8 +273,8 @@ impl Gallery {
         self.focus.focus(window);
         tracing::info!(
             operation = "open_settings",
-            storage = "demo_session",
-            "Settings preview opened"
+            storage = "gpui_settings",
+            "Settings opened"
         );
         cx.notify();
     }

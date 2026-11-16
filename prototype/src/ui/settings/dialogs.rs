@@ -80,7 +80,6 @@ impl Gallery {
                         if let Some(path) = paths.first() {
                             this.settings.paths[section] =
                                 Some(path.to_string_lossy().into_owned());
-                            this.settings.saved = false;
                         }
                     }
                     Ok(None) => {}
@@ -261,7 +260,11 @@ impl Gallery {
         .detach();
     }
 
-    fn settings_result(&mut self, result: Result<String, String>, operation: &'static str) {
+    pub(super) fn settings_result(
+        &mut self,
+        result: Result<String, String>,
+        operation: &'static str,
+    ) {
         self.settings.message = Some(match result {
             Ok(message) => {
                 tracing::info!(operation, "Settings operation completed");

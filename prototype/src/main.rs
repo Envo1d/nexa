@@ -1,5 +1,6 @@
 mod appearance;
 mod catalog;
+mod config;
 mod dialogs;
 mod i18n;
 mod logging;
@@ -44,10 +45,12 @@ fn main() {
     Application::new()
         .with_assets(ui::Assets)
         .run(move |cx: &mut App| {
+            let store = config::Store::load();
+            let settings = store.config();
             gpui_component::init(cx);
             ui::init(cx);
-            appearance::apply(0, cx);
-            i18n::apply(0);
+            appearance::apply(settings.theme.index(), cx);
+            i18n::apply(settings.locale.index());
             cx.on_window_closed(|cx| {
                 if cx.windows().is_empty() {
                     cx.quit();
@@ -70,9 +73,9 @@ fn main() {
                     }),
                     ..Default::default()
                 },
-                |window, cx| {
+                move |window, cx| {
                     let view = cx.new(|cx| {
-                        let mut gallery = ui::Gallery::new(window, cx);
+                        let mut gallery = ui::Gallery::new(window, cx, store);
                         gallery.preview_local_files(preview_paths, window, cx);
                         gallery
                     });
