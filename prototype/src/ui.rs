@@ -199,7 +199,7 @@ impl Gallery {
             tracing::info!(
                 library = entries.len(),
                 incoming = incoming_entries.len(),
-                "Production catalog initialized"
+                "Catalog initialized"
             );
         }
 

@@ -13,6 +13,20 @@ fn card() -> Div {
         .bg(rgb(SURFACE))
 }
 
+fn scan_summary(status: &crate::indexing::ScanStatus) -> String {
+    let counts = text("scanCounts")
+        .replace("{scanned}", &status.scanned.to_string())
+        .replace("{extracted}", &status.extracted.to_string())
+        .replace("{errors}", &status.errors.to_string());
+    let message = if status.message.is_empty() {
+        crate::i18n::text("В этом сеансе сканирование не выполнялось")
+    } else {
+        crate::i18n::text(&status.message)
+    };
+
+    format!("{message} · {counts}")
+}
+
 impl Gallery {
     pub(super) fn settings_path_card(&self, section: usize, cx: &mut Context<Self>) -> Div {
         let card = card();
@@ -61,19 +75,20 @@ impl Gallery {
     }
 
     pub(super) fn settings_indexing_card(&self, cx: &mut Context<Self>) -> Div {
+        let status = &self.settings.scan;
         let actions = row(false)
             .flex_wrap()
             .justify_start()
             .gap(px(8.0))
             .child(
-                action("settings-scan-library", "scanLibrary", Some("scan")).on_click(
-                    cx.listener(|this, _, _, cx| this.settings_preview_action("scanLibrary", cx)),
-                ),
+                action("settings-scan-library", "scanLibrary", Some("scan")).on_click(cx.listener(
+                    |this, _, _, cx| this.settings_scan(crate::indexing::SourceKind::Library, cx),
+                )),
             )
             .child(
-                action("settings-scan-stage", "scanStage", Some("search")).on_click(
-                    cx.listener(|this, _, _, cx| this.settings_preview_action("scanStage", cx)),
-                ),
+                action("settings-scan-stage", "scanStage", Some("search")).on_click(cx.listener(
+                    |this, _, _, cx| this.settings_scan(crate::indexing::SourceKind::Stage, cx),
+                )),
             );
         let summary = div()
             .p(px(12.0))
@@ -94,12 +109,15 @@ impl Gallery {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(text("lastScan")),
                     )
-                    .child(badge(text("idle"), true)),
+                    .child(badge(
+                        text(if status.running { "scanning" } else { "idle" }),
+                        true,
+                    )),
             )
             .child(
-                small(crate::i18n::text("В этом сеансе сканирование не выполнялось · Файлов: 0 · Обработано: 0 · Проблем: 0"))
-                .line_height(px(17.0))
-                .mt(px(8.0)),
+                small(scan_summary(status))
+                    .line_height(px(17.0))
+                    .mt(px(8.0)),
             );
 
         card()

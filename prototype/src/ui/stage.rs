@@ -145,6 +145,47 @@ impl Gallery {
         );
     }
 
+    /// Replaces both workspace collections after an explicit catalog operation.
+    pub(super) fn apply_catalog(
+        &mut self,
+        library: Vec<Entry>,
+        incoming: Vec<Entry>,
+        cx: &mut Context<Self>,
+    ) {
+        self.release_previews(cx);
+
+        for (_, image) in self.inactive_workspace.previews.drain() {
+            cx.drop_image(image, None);
+        }
+
+        if self.stage {
+            self.entries = incoming;
+            self.inactive_workspace.entries = library;
+        } else {
+            self.entries = library;
+            self.inactive_workspace.entries = incoming;
+        }
+
+        self.selection.clear();
+        self.selected = None;
+        self.selection_anchor = None;
+        self.inactive_workspace.selection.clear();
+        self.inactive_workspace.selected = None;
+        self.inactive_workspace.selection_anchor = None;
+        self.details_open = false;
+        self.viewer = false;
+        self.player = None;
+        self.notice = None;
+        self.tag_counts = catalog::tag_counts(&self.entries);
+        self.refilter(true, cx);
+        tracing::info!(
+            operation = "apply_catalog",
+            workspace = if self.stage { "stage" } else { "main" },
+            records = self.entries.len(),
+            "Catalog applied after indexing"
+        );
+    }
+
     pub(super) fn select_card(&mut self, index: usize, modifiers: gpui::Modifiers) {
         super::selection::select(
             &mut self.selection,
