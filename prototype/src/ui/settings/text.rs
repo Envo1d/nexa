@@ -79,20 +79,6 @@ pub(super) fn text(key: &str) -> &'static str {
         ),
         "gifFolder" => crate::i18n::text("Название подпапки для GIF"),
         "idle" => crate::i18n::text("Ожидание"),
-        "importButton" => crate::i18n::text("Импортировать старую базу"),
-        "importDescription" => crate::i18n::text(
-            "Скопировать библиотеку, входящие и метаданные в новую базу. Старые данные и медиафайлы сохраняются. Существующие файлы пропускаются.",
-        ),
-        "importError" => crate::i18n::text("Импорт не выполнен: {error}"),
-        "importNotice" => crate::i18n::text(
-            "Персонажи сохраняют связь с произведениями; теги объединяются без дубликатов. Импортированные корневые папки сохраняются без изменения настроек. Входящие показывают файлы из сохранённой папки и очереди перераспределения. Библиотека показывает файлы из сохранённой папки библиотеки.",
-        ),
-        "importResult" => crate::i18n::text(
-            "Импорт завершён. Добавлено в библиотеку: {libraryAdded}, во входящие: {stageAdded}. Пропущено существующих файлов: {skipped}.",
-        ),
-        "importTitle" => crate::i18n::text("Импорт из старой Nexa"),
-        "importing" => crate::i18n::text("Импорт…"),
-        "importingLegacy" => crate::i18n::text("Импорт данных старой Nexa…"),
         "indexing" => crate::i18n::text("Индексация"),
         "indexingDescription" => {
             crate::i18n::text("Сканируйте библиотеку и папку входящих файлов.")
@@ -107,7 +93,6 @@ pub(super) fn text(key: &str) -> &'static str {
             crate::i18n::text("Язык интерфейса. Применяется после сохранения изменений.")
         }
         "lastScan" => crate::i18n::text("Последнее сканирование"),
-        "legacyCheckError" => crate::i18n::text("Не удалось проверить данные старой Nexa: {error}"),
         "library" => crate::i18n::text("Библиотека"),
         "libraryDescription" => {
             crate::i18n::text("Выберите папку для организованной медиабиблиотеки.")
