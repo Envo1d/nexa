@@ -1,8 +1,8 @@
-//! Read-only production catalog access.
+//! Active-mode catalog access.
 //!
-//! Production mode opens the existing NexaNew SQLite catalog read-only and maps
-//! Library and Incoming rows into the GPUI entry model. Dev mode never opens the
-//! production database; it keeps the session demo catalog.
+//! Both modes open their isolated NexaNew SQLite catalog for reading; dev only
+//! opens its `data/dev/db/vault.db` and keeps the demo catalog when that database
+//! is missing or empty. Explicit indexing scans are the only writer.
 
 use std::{
     collections::HashMap,
@@ -34,28 +34,45 @@ pub(crate) struct Snapshot {
     pub(crate) error: Option<String>,
 }
 
-/// Loads the production catalog; dev mode intentionally returns `None`.
+/// Loads the active-mode catalog; dev keeps the demo catalog only when its
+/// isolated database is missing or empty.
 pub(crate) fn load(mode: Mode, paths: &Paths, config: &Config) -> Option<Snapshot> {
-    if mode != Mode::Production {
+    if mode == Mode::Dev && !paths.database.is_file() {
+        tracing::info!(
+            operation = "load_catalog",
+            "Dev catalog database missing; demo catalog retained"
+        );
+
         return None;
     }
 
     match read(paths, config) {
         Ok(snapshot) => {
+            if mode == Mode::Dev && snapshot.library.is_empty() && snapshot.incoming.is_empty() {
+                tracing::info!(
+                    operation = "load_catalog",
+                    "Dev catalog is empty; demo catalog retained"
+                );
+
+                return None;
+            }
+
             tracing::info!(
-                operation = "load_production_catalog",
+                operation = "load_catalog",
+                mode = mode.label(),
                 library = snapshot.library.len(),
                 incoming = snapshot.incoming.len(),
-                "Production catalog loaded"
+                "Catalog loaded"
             );
 
             Some(snapshot)
         }
         Err(error) => {
             tracing::error!(
-                operation = "load_production_catalog",
+                operation = "load_catalog",
+                mode = mode.label(),
                 reason = %error,
-                "Production catalog could not be loaded"
+                "Catalog could not be loaded"
             );
 
             Some(Snapshot {
@@ -63,6 +80,35 @@ pub(crate) fn load(mode: Mode, paths: &Paths, config: &Config) -> Option<Snapsho
                 incoming: Vec::new(),
                 error: Some(error),
             })
+        }
+    }
+}
+
+/// Re-reads the active-mode catalog after an explicit indexing scan.
+pub(crate) fn reload(paths: &Paths, config: &Config) -> Snapshot {
+    match read(paths, config) {
+        Ok(snapshot) => {
+            tracing::info!(
+                operation = "reload_catalog",
+                library = snapshot.library.len(),
+                incoming = snapshot.incoming.len(),
+                "Catalog reloaded after indexing"
+            );
+
+            snapshot
+        }
+        Err(error) => {
+            tracing::error!(
+                operation = "reload_catalog",
+                reason = %error,
+                "Catalog could not be reloaded after indexing"
+            );
+
+            Snapshot {
+                library: Vec::new(),
+                incoming: Vec::new(),
+                error: Some(error),
+            }
         }
     }
 }
@@ -209,7 +255,7 @@ fn query_media(
 
     if media.len() >= MAX_MEDIA_ROWS {
         tracing::warn!(
-            operation = "load_production_catalog",
+            operation = "load_catalog",
             limit = MAX_MEDIA_ROWS,
             "Catalog query reached the row cap; the collection is truncated"
         );
@@ -468,7 +514,7 @@ mod tests {
     }
 
     #[test]
-    fn dev_mode_never_loads_the_production_catalog() {
+    fn dev_mode_keeps_demo_when_the_database_is_missing() {
         let directory = tempfile::tempdir().unwrap();
         let paths = paths(directory.path().join("missing.db"));
 

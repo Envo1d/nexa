@@ -5,6 +5,7 @@ use gpui_component::input::{InputEvent, InputState};
 
 use super::{ACCENT, Gallery, LINE, MUTED, SURFACE, TEXT, motion, shell::icon};
 use crate::config::{Config, Locale, Store, Theme};
+use crate::indexing::{ScanStatus, SourceKind};
 
 mod backup;
 mod cards;
@@ -58,6 +59,7 @@ pub(super) struct Settings {
     message: Option<String>,
     scroll: ScrollHandle,
     positions: [Rc<Cell<f32>>; 9],
+    scan: ScanStatus,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -109,6 +111,7 @@ impl Settings {
             message: None,
             scroll: ScrollHandle::new(),
             positions: std::array::from_fn(|_| Rc::new(Cell::new(f32::INFINITY))),
+            scan: ScanStatus::default(),
             _subscriptions: subscriptions,
         }
     }
@@ -279,15 +282,118 @@ impl Gallery {
         cx.notify();
     }
 
-    fn settings_preview_action(&mut self, operation: &'static str, cx: &mut Context<Self>) {
+    pub(super) fn settings_scan(&mut self, kind: SourceKind, cx: &mut Context<Self>) {
+        self.run_media_scan(vec![kind], cx);
+    }
+
+    pub(crate) fn auto_scan(&mut self, cx: &mut Context<Self>) {
+        let config = self.settings.store.config();
+
+        if !config.auto_scan {
+            return;
+        }
+
+        let kinds = [SourceKind::Library, SourceKind::Stage]
+            .into_iter()
+            .filter(|kind| kind.configured_root(config).is_some())
+            .collect::<Vec<_>>();
+
+        if !kinds.is_empty() {
+            self.run_media_scan(kinds, cx);
+        }
+    }
+
+    fn run_media_scan(&mut self, kinds: Vec<SourceKind>, cx: &mut Context<Self>) {
+        if self.settings.scan.running {
+            return;
+        }
+
+        let config = self.settings.store.config().clone();
+        let paths = self.settings.store.paths().clone();
+        let requested = kinds.iter().map(|kind| kind.as_str()).collect::<Vec<_>>();
+
+        self.settings.message = None;
+        self.settings.scan = ScanStatus {
+            running: true,
+            message: format!("Scanning {}…", requested.join(", ")),
+            ..Default::default()
+        };
         tracing::info!(
-            operation,
-            storage = "demo_session",
-            outcome = "preview_only",
-            "Settings action preview completed without external changes"
+            operation = "media_scan",
+            source_kinds = ?requested,
+            "Media scan requested"
         );
-        self.notice = Some(format!("{} · {}", text(operation), text("previewNotice")));
+
+        let task = cx.background_executor().spawn(async move {
+            let mut last = ScanStatus::default();
+            let mut failure = None;
+
+            for kind in kinds {
+                match crate::indexing::scan(&paths, &config, kind) {
+                    Ok(status) => last = status,
+                    Err(error) => {
+                        if failure.is_none() {
+                            failure = Some(error);
+                        }
+                    }
+                }
+            }
+
+            match failure {
+                Some(error) => Err(error),
+                None => Ok(last),
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.finish_media_scan(result, cx);
+            });
+        })
+        .detach();
         cx.notify();
+    }
+
+    fn finish_media_scan(&mut self, result: Result<ScanStatus, String>, cx: &mut Context<Self>) {
+        match result {
+            Ok(status) => {
+                tracing::info!(
+                    operation = "media_scan",
+                    scanned = status.scanned,
+                    extracted = status.extracted,
+                    errors = status.errors,
+                    "Media scan finished"
+                );
+                self.settings.scan = status;
+                self.settings.message = None;
+                self.reload_catalog(cx);
+            }
+            Err(error) => {
+                self.settings.scan = ScanStatus {
+                    running: false,
+                    errors: 1,
+                    message: error.clone(),
+                    ..Default::default()
+                };
+                self.settings_result(Err(error), "media_scan");
+            }
+        }
+        cx.notify();
+    }
+
+    fn reload_catalog(&mut self, cx: &mut Context<Self>) {
+        let paths = self.settings.store.paths().clone();
+        let config = self.settings.store.config().clone();
+        let snapshot = crate::catalog_db::reload(&paths, &config);
+
+        if let Some(error) = snapshot.error {
+            self.notice = Some(error);
+            cx.notify();
+
+            return;
+        }
+
+        self.apply_catalog(snapshot.library, snapshot.incoming, cx);
     }
 }
 

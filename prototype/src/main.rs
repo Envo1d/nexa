@@ -4,6 +4,7 @@ mod catalog_db;
 mod config;
 mod dialogs;
 mod i18n;
+mod indexing;
 mod logging;
 mod previews;
 mod taxonomy;
@@ -12,6 +13,9 @@ mod ui;
 #[path = "../../src-tauri/src/naming.rs"]
 mod naming;
 
+#[path = "../../src-tauri/src/media_metadata.rs"]
+#[allow(dead_code)]
+mod media_metadata;
 #[path = "../../src-tauri/src/media_thumbnail.rs"]
 pub mod media_thumbnail;
 #[cfg(windows)]
@@ -128,6 +132,7 @@ fn main() {
                     let view = cx.new(|cx| {
                         let mut gallery = ui::Gallery::new(window, cx, store, catalog_seed);
                         gallery.preview_local_files(launch.preview_paths, window, cx);
+                        gallery.auto_scan(cx);
                         gallery
                     });
                     cx.new(|cx| Root::new(view, window, cx))
