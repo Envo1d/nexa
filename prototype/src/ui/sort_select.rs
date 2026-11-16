@@ -106,7 +106,7 @@ impl Gallery {
 
                                 if choose {
                                     this.sort = MODES[this.sort_active];
-                                    this.refilter(cx);
+                                    this.refilter(true, cx);
                                 }
 
                                 cx.notify();
@@ -159,7 +159,7 @@ impl Gallery {
                             .on_click(cx.listener(move |state, _, window, cx| {
                                 let _ = click_gallery.update(cx, |this, cx| {
                                     this.sort = mode;
-                                    this.refilter(cx);
+                                    this.refilter(true, cx);
                                 });
                                 state.dismiss(window, cx);
                             }))

@@ -9,6 +9,48 @@ use gpui_component::{
 use super::{ACCENT, Gallery, LINE, MUTED, shell::icon};
 use crate::appearance::rgb;
 
+pub(super) fn first_visible_position(offset_y: f32, columns: usize, row_height: f32) -> usize {
+    if row_height <= 0.0 {
+        return 0;
+    }
+
+    ((-offset_y).max(0.0) / row_height).floor() as usize * columns.max(1)
+}
+
+pub(super) fn preserved_scroll_row(
+    previous: &[usize],
+    next: &[usize],
+    offset_y: f32,
+    columns: usize,
+    row_height: f32,
+) -> Option<usize> {
+    let first = first_visible_position(offset_y, columns, row_height);
+    let position = previous
+        .get(first)
+        .and_then(|&index| next.iter().position(|&item| item == index));
+    if position == Some(first) {
+        return None;
+    }
+    if let Some(position) = position {
+        return Some(position / columns.max(1));
+    }
+
+    let forward = previous
+        .iter()
+        .skip(first)
+        .find_map(|&index| next.iter().position(|&item| item == index));
+    if let Some(position) = forward {
+        return Some(position / columns.max(1));
+    }
+
+    previous
+        .iter()
+        .take(first)
+        .rev()
+        .find_map(|&index| next.iter().position(|&item| item == index))
+        .map(|position| position / columns.max(1))
+}
+
 impl Gallery {
     pub(super) fn collection(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let navigation = if self.sidebar_expanded { 146.0 } else { 60.0 };
@@ -104,7 +146,32 @@ impl Gallery {
                                 this.collection_bounds = bounds;
                             }
                             if (this.collection_width - width).abs() > 0.5 {
+                                let previous_width = this.collection_width;
+                                let previous_layout = super::layout::CollectionLayout::new(
+                                    previous_width,
+                                    this.list_mode,
+                                );
+                                let offset =
+                                    f32::from(this.scroll.0.borrow().base_handle.offset().y);
+                                let first_position = first_visible_position(
+                                    offset,
+                                    previous_layout.columns,
+                                    previous_layout.row_height,
+                                );
+                                let anchor = this.visible.get(first_position).copied();
                                 this.collection_width = width;
+                                if previous_width > 0.0
+                                    && let Some(position) = anchor.and_then(|index| {
+                                        this.visible.iter().position(|&item| item == index)
+                                    })
+                                {
+                                    let layout =
+                                        super::layout::CollectionLayout::new(width, this.list_mode);
+                                    this.scroll.scroll_to_item(
+                                        position / layout.columns,
+                                        gpui::ScrollStrategy::Top,
+                                    );
+                                }
                                 cx.notify();
                             }
                         });
@@ -177,11 +244,7 @@ impl Gallery {
     ) -> Stateful<Div> {
         let entry = &self.entries[index];
         let list = self.list_mode;
-        let selected = if self.stage {
-            self.stage_selection.contains(&index)
-        } else {
-            self.selected == Some(index)
-        };
+        let selected = self.selection.contains(&index);
         let characters = entry.video && !entry.characters.is_empty();
         let metadata = if characters {
             entry.characters.clone()
@@ -451,7 +514,7 @@ impl Gallery {
                                 operation = "local_favorite",
                                 "Session favorite toggled"
                             );
-                            this.refilter(cx);
+                            this.refilter(false, cx);
                         })),
                 )
             })
@@ -474,8 +537,8 @@ impl Gallery {
         let source = self.entries[index].path.clone();
         let stage = self.stage;
         let video = self.entries[index].video;
-        let selected_count = if stage && self.stage_selection.contains(&index) {
-            self.stage_selection.len()
+        let selected_count = if self.selection.contains(&index) {
+            self.selection.len()
         } else {
             1
         };
@@ -576,7 +639,7 @@ impl Gallery {
                                             .get(index)
                                             .is_some_and(|entry| entry.path == source)
                                     {
-                                        if !this.stage_selection.contains(&index) {
+                                        if !this.selection.contains(&index) {
                                             this.select_card(index, gpui::Modifiers::default());
                                         }
                                         this.open_distribution(window, cx);
@@ -659,3 +722,6 @@ impl Gallery {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -402,7 +402,7 @@ impl Gallery {
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.switch_workspace(false, window, cx);
                     this.favorites_only = false;
-                    this.refilter(cx);
+                    this.refilter(true, cx);
                 })),
             )
             .child(div().h(px(4.0)).flex_shrink_0())
@@ -421,7 +421,7 @@ impl Gallery {
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.switch_workspace(false, window, cx);
                     this.favorites_only = true;
-                    this.refilter(cx);
+                    this.refilter(true, cx);
                 })),
             )
             .child(div().h(px(4.0)).flex_shrink_0())

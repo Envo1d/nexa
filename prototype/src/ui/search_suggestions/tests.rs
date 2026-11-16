@@ -46,7 +46,7 @@ fn keyboard_navigation_wraps_and_handles_empty_results() {
 }
 
 #[test]
-fn library_draft_does_not_filter_until_committed_and_incoming_remains_live() {
+fn library_draft_does_not_filter_until_committed() {
     use crate::catalog::{self, BrowseFilter};
 
     let entries = catalog::demo_entries();
@@ -55,21 +55,10 @@ fn library_draft_does_not_filter_until_committed_and_incoming_remains_live() {
     let browse =
         |query: &str| catalog::browse_with_counts(&entries, query, BrowseFilter::default());
 
-    assert_eq!(
-        browse(&state.collection_query(draft, false)).0.len(),
-        entries.len()
-    );
+    assert_eq!(browse(&state.applied).0.len(), entries.len());
     state.applied = draft.into();
-    assert!(browse(&state.collection_query(draft, false)).0.is_empty());
-    assert!(browse(&state.collection_query("", false)).0.is_empty());
-    assert_eq!(
-        state.collection_query("incoming filename", true),
-        "incoming filename"
-    );
-    assert_eq!(state.collection_query("different draft", false), draft);
+    assert!(browse(&state.applied).0.is_empty());
+    assert_eq!(state.applied, draft);
     state.applied.clear();
-    assert_eq!(
-        browse(&state.collection_query(draft, false)).0.len(),
-        entries.len()
-    );
+    assert_eq!(browse(&state.applied).0.len(), entries.len());
 }

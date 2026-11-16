@@ -222,11 +222,13 @@ impl Gallery {
                     self.inactive_workspace.previews.clear();
                     self.selected = None;
                     self.inactive_workspace.selected = None;
-                    self.stage_selection.clear();
+                    self.selection.clear();
                     self.inactive_workspace.selection.clear();
+                    self.selection_anchor = None;
+                    self.inactive_workspace.selection_anchor = None;
                 }
                 self.tag_counts = crate::catalog::tag_counts(&self.entries);
-                self.refilter(cx);
+                self.refilter(false, cx);
                 self.reset_taxonomy(window, cx);
                 self.notice = Some(if queued > 0 {
                     if crate::i18n::english() {

@@ -9,6 +9,7 @@ fn side_padding_starts_gestures_while_cards_and_scrollbar_do_not() {
                 marquee.viewport.origin + point(px(x), px(y)),
                 marquee.viewport,
                 marquee.layout,
+                marquee.inset,
                 px(0.0),
                 40,
             )
@@ -44,12 +45,92 @@ fn gesture(start: (f32, f32), end: (f32, f32), list: bool) -> Marquee {
         viewport.origin + point(px(start.0), px(start.1)),
         viewport,
         CollectionLayout::new(1000.0, list),
+        COLLECTION_INSET,
         px(0.0),
         BTreeSet::new(),
     );
     marquee.pointer = viewport.origin + point(px(end.0), px(end.1));
 
     marquee
+}
+
+#[test]
+fn plain_toggle_and_shift_selection_follow_the_reference_rules() {
+    let visible: Vec<_> = (0..6).collect();
+    let mut selected = BTreeSet::new();
+    let mut focus = None;
+    let mut anchor = None;
+
+    select(
+        &mut selected,
+        &mut focus,
+        &mut anchor,
+        1,
+        &visible,
+        Modifiers::default(),
+    );
+    assert_eq!(selected, BTreeSet::from([1]));
+    assert_eq!(focus, Some(1));
+    assert_eq!(anchor, Some(1));
+
+    select(
+        &mut selected,
+        &mut focus,
+        &mut anchor,
+        4,
+        &visible,
+        Modifiers {
+            shift: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(selected, BTreeSet::from([1, 2, 3, 4]));
+    assert_eq!(focus, None);
+    assert_eq!(anchor, Some(1));
+
+    select(
+        &mut selected,
+        &mut focus,
+        &mut anchor,
+        2,
+        &visible,
+        Modifiers {
+            control: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(selected, BTreeSet::from([1, 3, 4]));
+    assert_eq!(focus, None);
+    assert_eq!(anchor, Some(2));
+
+    select(
+        &mut selected,
+        &mut focus,
+        &mut anchor,
+        5,
+        &visible,
+        Modifiers {
+            shift: true,
+            control: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(selected, BTreeSet::from([1, 2, 3, 4, 5]));
+    assert_eq!(focus, None);
+    assert_eq!(anchor, Some(2));
+}
+
+#[test]
+fn pruning_removes_invisible_entries_and_keeps_survivors() {
+    let visible: Vec<_> = (0..6).filter(|index| index % 2 == 0).collect();
+    let mut selected = BTreeSet::from([0, 1, 2, 5]);
+    let mut focus = Some(1);
+    let mut anchor = Some(5);
+
+    prune(&mut selected, &mut focus, &mut anchor, &visible);
+    assert_eq!(selected, BTreeSet::from([0, 2]));
+    assert_eq!(focus, None);
+    assert_eq!(anchor, None);
 }
 
 #[test]

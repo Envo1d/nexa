@@ -78,7 +78,8 @@ pub(super) struct Gallery {
     taxonomy: taxonomy::Editor,
     stage: bool,
     inactive_workspace: stage::Workspace,
-    stage_selection: std::collections::BTreeSet<usize>,
+    selection: std::collections::BTreeSet<usize>,
+    selection_anchor: Option<usize>,
     marquee: Option<selection::Marquee>,
     marquee_frame_pending: bool,
     collection_bounds: gpui::Bounds<gpui::Pixels>,
@@ -94,6 +95,7 @@ pub(super) struct Gallery {
     previews: HashMap<usize, Arc<RenderImage>>,
     shell_background: Arc<RenderImage>,
     search: Entity<InputState>,
+    stage_search: stage::SearchState,
     search_suggestions: search_suggestions::Suggestions,
     focus: FocusHandle,
     selected: Option<usize>,
@@ -139,8 +141,16 @@ impl Gallery {
                         this.search_suggestions.open = true;
                         this.search_suggestions.active = None;
                         if this.stage {
-                            this.refilter(cx);
+                            let value = this.search.read(cx).value().to_string();
+                            match this.stage_search.edit(&value) {
+                                stage::SearchChange::Unchanged => {}
+                                stage::SearchChange::Applied => this.refilter(true, cx),
+                                stage::SearchChange::Debounced(generation) => {
+                                    this.schedule_stage_search(generation, value, cx);
+                                }
+                            }
                         } else {
+                            this.stage_search.draft = this.search.read(cx).value().to_string();
                             this.refresh_search_catalog();
                         }
                     }
@@ -192,7 +202,8 @@ impl Gallery {
             taxonomy: taxonomy::Editor::new(window, cx),
             stage: false,
             inactive_workspace: stage::Workspace::incoming(),
-            stage_selection: Default::default(),
+            selection: Default::default(),
+            selection_anchor: None,
             marquee: None,
             marquee_frame_pending: false,
             collection_bounds: Default::default(),
@@ -208,6 +219,7 @@ impl Gallery {
             previews: HashMap::new(),
             shell_background: background::shell_image(),
             search,
+            stage_search: Default::default(),
             search_suggestions: Default::default(),
             focus,
             selected: None,
@@ -250,18 +262,32 @@ impl Gallery {
         }
     }
 
-    fn collection_query(&self, cx: &Context<Self>) -> String {
-        self.search_suggestions
-            .collection_query(&self.search.read(cx).value(), self.stage)
+    fn collection_query(&self) -> String {
+        if self.stage {
+            self.stage_search.applied.clone()
+        } else {
+            self.search_suggestions.applied.clone()
+        }
     }
 
-    fn refilter(&mut self, cx: &mut Context<Self>) {
+    fn refilter(&mut self, reset_scroll: bool, cx: &mut Context<Self>) {
+        self.refilter_with(Some(reset_scroll), cx);
+    }
+
+    fn refilter_keep_scroll(&mut self, cx: &mut Context<Self>) {
+        self.refilter_with(None, cx);
+    }
+
+    fn refilter_with(&mut self, scroll: Option<bool>, cx: &mut Context<Self>) {
         self.marquee = None;
         self.search_suggestions.active = None;
         self.refresh_search_catalog();
-        (self.visible, self.type_counts) = catalog::browse_with_counts(
+        let layout = layout::CollectionLayout::new(self.collection_width, self.list_mode);
+        let offset = f32::from(self.scroll.0.borrow().base_handle.offset().y);
+        let previous = std::mem::take(&mut self.visible);
+        let (visible, type_counts) = catalog::browse_with_counts(
             &self.entries,
-            &self.collection_query(cx),
+            &self.collection_query(),
             catalog::BrowseFilter {
                 path_search: self.stage,
                 videos_only: self.videos_only,
@@ -271,17 +297,49 @@ impl Gallery {
                 sort: self.sort,
             },
         );
+        let scroll_row = if scroll == Some(false) {
+            collection::preserved_scroll_row(
+                &previous,
+                &visible,
+                offset,
+                layout.columns,
+                layout.row_height,
+            )
+        } else {
+            None
+        };
+        self.visible = visible;
+        self.type_counts = type_counts;
+        selection::prune(
+            &mut self.selection,
+            &mut self.selected,
+            &mut self.selection_anchor,
+            &self.visible,
+        );
+        match scroll {
+            Some(true) => self.scroll.scroll_to_item(0, gpui::ScrollStrategy::Top),
+            Some(false) => {
+                if let Some(row) = scroll_row {
+                    self.scroll.scroll_to_item(row, gpui::ScrollStrategy::Top);
+                }
+            }
+            None => {}
+        }
         tracing::debug!(
             operation = "browse",
             results = self.visible.len(),
+            scroll = match scroll {
+                Some(true) => "reset",
+                Some(false) => "anchor",
+                None => "keep",
+            },
             "Session collection filtered"
         );
-        self.scroll.scroll_to_item(0, gpui::ScrollStrategy::Top);
         cx.notify();
     }
 
     fn add_search(&mut self, value: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let current = self.collection_query(cx);
+        let current = self.collection_query();
         let mut terms: Vec<_> = current
             .split(';')
             .map(str::trim)
@@ -298,7 +356,7 @@ impl Gallery {
         self.search_suggestions.applied = query.clone();
         self.search
             .update(cx, |state, cx| state.set_value(query, window, cx));
-        self.refilter(cx);
+        self.refilter(true, cx);
     }
 
     fn fail(&mut self, message: String) {
@@ -396,7 +454,8 @@ impl Gallery {
                     this.viewer = false;
                     this.taxonomy_open = false;
                     this.selected = None;
-                    this.stage_selection.clear();
+                    this.selection.clear();
+                    this.selection_anchor = None;
                     this.release_previews(cx);
                     this.entries = entries;
                     this.tag_counts = catalog::tag_counts(&this.entries);
@@ -411,7 +470,7 @@ impl Gallery {
                             ""
                         }
                     );
-                    this.refilter(cx);
+                    this.refilter(true, cx);
                     tracing::info!(
                         files = this.entries.len(),
                         previews = this.previews.len(),
@@ -485,7 +544,7 @@ impl Gallery {
 
 impl Render for Gallery {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !self.stage || self.viewer || !window.is_window_active() {
+        if self.viewer || !window.is_window_active() {
             self.marquee = None;
         }
         let now = std::time::Instant::now();
@@ -680,7 +739,7 @@ impl Render for Gallery {
                                             div()
                                                 .px_4()
                                                 .flex_shrink_0()
-                                                .child(self.stage_selection_bar(cx)),
+                                                .child(self.selection_bar(cx)),
                                         )
                                     })
                                     .child(content),

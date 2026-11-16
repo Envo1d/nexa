@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::{collections::BTreeSet, path::PathBuf};
 
 use gpui::{
     BoxShadow, Context, FocusHandle, IntoElement, MouseButton, Pixels, Point, Size, Window,
@@ -140,8 +140,8 @@ impl Gallery {
             self.dismiss_card_context_menu(window, cx);
             return;
         }
-        let count = if menu.stage && self.stage_selection.contains(&menu.index) {
-            self.stage_selection.len()
+        let count = if self.selection.contains(&menu.index) {
+            self.selection.len()
         } else {
             1
         };
@@ -177,6 +177,15 @@ impl Gallery {
             return;
         };
         let source = entry.path.clone();
+        if !self.selection.contains(&index) {
+            super::selection::select_many(
+                &mut self.selection,
+                &mut self.selected,
+                &mut self.selection_anchor,
+                BTreeSet::from([index]),
+                false,
+            );
+        }
         let return_focus = self
             .context_menu
             .take()
@@ -238,7 +247,7 @@ impl Gallery {
             Command::File(action) => self.run_file_action(index, action, window, cx),
             Command::Metadata => self.edit_file_metadata(index, window, cx),
             Command::Distribute => {
-                if !self.stage_selection.contains(&index) {
+                if !self.selection.contains(&index) {
                     self.select_card(index, gpui::Modifiers::default());
                 }
                 self.open_distribution(window, cx);
@@ -266,8 +275,8 @@ impl Gallery {
             self.dismiss_card_context_menu(window, cx);
             return div().into_any_element();
         }
-        let count = if self.stage && self.stage_selection.contains(&menu.index) {
-            self.stage_selection.len()
+        let count = if self.selection.contains(&menu.index) {
+            self.selection.len()
         } else {
             1
         };

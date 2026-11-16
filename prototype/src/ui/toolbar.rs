@@ -64,14 +64,16 @@ impl Gallery {
                                         .hover_colors(None, Some(rgb(TEXT).into()), None)
                                         .child(icon("close").size(px(14.0)))
                                         .on_click(cx.listener(|this, _, window, cx| {
-                                            if !this.stage {
+                                            if this.stage {
+                                                this.stage_search.clear();
+                                            } else {
                                                 this.search_suggestions.applied.clear();
                                             }
                                             this.search.update(cx, |state, cx| {
                                                 state.set_value("", window, cx);
                                                 state.focus(window, cx);
                                             });
-                                            this.refilter(cx);
+                                            this.refilter(true, cx);
                                         })),
                                 )
                             })
@@ -116,7 +118,7 @@ impl Gallery {
                                     |this, _, _, cx| {
                                         this.videos_only = false;
                                         this.images_only = false;
-                                        this.refilter(cx);
+                                        this.refilter(true, cx);
                                     },
                                 )),
                             )
@@ -132,7 +134,7 @@ impl Gallery {
                                     |this, _, _, cx| {
                                         this.videos_only = true;
                                         this.images_only = false;
-                                        this.refilter(cx);
+                                        this.refilter(true, cx);
                                     },
                                 )),
                             )
@@ -148,7 +150,7 @@ impl Gallery {
                                     |this, _, _, cx| {
                                         this.videos_only = false;
                                         this.images_only = true;
-                                        this.refilter(cx);
+                                        this.refilter(true, cx);
                                     },
                                 )),
                             ),
@@ -180,6 +182,7 @@ impl Gallery {
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.list_mode = false;
                                         this.marquee = None;
+                                        this.scroll.scroll_to_item(0, gpui::ScrollStrategy::Top);
                                         cx.notify();
                                     })),
                             )
@@ -201,6 +204,7 @@ impl Gallery {
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.list_mode = true;
                                         this.marquee = None;
+                                        this.scroll.scroll_to_item(0, gpui::ScrollStrategy::Top);
                                         cx.notify();
                                     })),
                             ),

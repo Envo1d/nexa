@@ -44,11 +44,11 @@ pub(super) struct Draft {
     candidate_limit: usize,
 }
 
-fn selection(index: usize, stage: bool, selected: &BTreeSet<usize>, count: usize) -> Vec<usize> {
+fn selection(index: usize, selected: &BTreeSet<usize>, count: usize) -> Vec<usize> {
     if index >= count {
         return Vec::new();
     }
-    if stage && selected.contains(&index) {
+    if selected.contains(&index) {
         selected.iter().copied().filter(|&i| i < count).collect()
     } else {
         vec![index]
@@ -79,7 +79,11 @@ impl Gallery {
         if self.file_action_busy || self.file_operation.is_some() || self.loading {
             return;
         }
-        let indices = selection(index, self.stage, &self.stage_selection, self.entries.len());
+        let indices = if action == Action::Delete {
+            selection(index, &self.selection, self.entries.len())
+        } else {
+            vec![index]
+        };
         if indices.is_empty() || indices.len() > 500 {
             self.notice = Some(crate::i18n::text("Выберите от 1 до 500 файлов.").into());
             cx.notify();
@@ -383,7 +387,8 @@ impl Gallery {
                     })
                     .collect();
                 self.selected = None;
-                self.stage_selection.clear();
+                self.selection.clear();
+                self.selection_anchor = None;
                 self.details_open = false;
                 self.notice = Some(if crate::i18n::english() {
                     format!(
@@ -424,7 +429,8 @@ impl Gallery {
                     })
                     .collect();
                 self.selected = None;
-                self.stage_selection.clear();
+                self.selection.clear();
+                self.selection_anchor = None;
                 self.details_open = false;
                 self.notice = Some(
                     crate::i18n::text(
@@ -452,7 +458,7 @@ impl Gallery {
         tracing::info!(action = ?draft.action, storage = "isolated_session", "File action saved");
         self.tag_counts = crate::catalog::tag_counts(&self.entries);
         self.close_file_operation(window, cx);
-        self.refilter(cx);
+        self.refilter(false, cx);
     }
 }
 

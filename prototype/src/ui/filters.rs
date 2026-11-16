@@ -227,7 +227,7 @@ impl Gallery {
                                 .on_click(cx.listener(
                                     |this, _, _, cx| {
                                         this.tagged_only = !this.tagged_only;
-                                        this.refilter(cx);
+                                        this.refilter(true, cx);
                                     },
                                 )),
                             )
@@ -240,7 +240,7 @@ impl Gallery {
                                 .on_click(cx.listener(
                                     |this, _, _, cx| {
                                         this.hide_untagged = !this.hide_untagged;
-                                        this.refilter(cx);
+                                        this.refilter(true, cx);
                                     },
                                 )),
                             )
@@ -290,10 +290,14 @@ impl Gallery {
                             this.hide_untagged = false;
                             this.favorites_only = false;
                             this.sort = crate::catalog::SortMode::Newest;
-                            this.search_suggestions.applied.clear();
+                            if this.stage {
+                                this.stage_search.clear();
+                            } else {
+                                this.search_suggestions.applied.clear();
+                            }
                             this.search
                                 .update(cx, |state, cx| state.set_value("", window, cx));
-                            this.refilter(cx);
+                            this.refilter(true, cx);
                         })),
                     ),
             )
