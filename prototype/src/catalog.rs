@@ -42,15 +42,19 @@ pub(super) fn browse_with_counts(
     query: &str,
     filter: BrowseFilter,
 ) -> (Vec<usize>, [usize; 3]) {
+    let filename_prefixes = filter.path_search.then(|| {
+        let query = normalized_path_query(query);
+        entries
+            .iter()
+            .map(|entry| crate::naming::name_key(&entry.details.filename).starts_with(&query))
+            .collect::<Vec<_>>()
+    });
     let mut visible = if filter.path_search {
-        let query = crate::naming::name_key(query.trim());
+        let query = normalized_path_query(query);
         entries
             .iter()
             .enumerate()
-            .filter(|(_, entry)| {
-                crate::naming::name_key(&entry.details.filename).contains(&query)
-                    || crate::naming::name_key(&entry.details.relative_path).contains(&query)
-            })
+            .filter(|(_, entry)| entry_path_key(entry).contains(&query))
             .map(|(index, _)| index)
             .collect()
     } else {
@@ -73,6 +77,11 @@ pub(super) fn browse_with_counts(
             && (!filter.videos_only || entries[index].video)
     });
     visible.sort_by(|&left, &right| {
+        let relevance = filename_prefixes
+            .as_ref()
+            .map_or(std::cmp::Ordering::Equal, |prefixes| {
+                prefixes[right].cmp(&prefixes[left])
+            });
         let order = match filter.sort {
             SortMode::NameAscending => crate::naming::compare_names(
                 &entries[left].details.filename,
@@ -86,10 +95,21 @@ pub(super) fn browse_with_counts(
             SortMode::Newest => entries[right].modified.cmp(&entries[left].modified),
         };
 
-        order.then_with(|| left.cmp(&right))
+        relevance.then_with(|| order).then_with(|| left.cmp(&right))
     });
 
     (visible, counts)
+}
+
+fn normalized_path_query(query: &str) -> String {
+    crate::naming::name_key(&query.trim().replace('\\', "/"))
+}
+
+fn entry_path_key(entry: &Entry) -> String {
+    let path = entry.path.to_string_lossy().replace('\\', "/");
+    let relative = entry.details.relative_path.replace('\\', "/");
+
+    crate::naming::name_key(&format!("{path}\n{relative}"))
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]

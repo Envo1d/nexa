@@ -18,16 +18,6 @@ pub(super) struct Suggestions {
     scroll: gpui::ScrollHandle,
 }
 
-impl Suggestions {
-    pub(super) fn collection_query(&self, draft: &str, stage: bool) -> String {
-        if stage {
-            draft.to_owned()
-        } else {
-            self.applied.clone()
-        }
-    }
-}
-
 pub(super) fn matches(query: &str, records: &[Record]) -> Vec<Record> {
     let mut parts: Vec<_> = query.split(';').map(str::trim).collect();
     let query = parts.pop().unwrap_or_default().to_lowercase();
@@ -88,7 +78,7 @@ impl Gallery {
             self.search_suggestions.applied = self.search.read(cx).value().to_string();
             self.search_suggestions.open = false;
             self.search_suggestions.active = None;
-            self.refilter(cx);
+            self.refilter(true, cx);
         }
     }
 
@@ -108,7 +98,7 @@ impl Gallery {
             let _ = entity.update(cx, |this, cx| {
                 this.search_suggestions.open = false;
                 this.search_suggestions.active = None;
-                this.refilter(cx);
+                this.refilter(true, cx);
                 tracing::debug!(
                     operation = "library_search_suggestion",
                     results = this.visible.len(),

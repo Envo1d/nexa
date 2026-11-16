@@ -75,7 +75,7 @@ impl Gallery {
                             })),
                     ),
             );
-        let selected = if self.stage && self.stage_selection.len() != 1 {
+        let selected = if self.selection.len() != 1 {
             None
         } else {
             self.selected
@@ -97,7 +97,7 @@ impl Gallery {
                         div()
                             .text_color(rgb(TEXT))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(if self.stage && self.stage_selection.len() > 1 {
+                            .child(if self.selection.len() > 1 {
                                 crate::i18n::text("Выбрано несколько файлов")
                             } else {
                                 crate::i18n::text("Файл не выбран")
@@ -409,7 +409,7 @@ impl Gallery {
                                                 operation = "local_favorite",
                                                 "Session favorite toggled"
                                             );
-                                            this.refilter(cx);
+                                            this.refilter(false, cx);
                                         })),
                                 )
                                 .child(

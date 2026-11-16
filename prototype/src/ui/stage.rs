@@ -1,6 +1,7 @@
 use std::{
     collections::{BTreeSet, HashMap},
     sync::Arc,
+    time::Duration,
 };
 
 use gpui::{Context, Div, RenderImage, UniformListScrollHandle, Window, div, prelude::*, px};
@@ -9,12 +10,57 @@ use super::{Gallery, LINE, MUTED, SURFACE, TEXT, shell::control};
 use crate::appearance::rgb;
 use crate::catalog::{self, Entry, SortMode};
 
+#[derive(Default)]
+pub(super) struct SearchState {
+    pub(super) draft: String,
+    pub(super) applied: String,
+    generation: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SearchChange {
+    Unchanged,
+    Applied,
+    Debounced(u64),
+}
+
+impl SearchState {
+    pub(super) fn edit(&mut self, value: &str) -> SearchChange {
+        if self.draft == value {
+            return SearchChange::Unchanged;
+        }
+
+        self.draft = value.to_owned();
+        self.generation = self.generation.wrapping_add(1);
+        if value.trim().is_empty() {
+            self.applied.clear();
+            SearchChange::Applied
+        } else {
+            SearchChange::Debounced(self.generation)
+        }
+    }
+
+    pub(super) fn apply(&mut self, generation: u64, value: &str) -> bool {
+        if generation != self.generation {
+            return false;
+        }
+
+        self.applied = value.trim().to_owned();
+        true
+    }
+
+    pub(super) fn clear(&mut self) -> SearchChange {
+        self.edit("")
+    }
+}
+
 pub(super) struct Workspace {
     pub(super) entries: Vec<Entry>,
     pub(super) previews: HashMap<usize, Arc<RenderImage>>,
-    query: String,
+    pub(super) search: SearchState,
     pub(super) selected: Option<usize>,
     pub(super) selection: BTreeSet<usize>,
+    pub(super) selection_anchor: Option<usize>,
     videos_only: bool,
     images_only: bool,
     sort: SortMode,
@@ -26,9 +72,10 @@ impl Workspace {
         Self {
             entries: catalog::incoming_demo_entries(),
             previews: HashMap::new(),
-            query: String::new(),
+            search: SearchState::default(),
             selected: None,
             selection: BTreeSet::new(),
+            selection_anchor: None,
             videos_only: false,
             images_only: false,
             sort: SortMode::Newest,
@@ -62,19 +109,20 @@ impl Gallery {
         self.notice = None;
         self.sort_open = false;
         self.details_motion = None;
-        let mut query = self.search.read(cx).value().to_string();
         let saved = &mut self.inactive_workspace;
         std::mem::swap(&mut self.entries, &mut saved.entries);
         std::mem::swap(&mut self.previews, &mut saved.previews);
-        std::mem::swap(&mut query, &mut saved.query);
+        std::mem::swap(&mut self.stage_search, &mut saved.search);
         std::mem::swap(&mut self.selected, &mut saved.selected);
-        std::mem::swap(&mut self.stage_selection, &mut saved.selection);
+        std::mem::swap(&mut self.selection, &mut saved.selection);
+        std::mem::swap(&mut self.selection_anchor, &mut saved.selection_anchor);
         std::mem::swap(&mut self.videos_only, &mut saved.videos_only);
         std::mem::swap(&mut self.images_only, &mut saved.images_only);
         std::mem::swap(&mut self.sort, &mut saved.sort);
         std::mem::swap(&mut self.scroll, &mut saved.scroll);
         self.stage = stage;
         self.tag_counts = catalog::tag_counts(&self.entries);
+        let draft = self.stage_search.draft.clone();
         self.search.update(cx, |state, cx| {
             state.set_placeholder(
                 if stage {
@@ -85,10 +133,10 @@ impl Gallery {
                 window,
                 cx,
             );
-            state.set_value(query, window, cx);
+            state.set_value(draft, window, cx);
         });
         self.focus.focus(window);
-        self.refilter(cx);
+        self.refilter_keep_scroll(cx);
         tracing::info!(
             operation = "switch_workspace",
             workspace = if stage { "stage" } else { "main" },
@@ -98,41 +146,43 @@ impl Gallery {
     }
 
     pub(super) fn select_card(&mut self, index: usize, modifiers: gpui::Modifiers) {
-        if self.stage {
-            if modifiers.shift {
-                let anchor = self
-                    .selected
-                    .and_then(|index| self.visible.iter().position(|&item| item == index));
-                let end = self.visible.iter().position(|&item| item == index);
-                if let (Some(start), Some(end)) = (anchor, end) {
-                    if !modifiers.control && !modifiers.platform {
-                        self.stage_selection.clear();
-                    }
-                    self.stage_selection
-                        .extend(&self.visible[start.min(end)..=start.max(end)]);
+        super::selection::select(
+            &mut self.selection,
+            &mut self.selected,
+            &mut self.selection_anchor,
+            index,
+            &self.visible,
+            modifiers,
+        );
+    }
+
+    pub(super) fn schedule_stage_search(
+        &mut self,
+        generation: u64,
+        value: String,
+        cx: &mut Context<Self>,
+    ) {
+        let scheduled_stage = self.stage;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(350))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let applied = if this.stage == scheduled_stage {
+                    this.stage_search.apply(generation, &value)
                 } else {
-                    self.stage_selection.insert(index);
+                    this.inactive_workspace.search.apply(generation, &value)
+                };
+                if applied && this.stage && scheduled_stage {
+                    this.refilter(true, cx);
                 }
-            } else if modifiers.control || modifiers.platform {
-                if !self.stage_selection.remove(&index) {
-                    self.stage_selection.insert(index);
-                }
-            } else {
-                self.stage_selection.clear();
-                self.stage_selection.insert(index);
-            }
-            self.selected = if self.stage_selection.contains(&index) {
-                Some(index)
-            } else {
-                self.stage_selection.last().copied()
-            };
-        } else {
-            self.selected = Some(index);
-        }
+            });
+        })
+        .detach();
     }
 
     pub(super) fn stage_sidebar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let count = self.stage_selection.len();
+        let count = self.selection.len();
 
         let summary = div()
             .flex()
@@ -183,9 +233,10 @@ impl Gallery {
         .on_click(cx.listener(|this, _, window, cx| {
             this.videos_only = false;
             this.images_only = false;
+            this.stage_search.clear();
             this.search
                 .update(cx, |state, cx| state.set_value("", window, cx));
-            this.refilter(cx);
+            this.refilter(true, cx);
         }));
 
         div()
@@ -250,8 +301,8 @@ impl Gallery {
             )
     }
 
-    pub(super) fn stage_selection_bar(&self, cx: &mut Context<Self>) -> Div {
-        let count = self.stage_selection.len();
+    pub(super) fn selection_bar(&self, cx: &mut Context<Self>) -> Div {
+        let count = self.selection.len();
 
         div()
             .flex()
@@ -284,8 +335,9 @@ impl Gallery {
                 super::button("stage-clear", crate::i18n::text("Снять выделение"))
                     .opacity(if count == 0 { 0.45 } else { 1.0 })
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.stage_selection.clear();
+                        this.selection.clear();
                         this.selected = None;
+                        this.selection_anchor = None;
                         cx.notify();
                     })),
             )
@@ -305,11 +357,10 @@ impl Gallery {
         control(id, label, "staging", true)
             .text_size(px(12.0))
             .justify_center()
-            .opacity(if self.stage_selection.is_empty() {
-                0.45
-            } else {
-                1.0
-            })
+            .opacity(if self.selection.is_empty() { 0.45 } else { 1.0 })
             .on_click(cx.listener(|this, _, window, cx| this.open_distribution(window, cx)))
     }
 }
+
+#[cfg(test)]
+mod tests;

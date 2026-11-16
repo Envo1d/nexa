@@ -59,6 +59,42 @@ fn browse(entries: &[Entry], query: &str, filter: BrowseFilter) -> Vec<usize> {
 }
 
 #[test]
+fn incoming_search_uses_the_full_path_and_ranks_filename_prefixes_first() {
+    let mut entries = demo_entries().into_iter().take(3).collect::<Vec<_>>();
+    entries[0].path = PathBuf::from(r"C:\Library\Alpha\clip.mp4");
+    entries[0].details.filename = "clip.mp4".into();
+    entries[1].path = PathBuf::from(r"C:\Library\Alpha\other.mp4");
+    entries[1].details.filename = "other.mp4".into();
+    entries[2].path = PathBuf::from(r"C:\Library\Zebra\clip.mp4");
+    entries[2].details.filename = "third.mp4".into();
+    for (index, entry) in entries.iter_mut().enumerate() {
+        entry.modified = Some(SystemTime::UNIX_EPOCH + Duration::from_secs(index as u64));
+    }
+
+    let matches = browse(
+        &entries,
+        "alpha",
+        BrowseFilter {
+            path_search: true,
+            sort: SortMode::Newest,
+            ..Default::default()
+        },
+    );
+    assert_eq!(matches, vec![1, 0]);
+
+    let ranked = browse(
+        &entries,
+        "clip",
+        BrowseFilter {
+            path_search: true,
+            sort: SortMode::Newest,
+            ..Default::default()
+        },
+    );
+    assert_eq!(ranked, vec![0, 2]);
+}
+
+#[test]
 fn demo_has_ten_thousand_records_and_twelve_existing_previews() {
     let entries = demo_entries();
     assert_eq!(entries.len(), DEMO_COUNT);

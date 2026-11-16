@@ -158,7 +158,7 @@ impl Gallery {
         let editor = self.tag_editor.take().unwrap();
         self.entries[editor.index].tags = editor.draft;
         self.tag_counts = crate::catalog::tag_counts(&self.entries);
-        self.refilter(cx);
+        self.refilter(false, cx);
         editor
             .return_focus
             .as_ref()

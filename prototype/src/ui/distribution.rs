@@ -57,7 +57,7 @@ pub(super) struct Wizard {
 
 impl Gallery {
     pub(super) fn open_distribution(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let queue: Vec<_> = self.stage_selection.iter().copied().collect();
+        let queue: Vec<_> = self.selection.iter().copied().collect();
         if queue.is_empty() {
             return;
         }
@@ -70,7 +70,12 @@ impl Gallery {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.start_metadata_wizard(vec![index], true, false, window, cx);
+        let queue = if self.selection.contains(&index) && !self.selection.is_empty() {
+            self.selection.iter().copied().collect()
+        } else {
+            vec![index]
+        };
+        self.start_metadata_wizard(queue, true, false, window, cx);
     }
 
     pub(super) fn edit_health_metadata(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -312,7 +317,7 @@ impl Gallery {
             };
             metadata::apply_entry(entry, &w.values, &artist, &title);
             if !w.editing {
-                self.stage_selection.remove(&index);
+                self.selection.remove(&index);
             }
         }
         if w.health_target {
@@ -361,7 +366,7 @@ impl Gallery {
         if let Some(w) = self.distribution.take() {
             if w.editing {
                 self.tag_counts = crate::catalog::tag_counts(&self.entries);
-                self.refilter(cx);
+                self.refilter(false, cx);
                 tracing::info!(
                     operation = "file_metadata",
                     saved = w.done,
@@ -378,12 +383,13 @@ impl Gallery {
                     .entries
                     .push(self.entries.remove(index));
             }
-            self.stage_selection.clear();
+            self.selection.clear();
             self.selected = None;
+            self.selection_anchor = None;
             self.details_open = false;
             self.previews.clear();
             self.tag_counts = crate::catalog::tag_counts(&self.entries);
-            self.refilter(cx);
+            self.refilter(false, cx);
             tracing::info!(
                 operation = "distribution",
                 completed = end,

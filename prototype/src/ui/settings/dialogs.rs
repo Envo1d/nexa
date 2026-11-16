@@ -228,10 +228,12 @@ impl Gallery {
                         this.inactive_workspace.previews.clear();
                         this.inactive_workspace.selected = None;
                         this.inactive_workspace.selection.clear();
+                        this.inactive_workspace.selection_anchor = None;
                         this.selected = None;
-                        this.stage_selection.clear();
+                        this.selection.clear();
+                        this.selection_anchor = None;
                         this.tag_counts = crate::catalog::tag_counts(&this.entries);
-                        this.refilter(cx);
+                        this.refilter(true, cx);
                         this.settings.workflow.confirmed = false;
                         this.settings_result(
                             Ok(if crate::i18n::english() {

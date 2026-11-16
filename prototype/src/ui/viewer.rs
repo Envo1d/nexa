@@ -350,7 +350,7 @@ impl Gallery {
         self.restore_replacement_preview(window, cx);
         (self.visible, self.type_counts) = crate::catalog::browse_with_counts(
             &self.entries,
-            &self.collection_query(cx),
+            &self.collection_query(),
             crate::catalog::BrowseFilter {
                 path_search: self.stage,
                 videos_only: self.videos_only,

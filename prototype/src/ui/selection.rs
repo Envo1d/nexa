@@ -1,6 +1,8 @@
 use std::{collections::BTreeSet, time::Instant};
 
-use gpui::{Bounds, Context, MouseButton, MouseDownEvent, Pixels, Point, Window, point, px};
+use gpui::{
+    Bounds, Context, Modifiers, MouseButton, MouseDownEvent, Pixels, Point, Window, point, px,
+};
 
 use super::{
     Gallery,
@@ -12,6 +14,7 @@ pub(super) struct Marquee {
     pub(super) pointer: Point<Pixels>,
     pub(super) viewport: Bounds<Pixels>,
     layout: CollectionLayout,
+    inset: f32,
     base: BTreeSet<usize>,
     last_frame: Instant,
 }
@@ -21,6 +24,7 @@ impl Marquee {
         pointer: Point<Pixels>,
         viewport: Bounds<Pixels>,
         layout: CollectionLayout,
+        inset: f32,
         offset: Pixels,
         base: BTreeSet<usize>,
     ) -> Self {
@@ -29,6 +33,7 @@ impl Marquee {
             pointer,
             viewport,
             layout,
+            inset,
             base,
             last_frame: Instant::now(),
         }
@@ -69,7 +74,7 @@ impl Marquee {
             .saturating_mul(self.layout.columns)
             .min(visible.len());
         for (position, &index) in visible.iter().enumerate().take(end).skip(first) {
-            let card = card_bounds(self.layout, position);
+            let card = card_bounds(self.layout, position, self.inset);
             let intersects = card.left() < rect.right()
                 && card.right() > rect.left()
                 && card.top() < rect.bottom()
@@ -94,16 +99,85 @@ impl Marquee {
     }
 }
 
-fn card_bounds(layout: CollectionLayout, position: usize) -> Bounds<Pixels> {
+fn card_bounds(layout: CollectionLayout, position: usize, inset: f32) -> Bounds<Pixels> {
     Bounds::new(
         point(
-            px(COLLECTION_INSET
-                + 1.95
-                + (position % layout.columns) as f32 * (layout.card_width + GAP)),
+            px(inset + 1.95 + (position % layout.columns) as f32 * (layout.card_width + GAP)),
             px((position / layout.columns) as f32 * layout.row_height),
         ),
         gpui::size(px(layout.card_width), px(layout.row_height - GAP)),
     )
+}
+
+pub(super) fn select(
+    selected: &mut BTreeSet<usize>,
+    focus: &mut Option<usize>,
+    anchor: &mut Option<usize>,
+    index: usize,
+    visible: &[usize],
+    modifiers: Modifiers,
+) {
+    let multiple = modifiers.control || modifiers.platform;
+    if modifiers.shift {
+        let anchor_position =
+            anchor.and_then(|index| visible.iter().position(|&item| item == index));
+        let target_position = visible.iter().position(|&item| item == index);
+        if let (Some(start), Some(end)) = (anchor_position, target_position) {
+            let range = &visible[start.min(end)..=start.max(end)];
+            if multiple {
+                selected.extend(range);
+            } else {
+                selected.clear();
+                selected.extend(range);
+            }
+            *focus = None;
+            return;
+        }
+    }
+
+    *anchor = Some(index);
+    if multiple {
+        *focus = None;
+        if !selected.remove(&index) {
+            selected.insert(index);
+        }
+    } else {
+        selected.clear();
+        selected.insert(index);
+        *focus = Some(index);
+    }
+}
+
+pub(super) fn select_many(
+    selected: &mut BTreeSet<usize>,
+    focus: &mut Option<usize>,
+    anchor: &mut Option<usize>,
+    indices: BTreeSet<usize>,
+    focus_single: bool,
+) {
+    *focus = if focus_single && indices.len() == 1 {
+        indices.first().copied()
+    } else {
+        None
+    };
+    *anchor = indices.last().copied();
+    *selected = indices;
+}
+
+pub(super) fn prune(
+    selected: &mut BTreeSet<usize>,
+    focus: &mut Option<usize>,
+    anchor: &mut Option<usize>,
+    visible: &[usize],
+) {
+    let visible: BTreeSet<_> = visible.iter().copied().collect();
+    selected.retain(|index| visible.contains(index));
+    if focus.is_some_and(|index| !visible.contains(&index)) {
+        *focus = None;
+    }
+    if anchor.is_some_and(|index| !visible.contains(&index)) {
+        *anchor = None;
+    }
 }
 
 impl Gallery {
@@ -115,48 +189,79 @@ impl Gallery {
         cx: &mut Context<Self>,
     ) {
         let viewport = self.collection_bounds;
-        if !self.stage || self.viewer || event.button != MouseButton::Left {
+        if self.viewer || event.button != MouseButton::Left {
             return;
         }
 
         let offset = self.scroll.0.borrow().base_handle.offset().y;
-        if !background_at(event.position, viewport, layout, offset, self.visible.len()) {
+        let inset = if self.stage { COLLECTION_INSET } else { 0.0 };
+        if !background_at(
+            event.position,
+            viewport,
+            layout,
+            inset,
+            offset,
+            self.visible.len(),
+        ) {
             return;
         }
 
         let additive = event.modifiers.control || event.modifiers.platform;
         let base = if additive {
-            self.stage_selection.clone()
+            self.selection.clone()
         } else {
             BTreeSet::new()
         };
-        self.marquee = Some(Marquee::new(event.position, viewport, layout, offset, base));
+        self.marquee = Some(Marquee::new(
+            event.position,
+            viewport,
+            layout,
+            inset,
+            offset,
+            base,
+        ));
         self.focus.focus(window);
         window.prevent_default();
         self.update_marquee(cx);
         self.schedule_marquee_frame(window, cx);
         tracing::debug!(
-            operation = "incoming_selection",
+            operation = "collection_selection",
+            workspace = if self.stage { "stage" } else { "main" },
             additive,
             "Rectangle selection started"
         );
     }
 
     pub(super) fn update_marquee(&mut self, cx: &mut Context<Self>) {
-        let Some(marquee) = &self.marquee else {
+        let Some(indices) = self.marquee.as_ref().map(|marquee| {
+            let offset = self.scroll.0.borrow().base_handle.offset().y;
+            marquee.selected(&self.visible, offset)
+        }) else {
             return;
         };
-        let offset = self.scroll.0.borrow().base_handle.offset().y;
-        self.stage_selection = marquee.selected(&self.visible, offset);
-        self.selected = self.stage_selection.first().copied();
+        select_many(
+            &mut self.selection,
+            &mut self.selected,
+            &mut self.selection_anchor,
+            indices,
+            false,
+        );
         cx.notify();
     }
 
     pub(super) fn finish_marquee(&mut self, cx: &mut Context<Self>) {
         if self.marquee.take().is_some() {
+            let indices = self.selection.clone();
+            select_many(
+                &mut self.selection,
+                &mut self.selected,
+                &mut self.selection_anchor,
+                indices,
+                true,
+            );
             tracing::debug!(
-                operation = "incoming_selection",
-                selected = self.stage_selection.len(),
+                operation = "collection_selection",
+                selected = self.selection.len(),
                 "Rectangle selection finished"
             );
             cx.notify();
@@ -173,7 +278,7 @@ impl Gallery {
         window.on_next_frame(move |window, cx| {
             let _ = gallery.update(cx, |this, cx| {
                 this.marquee_frame_pending = false;
-                if !this.stage || this.viewer || !window.is_window_active() {
+                if this.viewer || !window.is_window_active() {
                     this.finish_marquee(cx);
                     return;
                 }
@@ -206,6 +311,7 @@ fn background_at(
     pointer: Point<Pixels>,
     viewport: Bounds<Pixels>,
     layout: CollectionLayout,
+    inset: f32,
     offset: Pixels,
     count: usize,
 ) -> bool {
@@ -217,7 +323,7 @@ fn background_at(
     let row = (f32::from(local.y) / layout.row_height).floor().max(0.0) as usize;
     let over_card = (0..layout.columns).any(|column| {
         let position = row * layout.columns + column;
-        position < count && card_bounds(layout, position).contains(&local)
+        position < count && card_bounds(layout, position, inset).contains(&local)
     });
 
     !over_card

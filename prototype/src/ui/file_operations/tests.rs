@@ -3,12 +3,11 @@ use std::collections::BTreeSet;
 use super::{replace_content, selection};
 
 #[test]
-fn batch_actions_use_selected_stage_files_only_when_target_is_selected() {
+fn batch_actions_use_selection_only_when_target_is_selected() {
     let selected = BTreeSet::from([1, 3, 7]);
-    assert_eq!(selection(1, true, &selected, 5), vec![1, 3]);
-    assert_eq!(selection(2, true, &selected, 5), vec![2]);
-    assert_eq!(selection(1, false, &selected, 5), vec![1]);
-    assert!(selection(5, true, &selected, 5).is_empty());
+    assert_eq!(selection(1, &selected, 5), vec![1, 3]);
+    assert_eq!(selection(2, &selected, 5), vec![2]);
+    assert!(selection(5, &selected, 5).is_empty());
 }
 
 #[test]
