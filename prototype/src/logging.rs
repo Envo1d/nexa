@@ -1,19 +1,19 @@
-use std::{fs::OpenOptions, sync::Mutex};
+use std::{fs::OpenOptions, path::Path, sync::Mutex};
 
 use tracing_subscriber::fmt::writer::{BoxMakeWriter, MakeWriterExt};
 
-pub(crate) fn init() {
-    let file = std::env::var_os("LOCALAPPDATA").and_then(|root| {
-        let directory = std::path::PathBuf::from(root)
-            .join("NexaNew")
-            .join("gpui-prototype")
-            .join("logs");
-        std::fs::create_dir_all(&directory).ok()?;
+use crate::config::Mode;
 
+pub(crate) fn init(mode: Mode, directory: &Path) {
+    let filename = match mode {
+        Mode::Dev => "prototype.log",
+        Mode::Production => "nexa-gpui.log",
+    };
+    let file = std::fs::create_dir_all(directory).ok().and_then(|()| {
         OpenOptions::new()
             .create(true)
             .append(true)
-            .open(directory.join("prototype.log"))
+            .open(directory.join(filename))
             .ok()
     });
     let writer = match file {

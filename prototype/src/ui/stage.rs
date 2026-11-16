@@ -68,9 +68,9 @@ pub(super) struct Workspace {
 }
 
 impl Workspace {
-    pub(super) fn incoming() -> Self {
+    pub(super) fn incoming(entries: Vec<Entry>) -> Self {
         Self {
-            entries: catalog::incoming_demo_entries(),
+            entries,
             previews: HashMap::new(),
             search: SearchState::default(),
             selected: None,

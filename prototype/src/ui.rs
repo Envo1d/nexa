@@ -131,6 +131,7 @@ impl Gallery {
         window: &mut Window,
         cx: &mut Context<Self>,
         store: crate::config::Store,
+        catalog_seed: Option<crate::catalog_db::Snapshot>,
     ) -> Self {
         let search = cx.new(|cx| {
             InputState::new(window, cx)
@@ -183,12 +184,29 @@ impl Gallery {
                 true
             }
         });
-        tracing::info!(records = catalog::DEMO_COUNT, "Demo gallery initialized");
+        let demo_catalog = catalog_seed.is_none();
+        let (entries, incoming_entries, catalog_error) = match catalog_seed {
+            Some(snapshot) => (snapshot.library, snapshot.incoming, snapshot.error),
+            None => (
+                catalog::demo_entries(),
+                catalog::incoming_demo_entries(),
+                None,
+            ),
+        };
+        if demo_catalog {
+            tracing::info!(records = entries.len(), "Demo gallery initialized");
+        } else {
+            tracing::info!(
+                library = entries.len(),
+                incoming = incoming_entries.len(),
+                "Production catalog initialized"
+            );
+        }
 
-        let entries = catalog::demo_entries();
         let tag_counts = catalog::tag_counts(&entries);
         let videos = entries.iter().filter(|entry| entry.video).count();
         let type_counts = [entries.len(), videos, entries.len() - videos];
+        let visible_count = entries.len();
 
         Self {
             context_menu: None,
@@ -205,7 +223,7 @@ impl Gallery {
             taxonomy_open: false,
             taxonomy: taxonomy::Editor::new(window, cx),
             stage: false,
-            inactive_workspace: stage::Workspace::incoming(),
+            inactive_workspace: stage::Workspace::incoming(incoming_entries),
             selection: Default::default(),
             selection_anchor: None,
             marquee: None,
@@ -213,7 +231,7 @@ impl Gallery {
             collection_bounds: Default::default(),
             entries,
             tag_counts,
-            visible: (0..catalog::DEMO_COUNT).collect(),
+            visible: (0..visible_count).collect(),
             scroll: UniformListScrollHandle::new(),
             details_scroll: gpui::ScrollHandle::new(),
             tags_scroll: gpui::ScrollHandle::new(),
@@ -249,8 +267,8 @@ impl Gallery {
             viewer: false,
             viewer_state: viewer::Viewer::new(window, cx),
             player: None,
-            status: "Demo library · 10,000 records · no production catalog opened".into(),
-            notice: None,
+            status: "Ready".into(),
+            notice: catalog_error,
             _search_subscription: subscription,
         }
     }

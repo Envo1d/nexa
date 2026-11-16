@@ -111,19 +111,20 @@ pub(super) fn write(path: &Path, snapshot: &Snapshot, portable: bool) -> Result<
     Ok(())
 }
 
-pub(super) fn prepare_restore(preview: &Preview, current: &Snapshot) -> Result<PathBuf, String> {
+pub(super) fn prepare_restore(
+    preview: &Preview,
+    current: &Snapshot,
+    backups: &std::path::Path,
+) -> Result<PathBuf, String> {
     if read(&preview.path)? != preview.bytes {
         return Err(crate::i18n::text(
             "Файл изменился после предпросмотра. Выберите копию повторно.",
         )
         .into());
     }
-    let root = std::env::var_os("LOCALAPPDATA")
-        .ok_or(crate::i18n::text("Не найдена папка данных приложения."))?;
-    let directory = PathBuf::from(root).join("NexaNew/gpui-prototype/catalog-backups");
-    fs::create_dir_all(&directory)
+    fs::create_dir_all(backups)
         .map_err(|_| crate::i18n::text("Не удалось создать папку защитной копии."))?;
-    let path = directory.join(format!(
+    let path = backups.join(format!(
         "before-restore-{}.json",
         chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()
     ));
@@ -163,7 +164,7 @@ mod tests {
         let preview = inspect(path.clone()).unwrap();
         fs::write(path, b"changed").unwrap();
         assert!(
-            prepare_restore(&preview, &snapshot)
+            prepare_restore(&preview, &snapshot, &dir.path().join("catalog-backups"))
                 .unwrap_err()
                 .contains(crate::i18n::text("изменился"))
         );

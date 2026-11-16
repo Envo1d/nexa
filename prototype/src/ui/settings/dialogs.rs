@@ -205,6 +205,7 @@ impl Gallery {
         };
         self.dialog_open = true;
         let current = self.settings_snapshot();
+        let backups = self.settings.store.paths().backups();
         tracing::info!(
             operation = "session_backup_restore",
             "Session restore started"
@@ -213,7 +214,7 @@ impl Gallery {
             let (preview, result) = cx
                 .background_executor()
                 .spawn(async move {
-                    let result = backup::prepare_restore(&preview, &current);
+                    let result = backup::prepare_restore(&preview, &current, &backups);
                     (preview, result)
                 })
                 .await;

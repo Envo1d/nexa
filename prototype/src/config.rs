@@ -1,8 +1,10 @@
-//! Persistent GPUI session preferences.
+//! Persistent GPUI preferences and application storage locations.
 //!
-//! The layout mirrors the Tauri reference configuration (`src-tauri/src/config.rs`),
-//! but reads and writes only the isolated `NexaNew/gpui-prototype` directory. It
-//! never opens the production settings file or the production database.
+//! The configuration layout mirrors the Tauri reference (`src-tauri/src/config.rs`).
+//! Two modes match the reference host directories: `dev` scopes `settings.json`,
+//! the database, logs and thumbnails under the `dev` subdirectory, while
+//! `production` uses the root `ProjectDirs` locations and therefore the same
+//! settings, database and logs as the Tauri production host.
 
 use std::{
     fs,
@@ -10,12 +12,39 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 
 const CONFIG_FILE: &str = "settings.json";
-const ISOLATED_DIRECTORY: [&str; 2] = ["NexaNew", "gpui-prototype"];
+const PROJECT_QUALIFIER: &str = "com";
+const PROJECT_ORGANIZATION: &str = "Envo1d";
+const PROJECT_APPLICATION: &str = "NexaNew";
 
 type ConfigResult<T> = Result<T, String>;
+
+/// Storage mode matching the Tauri dev-scoped and production directories.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mode {
+    Dev,
+    Production,
+}
+
+impl Mode {
+    pub(crate) fn from_build() -> Self {
+        if cfg!(debug_assertions) {
+            Self::Dev
+        } else {
+            Self::Production
+        }
+    }
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Dev => "dev",
+            Self::Production => "production",
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum Locale {
@@ -124,30 +153,34 @@ impl Default for Config {
 #[derive(Debug, Clone)]
 pub(crate) struct Paths {
     pub(crate) config: PathBuf,
+    pub(crate) database: PathBuf,
     pub(crate) logs: PathBuf,
     pub(crate) cache: PathBuf,
 }
 
 impl Paths {
-    pub(crate) fn resolve() -> Self {
-        let root = std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                tracing::warn!(
-                    operation = "resolve_settings_path",
-                    "LOCALAPPDATA unavailable; using the temporary directory"
-                );
-                std::env::temp_dir()
-            });
-        let base = ISOLATED_DIRECTORY
-            .iter()
-            .fold(root, |path, segment| path.join(segment));
+    pub(crate) fn resolve(mode: Mode) -> ConfigResult<Self> {
+        let dirs = ProjectDirs::from(PROJECT_QUALIFIER, PROJECT_ORGANIZATION, PROJECT_APPLICATION)
+            .ok_or("Unable to locate application system folders")?;
+        let scoped = |root: &Path| match mode {
+            Mode::Dev => root.join("dev"),
+            Mode::Production => root.to_path_buf(),
+        };
 
-        Self {
-            config: base.join(CONFIG_FILE),
-            logs: base.join("logs"),
-            cache: base.join("cache"),
-        }
+        Ok(Self {
+            config: scoped(dirs.config_dir()).join(CONFIG_FILE),
+            database: scoped(dirs.data_local_dir()).join("db/vault.db"),
+            logs: scoped(dirs.data_local_dir()).join("logs"),
+            cache: scoped(dirs.cache_dir()).join("thumbnails"),
+        })
+    }
+
+    /// Safety backups live beside the database, matching the Tauri restore flow.
+    pub(crate) fn backups(&self) -> PathBuf {
+        self.database
+            .parent()
+            .map(|parent| parent.join("catalog-backups"))
+            .unwrap_or_else(|| self.database.with_extension("backups"))
     }
 }
 
@@ -158,11 +191,10 @@ pub(crate) struct Store {
 }
 
 impl Store {
-    pub(crate) fn load() -> Self {
-        let paths = Paths::resolve();
+    pub(crate) fn load(paths: Paths) -> Self {
         tracing::debug!(
             config_path = %paths.config.display(),
-            "Loading isolated configuration"
+            "Loading configuration"
         );
 
         Self::load_at(paths)
@@ -266,7 +298,7 @@ impl Store {
         Ok(())
     }
 
-    /// Clears only the isolated prototype cache directory.
+    /// Clears only the cache directory resolved for the active mode.
     pub(crate) fn clear_cache(&self) -> ConfigResult<usize> {
         let directory = &self.paths.cache;
         if !directory.exists() {
@@ -334,14 +366,69 @@ pub(crate) fn open_directory(path: &Path) -> ConfigResult<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Config, Locale, Paths, Store, Theme};
+    use directories::ProjectDirs;
+
+    use super::{
+        Config, Locale, Mode, PROJECT_APPLICATION, PROJECT_ORGANIZATION, PROJECT_QUALIFIER, Paths,
+        Store, Theme,
+    };
 
     fn paths(directory: &std::path::Path) -> Paths {
         Paths {
             config: directory.join("settings.json"),
+            database: directory.join("db").join("vault.db"),
             logs: directory.join("logs"),
             cache: directory.join("cache"),
         }
+    }
+
+    #[test]
+    fn mode_defaults_to_the_build_profile() {
+        assert_eq!(
+            Mode::from_build(),
+            if cfg!(debug_assertions) {
+                Mode::Dev
+            } else {
+                Mode::Production
+            }
+        );
+        assert_eq!(Mode::Dev.label(), "dev");
+        assert_eq!(Mode::Production.label(), "production");
+    }
+
+    #[test]
+    fn production_paths_match_tauri_storage() {
+        let dirs = ProjectDirs::from(PROJECT_QUALIFIER, PROJECT_ORGANIZATION, PROJECT_APPLICATION)
+            .unwrap();
+        let paths = Paths::resolve(Mode::Production).unwrap();
+
+        assert_eq!(paths.config, dirs.config_dir().join("settings.json"));
+        assert_eq!(paths.database, dirs.data_local_dir().join("db/vault.db"));
+        assert_eq!(paths.logs, dirs.data_local_dir().join("logs"));
+        assert_eq!(paths.cache, dirs.cache_dir().join("thumbnails"));
+        assert_eq!(
+            paths.backups(),
+            dirs.data_local_dir().join("db/catalog-backups")
+        );
+    }
+
+    #[test]
+    fn dev_paths_use_the_tauri_dev_scope() {
+        let dirs = ProjectDirs::from(PROJECT_QUALIFIER, PROJECT_ORGANIZATION, PROJECT_APPLICATION)
+            .unwrap();
+        let paths = Paths::resolve(Mode::Dev).unwrap();
+
+        assert_eq!(paths.config, dirs.config_dir().join("dev/settings.json"));
+        assert_eq!(
+            paths.database,
+            dirs.data_local_dir().join("dev/db/vault.db")
+        );
+        assert_eq!(paths.logs, dirs.data_local_dir().join("dev/logs"));
+        assert_eq!(paths.cache, dirs.cache_dir().join("dev/thumbnails"));
+        assert_eq!(
+            paths.backups(),
+            dirs.data_local_dir().join("dev/db/catalog-backups")
+        );
     }
 
     #[test]
