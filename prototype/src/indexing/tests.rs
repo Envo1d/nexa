@@ -4,7 +4,7 @@ use rusqlite::Connection;
 
 use super::{
     Discovered, Prepared, SourceKind, activate_source, discover, kind_for_extension, reconcile,
-    save_batch, scan, video_title_from_filename,
+    save_batch, scan_with_progress, video_title_from_filename,
 };
 use crate::{
     config::{Config, Paths},
@@ -100,7 +100,7 @@ fn scan_requires_a_saved_root_and_an_existing_database() {
     let paths = paths(directory.path().join("missing.db"));
 
     assert_eq!(
-        scan(&paths, &Config::default(), SourceKind::Library).unwrap_err(),
+        scan_with_progress(&paths, &Config::default(), SourceKind::Library, |_| {}).unwrap_err(),
         "Save a Library directory in Settings first"
     );
 
@@ -109,7 +109,7 @@ fn scan_requires_a_saved_root_and_an_existing_database() {
         ..Default::default()
     };
 
-    assert!(scan(&paths, &config, SourceKind::Library).is_err());
+    assert!(scan_with_progress(&paths, &config, SourceKind::Library, |_| {}).is_err());
 }
 
 #[test]
@@ -265,10 +265,24 @@ fn scan_indexes_a_library_file_end_to_end() {
         library_path: Some(root.to_string_lossy().into_owned()),
         ..Default::default()
     };
-    let status = scan(&paths(database.clone()), &config, SourceKind::Library).unwrap();
+    let mut updates = Vec::new();
+    let status = scan_with_progress(
+        &paths(database.clone()),
+        &config,
+        SourceKind::Library,
+        |status| updates.push(status.clone()),
+    )
+    .unwrap();
 
     assert_eq!(status.scanned, 1);
     assert_eq!(status.extracted, 1);
+    assert!(updates.iter().any(|status| status.running));
+    assert!(
+        updates
+            .iter()
+            .any(|status| status.running && status.scanned == 1)
+    );
+    assert_eq!(updates.last().map(|status| status.running), Some(false));
 
     let connection = Connection::open(&database).unwrap();
     let (kind, extension, availability, source_kind): (String, String, String, String) = connection

@@ -93,6 +93,7 @@ pub(super) struct Gallery {
     details_frame_pending: bool,
     collection_width: f32,
     previews: HashMap<usize, Arc<RenderImage>>,
+    thumbnails: crate::thumbnails::Thumbnails,
     shell_background: Arc<RenderImage>,
     search: Entity<InputState>,
     stage_search: stage::SearchState,
@@ -207,6 +208,20 @@ impl Gallery {
         let videos = entries.iter().filter(|entry| entry.video).count();
         let type_counts = [entries.len(), videos, entries.len() - videos];
         let visible_count = entries.len();
+        let cache = Arc::new(crate::preview_cache::PreviewCache::new(
+            store.paths().cache.clone(),
+        ));
+        let (thumbnails, thumbnail_events) = crate::thumbnails::Thumbnails::new(cache.clone());
+        let thumbnail_gallery = cx.weak_entity();
+
+        cx.spawn(async move |_this, cx| {
+            while let Ok(event) = thumbnail_events.recv().await {
+                let _ = thumbnail_gallery.update(cx, |gallery, cx| {
+                    gallery.thumbnails.apply(event, cx);
+                });
+            }
+        })
+        .detach();
 
         Self {
             context_menu: None,
@@ -217,7 +232,7 @@ impl Gallery {
             duplicates_open: false,
             duplicates: duplicates::Duplicates::new(),
             settings_open: false,
-            settings: settings::Settings::new(window, cx, store),
+            settings: settings::Settings::new(window, cx, store, cache),
             health_open: false,
             health: health::Health::new(),
             taxonomy_open: false,
@@ -239,6 +254,7 @@ impl Gallery {
             details_frame_pending: false,
             collection_width: 0.0,
             previews: HashMap::new(),
+            thumbnails,
             shell_background: background::shell_image(),
             search,
             stage_search: Default::default(),
@@ -400,6 +416,22 @@ impl Gallery {
         }
     }
 
+    fn request_thumbnail(&mut self, index: usize) {
+        if !self.show_previews || self.previews.contains_key(&index) {
+            return;
+        }
+
+        let Some(entry) = self.entries.get(index) else {
+            return;
+        };
+
+        if entry.demo {
+            return;
+        }
+
+        self.thumbnails.request(entry.path.clone());
+    }
+
     fn choose_files(&mut self, window: &Window, cx: &mut Context<Self>) {
         if self.loading || self.dialog_open {
             return;
@@ -518,6 +550,16 @@ impl Gallery {
 
     fn picture_with_corners(&self, index: usize, cover: bool, card_list: Option<bool>) -> Div {
         let entry = &self.entries[index];
+        let loaded = self.previews.get(&index).cloned();
+        let thumbnail = if loaded.is_none() {
+            self.thumbnails.image(&entry.path)
+        } else {
+            None
+        };
+        let preview = loaded.or(thumbnail);
+        let thumbnail_ready = preview.is_some();
+        let thumbnail_failed = self.thumbnails.failed(&entry.path);
+
         div()
             .size_full()
             .overflow_hidden()
@@ -537,7 +579,7 @@ impl Gallery {
                         }),
                 )
             })
-            .when_some(self.previews.get(&index).cloned(), |this, preview| {
+            .when_some(preview, |this, preview| {
                 this.child(
                     img(preview)
                         .size_full()
@@ -551,14 +593,19 @@ impl Gallery {
                         }),
                 )
             })
-            .when(!entry.demo && !self.previews.contains_key(&index), |this| {
+            .when(!entry.demo && !thumbnail_ready, |this| {
                 this.flex()
                     .items_center()
                     .justify_center()
-                    .child(if entry.video {
-                        "Video"
-                    } else {
-                        "Preview unavailable"
+                    .text_color(rgb(MUTED))
+                    .child(shell::icon(if entry.video { "video" } else { "image" }).size(px(32.0)))
+                    .when(thumbnail_failed, |this| {
+                        this.child(
+                            div()
+                                .mt(px(6.0))
+                                .text_size(px(11.0))
+                                .child(crate::i18n::text("Превью недоступно")),
+                        )
                     })
             })
     }

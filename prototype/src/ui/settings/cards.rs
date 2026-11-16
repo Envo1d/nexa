@@ -128,6 +128,22 @@ impl Gallery {
 
     pub(super) fn settings_cache_card(&self, cx: &mut Context<Self>) -> Div {
         let card = card();
+        let max = crate::thumbnails::CACHE_MAX_BYTES;
+        let usage = self.settings.cache_usage;
+        let usage_label = usage.map_or_else(
+            || "… / 512 MB".to_owned(),
+            |usage| format!("{:.2} / 512 MB", usage.bytes as f64 / 1_048_576.0),
+        );
+        let fraction = usage
+            .map(|usage| (usage.bytes as f32 / max as f32).clamp(0.0, 1.0))
+            .unwrap_or(0.0);
+        let fill = if fraction >= 1.0 {
+            rgb(0xff6b81)
+        } else if fraction >= 0.9 {
+            rgb(0xffc857)
+        } else {
+            crate::appearance::media_accent()
+        };
 
         card.child(
             div()
@@ -141,30 +157,34 @@ impl Gallery {
                         .justify_between()
                         .gap(px(16.0))
                         .child(label("thumbnailCache", "cacheLimit"))
-                        .child(
-                            div()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(crate::i18n::text(
-                                    "Только в настольном приложении / 512 МБ",
-                                )),
-                        ),
+                        .child(div().font_weight(FontWeight::SEMIBOLD).child(usage_label)),
                 )
                 .child(
                     div()
                         .mt(px(16.0))
                         .h(px(6.0))
                         .rounded_full()
-                        .bg(rgb(0x30263e)),
+                        .bg(rgb(0x30263e))
+                        .child(
+                            div()
+                                .h_full()
+                                .w(gpui::relative(fraction))
+                                .rounded_full()
+                                .bg(fill),
+                        ),
                 ),
         )
-        .child(self.settings_action_row(
-            "clearCache",
-            "clearDescription",
-            "clearCache",
-            true,
-            SettingsAction::ClearCache,
-            cx,
-        ))
+        .child(
+            self.settings_action_row(
+                "clearCache",
+                "clearDescription",
+                "clearCache",
+                true,
+                SettingsAction::ClearCache,
+                cx,
+            )
+            .when(self.settings.cache_clearing, |row| row.opacity(0.5)),
+        )
     }
 
     pub(super) fn settings_catalog_card(&self, cx: &mut Context<Self>) -> Div {

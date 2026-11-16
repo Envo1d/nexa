@@ -1,0 +1,276 @@
+//! Bounded, disk-backed Shell thumbnails for collection cards.
+//!
+//! Extraction runs on dedicated STA threads because GPUI's background workers
+//! are MTA and the Shell provider requires apartment-threaded COM. Results are
+//! delivered to the UI through an async channel; only the UI thread mutates
+//! visible image state.
+
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    thread,
+};
+
+use gpui::{App, Context, RenderImage};
+
+use crate::{
+    preview_cache::{PreviewCache, PreviewOrigin},
+    ui::Gallery,
+};
+
+pub(crate) const CACHE_MAX_BYTES: u64 = 512 * 1024 * 1024;
+pub(crate) const PREVIEW_EDGE: u32 = 512;
+
+const MAX_IN_MEMORY: usize = 256;
+const WORKERS: usize = 2;
+const PRUNE_INTERVAL: u64 = 64;
+
+pub(super) enum Event {
+    Ready {
+        path: PathBuf,
+        image: Arc<RenderImage>,
+    },
+    Failed {
+        path: PathBuf,
+        reason: String,
+    },
+}
+
+pub(super) struct Thumbnails {
+    cache: Arc<PreviewCache>,
+    images: HashMap<PathBuf, Arc<RenderImage>>,
+    order: VecDeque<PathBuf>,
+    queue: VecDeque<PathBuf>,
+    pending: HashSet<PathBuf>,
+    failed: HashSet<PathBuf>,
+    running: usize,
+    generated: Arc<AtomicU64>,
+    sender: async_channel::Sender<Event>,
+}
+
+impl Thumbnails {
+    pub(super) fn new(cache: Arc<PreviewCache>) -> (Self, async_channel::Receiver<Event>) {
+        let (sender, receiver) = async_channel::unbounded();
+
+        (
+            Self {
+                cache,
+                images: HashMap::new(),
+                order: VecDeque::new(),
+                queue: VecDeque::new(),
+                pending: HashSet::new(),
+                failed: HashSet::new(),
+                running: 0,
+                generated: Arc::new(AtomicU64::new(0)),
+                sender,
+            },
+            receiver,
+        )
+    }
+
+    pub(super) fn image(&self, path: &Path) -> Option<Arc<RenderImage>> {
+        self.images.get(path).cloned()
+    }
+
+    pub(super) fn failed(&self, path: &Path) -> bool {
+        self.failed.contains(path)
+    }
+
+    pub(super) fn request(&mut self, path: PathBuf) {
+        if self.images.contains_key(&path)
+            || self.pending.contains(&path)
+            || self.failed.contains(&path)
+            || self.queue.iter().any(|queued| queued == &path)
+        {
+            return;
+        }
+
+        self.queue.push_back(path);
+        self.pump();
+    }
+
+    fn pump(&mut self) {
+        while self.running < WORKERS {
+            let Some(path) = self.queue.pop_front() else {
+                break;
+            };
+
+            if self.images.contains_key(&path)
+                || self.pending.contains(&path)
+                || self.failed.contains(&path)
+            {
+                continue;
+            }
+
+            self.pending.insert(path.clone());
+            self.running += 1;
+
+            let cache = self.cache.clone();
+            let generated = self.generated.clone();
+            let sender = self.sender.clone();
+            let job_path = path.clone();
+            let spawned = thread::Builder::new()
+                .name("nexa-card-thumbnail".into())
+                .spawn(move || {
+                    let event = match generate(&cache, &generated, &job_path) {
+                        Ok(image) => Event::Ready {
+                            path: job_path,
+                            image,
+                        },
+                        Err(reason) => Event::Failed {
+                            path: job_path,
+                            reason,
+                        },
+                    };
+
+                    let _ = sender.try_send(event);
+                });
+
+            if let Err(error) = spawned {
+                self.pending.remove(&path);
+                self.failed.insert(path);
+                self.running -= 1;
+                tracing::warn!(reason = %error, "Card thumbnail worker could not start");
+            }
+        }
+    }
+
+    pub(super) fn apply(&mut self, event: Event, cx: &mut Context<Gallery>) {
+        match event {
+            Event::Ready { path, image } => {
+                self.pending.remove(&path);
+                self.running = self.running.saturating_sub(1);
+
+                if self.images.insert(path.clone(), image).is_none() {
+                    self.order.push_back(path.clone());
+                }
+
+                while self.order.len() > MAX_IN_MEMORY {
+                    let Some(oldest) = self.order.pop_front() else {
+                        break;
+                    };
+
+                    if let Some(image) = self.images.remove(&oldest) {
+                        cx.drop_image(image, None);
+                    }
+                }
+
+                tracing::debug!(
+                    path = %path.display(),
+                    in_memory = self.images.len(),
+                    "Card thumbnail ready"
+                );
+                self.pump();
+                cx.notify();
+            }
+            Event::Failed { path, reason } => {
+                self.pending.remove(&path);
+                self.running = self.running.saturating_sub(1);
+                self.failed.insert(path.clone());
+                tracing::warn!(
+                    path = %path.display(),
+                    reason,
+                    "Card thumbnail unavailable"
+                );
+                self.pump();
+                cx.notify();
+            }
+        }
+    }
+
+    pub(super) fn clear(&mut self, cx: &mut App) {
+        for (_, image) in self.images.drain() {
+            cx.drop_image(image, None);
+        }
+
+        self.order.clear();
+        self.queue.clear();
+    }
+}
+
+fn generate(
+    cache: &PreviewCache,
+    generated: &AtomicU64,
+    path: &Path,
+) -> Result<Arc<RenderImage>, String> {
+    let preview = cache
+        .load_or_generate(path, PREVIEW_EDGE)
+        .map_err(|error| describe(&error))?;
+
+    if let Some(error) = preview.persistence_error {
+        tracing::warn!(
+            path = %path.display(),
+            reason = %error,
+            "Card thumbnail generated without cache persistence"
+        );
+    }
+
+    if preview.origin == PreviewOrigin::Generated {
+        let count = generated.fetch_add(1, Ordering::Relaxed) + 1;
+
+        if count.is_multiple_of(PRUNE_INTERVAL) {
+            match cache.prune(CACHE_MAX_BYTES) {
+                Ok(report) => tracing::info!(
+                    operation = "preview_cache_prune",
+                    removed = report.removed.entries,
+                    remaining_bytes = report.remaining.bytes,
+                    max_bytes = CACHE_MAX_BYTES,
+                    "Preview cache budget enforced"
+                ),
+                Err(error) => tracing::warn!(
+                    reason = %error,
+                    "Preview cache budget maintenance unavailable"
+                ),
+            }
+        }
+    }
+
+    let mut image = image::DynamicImage::ImageRgb8(preview.image).into_rgba8();
+
+    // Shell output is opaque; GPUI expects premultiplied BGRA.
+    for pixel in image.pixels_mut() {
+        pixel.0.swap(0, 2);
+    }
+
+    Ok(Arc::new(RenderImage::new(vec![image::Frame::new(image)])))
+}
+
+fn describe(error: &crate::preview_cache::CacheError) -> String {
+    let mut message = error.to_string();
+    let mut source = std::error::Error::source(error);
+
+    while let Some(cause) = source {
+        message.push_str(": ");
+        message.push_str(&cause.to_string());
+        source = cause.source();
+    }
+
+    message
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cache_budget_is_five_hundred_twelve_mebibytes() {
+        assert_eq!(CACHE_MAX_BYTES, 536_870_912);
+    }
+
+    #[test]
+    fn generates_and_persists_a_card_thumbnail() {
+        let temporary = tempfile::tempdir().unwrap();
+        let source =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/assets/previews/scene-0.webp");
+        let cache = PreviewCache::new(temporary.path().join("cache"));
+        let generated = AtomicU64::new(0);
+
+        let _image = generate(&cache, &generated, &source).unwrap();
+
+        assert_eq!(cache.usage().unwrap().entries, 1);
+    }
+}

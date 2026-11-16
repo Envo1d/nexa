@@ -1,4 +1,4 @@
-use std::{cell::Cell, rc::Rc};
+use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use gpui::{AppContext, Context, Entity, ScrollHandle, Subscription, Window, point, px};
 use gpui_component::input::{InputEvent, InputState};
@@ -6,6 +6,7 @@ use gpui_component::input::{InputEvent, InputState};
 use super::{ACCENT, Gallery, LINE, MUTED, SURFACE, TEXT, motion, shell::icon};
 use crate::config::{Config, Locale, Store, Theme};
 use crate::indexing::{ScanStatus, SourceKind};
+use crate::preview_cache::CacheUsage;
 
 mod backup;
 mod cards;
@@ -45,6 +46,9 @@ pub(super) enum SettingsAction {
 
 pub(super) struct Settings {
     store: Store,
+    cache: Arc<crate::preview_cache::PreviewCache>,
+    cache_usage: Option<CacheUsage>,
+    cache_clearing: bool,
     toggles: [bool; 5],
     paths: [Option<String>; 2],
     saved_paths: [Option<String>; 2],
@@ -64,7 +68,12 @@ pub(super) struct Settings {
 }
 
 impl Settings {
-    pub(super) fn new(window: &mut Window, cx: &mut Context<Gallery>, store: Store) -> Self {
+    pub(super) fn new(
+        window: &mut Window,
+        cx: &mut Context<Gallery>,
+        store: Store,
+        cache: Arc<crate::preview_cache::PreviewCache>,
+    ) -> Self {
         let config = store.config();
         let values = [
             config.character_separator.clone(),
@@ -97,6 +106,9 @@ impl Settings {
 
         Self {
             store,
+            cache,
+            cache_usage: None,
+            cache_clearing: false,
             toggles,
             paths: paths.clone(),
             saved_paths: paths,
@@ -241,18 +253,75 @@ impl Gallery {
     }
 
     fn settings_clear_cache(&mut self, cx: &mut Context<Self>) {
+        if self.settings.cache_clearing {
+            return;
+        }
+
+        self.settings.cache_clearing = true;
+        self.settings.message = Some(crate::i18n::text("Очистка…").to_owned());
         self.release_previews(cx);
+        self.thumbnails.clear(cx);
+
         for (_, image) in self.inactive_workspace.previews.drain() {
             cx.drop_image(image, None);
         }
-        match self.settings.store.clear_cache() {
-            Ok(removed) => {
-                tracing::info!(operation = "clear_cache", removed, "Preview cache cleared");
-                self.settings.message = Some(crate::i18n::text("Кэш миниатюр очищен.").to_owned());
-            }
-            Err(error) => self.settings_result(Err(error), "clear_cache"),
-        }
+
+        let cache = self.settings.cache.clone();
+        let task = cx.background_executor().spawn(async move { cache.clear() });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.settings.cache_clearing = false;
+                match result {
+                    Ok(report) => {
+                        this.settings.cache_usage = Some(report.remaining);
+                        tracing::info!(
+                            operation = "clear_cache",
+                            removed = report.removed.entries,
+                            remaining_bytes = report.remaining.bytes,
+                            failed_removals = report.failed_removals,
+                            "Preview cache cleared"
+                        );
+                        let message = if report.failed_removals > 0 {
+                            crate::i18n::text(
+                                "Не удалось удалить записи кэша: {count}. Повторите очистку.",
+                            )
+                            .replace("{count}", &report.failed_removals.to_string())
+                        } else {
+                            crate::i18n::text("Кэш миниатюр очищен.").to_owned()
+                        };
+                        this.settings_result(Ok(message), "clear_cache");
+                    }
+                    Err(error) => {
+                        this.settings_result(Err(error.to_string()), "clear_cache");
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
         cx.notify();
+    }
+
+    fn settings_refresh_cache_usage(&mut self, cx: &mut Context<Self>) {
+        let cache = self.settings.cache.clone();
+        let task = cx.background_executor().spawn(async move { cache.usage() });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                match result {
+                    Ok(usage) => {
+                        this.settings.cache_usage = Some(usage);
+                    }
+                    Err(error) => {
+                        tracing::warn!(reason = %error, "Preview cache usage unavailable");
+                        this.settings.cache_usage = None;
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(super) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -274,6 +343,7 @@ impl Gallery {
         self.settings.message = None;
         self.settings.select_open = [false; 2];
         self.focus.focus(window);
+        self.settings_refresh_cache_usage(cx);
         tracing::info!(
             operation = "open_settings",
             storage = "gpui_settings",
@@ -324,12 +394,15 @@ impl Gallery {
             "Media scan requested"
         );
 
+        let (sender, receiver) = async_channel::unbounded();
         let task = cx.background_executor().spawn(async move {
             let mut last = ScanStatus::default();
             let mut failure = None;
 
             for kind in kinds {
-                match crate::indexing::scan(&paths, &config, kind) {
+                match crate::indexing::scan_with_progress(&paths, &config, kind, |status| {
+                    let _ = sender.try_send(status.clone());
+                }) {
                     Ok(status) => last = status,
                     Err(error) => {
                         if failure.is_none() {
@@ -339,12 +412,21 @@ impl Gallery {
                 }
             }
 
+            drop(sender);
+
             match failure {
                 Some(error) => Err(error),
                 None => Ok(last),
             }
         });
         cx.spawn(async move |this, cx| {
+            while let Ok(status) = receiver.recv().await {
+                let _ = this.update(cx, |this, cx| {
+                    this.settings.scan = status;
+                    cx.notify();
+                });
+            }
+
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
                 this.finish_media_scan(result, cx);

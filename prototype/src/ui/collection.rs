@@ -86,6 +86,7 @@ impl Gallery {
                             .gap(px(super::layout::GAP))
                             .children((0..columns).filter_map(|column| {
                                 let &index = this.visible.get(row * columns + column)?;
+                                this.request_thumbnail(index);
                                 Some(
                                     this.card(index, layout.preview_height, wide, cx)
                                         .w(px(layout.card_width))
