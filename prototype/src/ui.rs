@@ -127,7 +127,11 @@ pub(super) struct Gallery {
 }
 
 impl Gallery {
-    pub(super) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        store: crate::config::Store,
+    ) -> Self {
         let search = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(crate::i18n::text("Метаданные через точку с запятой"))
@@ -195,7 +199,7 @@ impl Gallery {
             duplicates_open: false,
             duplicates: duplicates::Duplicates::new(),
             settings_open: false,
-            settings: settings::Settings::new(window, cx),
+            settings: settings::Settings::new(window, cx, store),
             health_open: false,
             health: health::Health::new(),
             taxonomy_open: false,

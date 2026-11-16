@@ -1,7 +1,7 @@
 use gpui::{Context, Div, FontWeight, div, prelude::*, px};
 
 use super::presentation::{action, badge, label, row, small};
-use super::{Gallery, LINE, SURFACE, icon, text};
+use super::{Gallery, LINE, SURFACE, SettingsAction, icon, text};
 use crate::appearance::rgb;
 
 fn card() -> Div {
@@ -143,8 +143,8 @@ impl Gallery {
             "clearCache",
             "clearDescription",
             "clearCache",
-            Some("reset"),
             true,
+            SettingsAction::ClearCache,
             cx,
         ))
     }
@@ -192,8 +192,8 @@ impl Gallery {
             "applicationLogs",
             "logsMissing",
             "openLogs",
-            Some("folder"),
             true,
+            SettingsAction::OpenLogs,
             cx,
         ))
     }

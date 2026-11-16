@@ -128,7 +128,6 @@ impl Gallery {
                                 } else {
                                     this.settings.language = *active;
                                 }
-                                this.settings.saved = false;
                             }
                             cx.notify();
                         });
@@ -173,7 +172,6 @@ impl Gallery {
                                 } else {
                                     this.settings.language = index;
                                 }
-                                this.settings.saved = false;
                                 cx.notify();
                             });
                             state.dismiss(window, cx);

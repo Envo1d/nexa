@@ -2,7 +2,7 @@ use gpui::{Context, Div, Focusable, FontWeight, Window, div, point, prelude::*, 
 use gpui_component::input::Input;
 
 use super::{
-    ACCENT, DEFAULT_FIELDS, Gallery, LINE, MUTED, SECTIONS, SURFACE, TEXT, icon, motion, text,
+    ACCENT, Gallery, LINE, MUTED, SECTIONS, SURFACE, SettingsAction, TEXT, icon, motion, text,
 };
 use crate::appearance::rgb;
 
@@ -92,7 +92,6 @@ impl Gallery {
             })
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.settings.toggles[index] = !this.settings.toggles[index];
-                this.settings.saved = false;
                 cx.notify();
             }))
     }
@@ -135,14 +134,21 @@ impl Gallery {
         title: &str,
         description: &str,
         button: &'static str,
-        name: Option<&'static str>,
         last: bool,
+        operation: SettingsAction,
         cx: &mut Context<Self>,
     ) -> Div {
+        let name = match operation {
+            SettingsAction::OpenLogs => "folder",
+            SettingsAction::ClearCache => "reset",
+        };
         row(last).child(label(title, description)).child(
-            action(button, button, name).on_click(
-                cx.listener(move |this, _, _, cx| this.settings_preview_action(button, cx)),
-            ),
+            action(button, button, Some(name)).on_click(cx.listener(move |this, _, _, cx| {
+                match operation {
+                    SettingsAction::OpenLogs => this.settings_open_logs(cx),
+                    SettingsAction::ClearCache => this.settings_clear_cache(cx),
+                }
+            })),
         )
     }
 
@@ -169,22 +175,17 @@ impl Gallery {
             .mx_auto()
             .px(px(24.0))
             .pt(px(16.0))
-            .pb(px(24.0))
-            .child(
+            .pb(px(24.0));
+        if let Some(message) = self.settings.message.clone() {
+            sections = sections.child(
                 div()
                     .text_color(rgb(MUTED))
                     .text_size(px(11.0))
                     .line_height(px(15.0))
                     .mb(px(16.0))
-                    .child(self.settings.message.clone().unwrap_or_else(|| {
-                        text(if self.settings.saved {
-                            "saved"
-                        } else {
-                            "previewNotice"
-                        })
-                        .into()
-                    })),
+                    .child(message),
             );
+        }
 
         for (index, (title, name, description)) in SECTIONS.iter().copied().enumerate() {
             navigation = navigation.child(
@@ -278,16 +279,7 @@ impl Gallery {
                         .font_weight(FontWeight::NORMAL)
                         .hover_colors(None, None, None)
                         .on_click(cx.listener(|this, _, window, cx| {
-                            this.settings.toggles = [true, true, false, false, false];
-                            this.settings.paths = [None, None];
-                            this.settings.language = 0;
-                            this.settings.theme = 0;
-                            this.settings.saved = false;
-                            this.settings.message = None;
-                            for (field, value) in this.settings.fields.iter().zip(DEFAULT_FIELDS) {
-                                field.update(cx, |field, cx| field.set_value(value, window, cx));
-                            }
-                            cx.notify();
+                            this.settings_reset_defaults(window, cx);
                         })),
                 )
                 .child(
@@ -317,19 +309,7 @@ impl Gallery {
                                 .text_color(rgb(0xffffff))
                                 .hover_colors(Some(rgb(0x8853e1).into()), None, None)
                                 .on_click(cx.listener(|this, _, window, cx| {
-                                    if this.dialog_open {
-                                        return;
-                                    }
-                                    this.settings.saved_paths = this.settings.paths.clone();
-                                    this.apply_interface_preferences(window, cx);
-                                    this.settings.saved = true;
-                                    this.settings.message = None;
-                                    tracing::info!(
-                                        operation = "save_settings",
-                                        storage = "demo_session",
-                                        "Settings draft accepted for preview only"
-                                    );
-                                    cx.notify();
+                                    this.settings_save(window, cx);
                                 })),
                         ),
                 ),
