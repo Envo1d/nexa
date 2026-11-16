@@ -1,5 +1,6 @@
 mod appearance;
 mod catalog;
+mod catalog_db;
 mod config;
 mod dialogs;
 mod i18n;
@@ -22,30 +23,80 @@ use std::path::PathBuf;
 use gpui::{App, AppContext, Application, Bounds, WindowBounds, WindowOptions, px, size};
 use gpui_component::Root;
 
-fn main() {
-    logging::init();
+use config::Mode;
 
+struct Launch {
+    mode: Mode,
+    preview_paths: Vec<PathBuf>,
+}
+
+fn parse_launch() -> Result<Launch, String> {
+    let mut mode = None;
+    let mut preview_paths = Vec::new();
     let mut arguments = std::env::args_os().skip(1);
-    let preview_paths: Vec<PathBuf> = match arguments.next() {
-        None => Vec::new(),
-        Some(flag) if flag == "--preview" => arguments
-            .take(catalog::MAX_OPEN_FILES)
-            .map(PathBuf::from)
-            .collect(),
-        Some(_) => {
-            eprintln!("Usage: nexa-gpui-prototype [--preview <local media files...>]");
+
+    while let Some(argument) = arguments.next() {
+        if argument == "--dev" {
+            mode = Some(Mode::Dev);
+        } else if argument == "--production" {
+            mode = Some(Mode::Production);
+        } else if argument == "--preview" {
+            preview_paths = arguments
+                .by_ref()
+                .take(catalog::MAX_OPEN_FILES)
+                .map(PathBuf::from)
+                .collect();
+            break;
+        } else {
+            return Err(format!(
+                "Unexpected argument: {}",
+                argument.to_string_lossy()
+            ));
+        }
+    }
+
+    Ok(Launch {
+        mode: mode.unwrap_or_else(Mode::from_build),
+        preview_paths,
+    })
+}
+
+fn main() {
+    let launch = match parse_launch() {
+        Ok(launch) => launch,
+        Err(error) => {
+            eprintln!("{error}");
+            eprintln!(
+                "Usage: nexa-gpui-prototype [--dev | --production] [--preview <local media files...>]"
+            );
             std::process::exit(2);
         }
     };
 
+    let paths = match config::Paths::resolve(launch.mode) {
+        Ok(paths) => paths,
+        Err(error) => {
+            eprintln!("Could not resolve application storage: {error}");
+            std::process::exit(1);
+        }
+    };
+
+    logging::init(launch.mode, &paths.logs);
+
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),
-        "Starting isolated GPUI prototype"
+        mode = launch.mode.label(),
+        config_path = %paths.config.display(),
+        database_path = %paths.database.display(),
+        logs_path = %paths.logs.display(),
+        "Starting GPUI application"
     );
+
     Application::new()
         .with_assets(ui::Assets)
         .run(move |cx: &mut App| {
-            let store = config::Store::load();
+            let store = config::Store::load(paths);
+            let catalog_seed = catalog_db::load(launch.mode, store.paths(), store.config());
             let settings = store.config();
             gpui_component::init(cx);
             ui::init(cx);
@@ -75,8 +126,8 @@ fn main() {
                 },
                 move |window, cx| {
                     let view = cx.new(|cx| {
-                        let mut gallery = ui::Gallery::new(window, cx, store);
-                        gallery.preview_local_files(preview_paths, window, cx);
+                        let mut gallery = ui::Gallery::new(window, cx, store, catalog_seed);
+                        gallery.preview_local_files(launch.preview_paths, window, cx);
                         gallery
                     });
                     cx.new(|cx| Root::new(view, window, cx))
@@ -88,5 +139,5 @@ fn main() {
             }
             cx.activate(true);
         });
-    tracing::info!("GPUI prototype stopped");
+    tracing::info!("GPUI application stopped");
 }

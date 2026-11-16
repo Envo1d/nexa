@@ -192,7 +192,7 @@ impl Gallery {
                 tracing::info!(
                     operation = "save_settings",
                     storage = "gpui_settings",
-                    "Settings saved to the isolated prototype configuration"
+                    "Settings saved to the active configuration"
                 );
             }
             Err(error) => self.settings_result(Err(error), "save_settings"),
