@@ -1,4 +1,6 @@
-//! File-action adapters. Destructive workflows only mutate isolated session records.
+//! File-action adapters. Replacement writes the active-mode catalog and media
+//! bytes through the journaled reference workflow; other destructive drafts
+//! still mutate isolated session records only.
 
 use std::{collections::BTreeSet, path::PathBuf};
 
@@ -22,13 +24,46 @@ pub(super) enum Action {
     Order,
 }
 
+#[derive(Clone)]
+pub(super) struct Choice {
+    pub(super) entry: Entry,
+    token: String,
+}
+
+impl Choice {
+    fn demo(entry: Entry) -> Self {
+        Self {
+            entry,
+            token: String::new(),
+        }
+    }
+
+    fn native(candidate: crate::replacement::Candidate) -> Self {
+        Self {
+            entry: candidate.entry,
+            token: candidate.token,
+        }
+    }
+}
+
 pub(super) struct Draft {
     action: Action,
     indices: Vec<usize>,
     paths: Vec<PathBuf>,
     stage: bool,
     order: Vec<usize>,
-    target: Option<usize>,
+    source: Option<Choice>,
+    main: Option<Choice>,
+    candidates: Vec<Choice>,
+    cursor: Option<String>,
+    more: bool,
+    sync_with_disk: bool,
+    has_annotations: bool,
+    loading: bool,
+    saving: bool,
+    error: Option<String>,
+    needs_reload: bool,
+    generation: u64,
     acknowledged: bool,
     query: Entity<InputState>,
     applied_query: String,
@@ -152,11 +187,12 @@ impl Gallery {
                         }
                         .unwrap_or_else(|| query.read(cx).value().to_string());
                         draft.suggestions_open = false;
-                        draft.target = None;
+                        draft.main = None;
                         draft.acknowledged = false;
                         draft.candidate_limit = 100;
                         let value = draft.applied_query.clone();
                         query.update(cx, |input, cx| input.set_value(value, window, cx));
+                        this.load_replacement_candidates(false, cx);
                     }
 
                     cx.notify();
@@ -168,6 +204,8 @@ impl Gallery {
             catalog
                 .records
                 .extend(self.taxonomy.catalog.records.iter().cloned());
+            let source =
+                (action == Action::Replace).then(|| Choice::demo(self.entries[indices[0]].clone()));
             self.file_operation = Some(Draft {
                 action,
                 paths: indices
@@ -177,7 +215,18 @@ impl Gallery {
                 order: indices.clone(),
                 indices,
                 stage: self.stage,
-                target: None,
+                source,
+                main: None,
+                candidates: Vec::new(),
+                cursor: None,
+                more: false,
+                sync_with_disk: false,
+                has_annotations: false,
+                loading: false,
+                saving: false,
+                error: None,
+                needs_reload: false,
+                generation: 0,
                 acknowledged: false,
                 query,
                 applied_query: String::new(),
@@ -195,9 +244,16 @@ impl Gallery {
             focus.focus(window);
             tracing::info!(
                 ?action,
-                storage = "isolated_session",
+                storage = if action == Action::Replace {
+                    "catalog_and_filesystem"
+                } else {
+                    "isolated_session"
+                },
                 "File action draft opened"
             );
+            if action == Action::Replace {
+                self.load_replacement_source(cx);
+            }
             cx.notify();
             return;
         }
@@ -300,15 +356,195 @@ impl Gallery {
         cx.notify();
     }
 
+    fn load_replacement_source(&mut self, cx: &mut Context<Self>) {
+        let Some(draft) = self.file_operation.as_ref() else {
+            return;
+        };
+        if draft.action != Action::Replace {
+            return;
+        }
+        let Some(source) = draft.source.clone() else {
+            return;
+        };
+        let Some(stage_id) = source.entry.native_id.filter(|_| self.native_catalog) else {
+            self.demo_replacement_candidates();
+            return;
+        };
+        let paths = self.settings.store.paths().clone();
+        let config = self.settings.store.config().clone();
+        let draft = self.file_operation.as_mut().unwrap();
+        draft.generation = draft.generation.wrapping_add(1);
+        let generation = draft.generation;
+        draft.loading = true;
+        draft.error = None;
+        draft.needs_reload = false;
+        draft.main = None;
+        draft.candidates.clear();
+        draft.cursor = None;
+        draft.more = false;
+        let task = cx
+            .background_executor()
+            .spawn(async move { crate::replacement::source(&paths, &config, stage_id, None) });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let loaded = this
+                .update(cx, |this, _| {
+                    let Some(draft) = this.file_operation.as_mut() else {
+                        return false;
+                    };
+                    if draft.action != Action::Replace || draft.generation != generation {
+                        return false;
+                    }
+
+                    draft.loading = false;
+                    match result {
+                        Ok(source) => {
+                            draft.source = Some(Choice::native(source.file));
+                            draft.sync_with_disk = source.sync_with_disk;
+                            draft.has_annotations = source.has_annotations;
+                            draft.main = source.preferred.map(Choice::native);
+                            draft.needs_reload = false;
+                            true
+                        }
+                        Err(error) => {
+                            draft.error = Some(error);
+                            draft.needs_reload = true;
+                            false
+                        }
+                    }
+                })
+                .unwrap_or(false);
+
+            if loaded {
+                let _ = this.update(cx, |this, cx| this.load_replacement_candidates(false, cx));
+            }
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn load_replacement_candidates(&mut self, append: bool, cx: &mut Context<Self>) {
+        let Some(draft) = self.file_operation.as_ref() else {
+            return;
+        };
+        if draft.action != Action::Replace || (append && draft.loading) {
+            return;
+        }
+        let Some(source) = draft.source.clone() else {
+            return;
+        };
+        let Some(_stage_id) = source.entry.native_id.filter(|_| self.native_catalog) else {
+            self.demo_replacement_candidates();
+            return;
+        };
+        // A search committed before the source query finishes must not cancel
+        // that query; the source callback loads the applied search afterwards.
+        if source.token.is_empty() {
+            return;
+        }
+        let kind = if source.entry.video { "video" } else { "image" }.to_owned();
+        let search = draft.applied_query.clone();
+        let cursor = append.then(|| draft.cursor.clone()).flatten();
+        let paths = self.settings.store.paths().clone();
+        let config = self.settings.store.config().clone();
+        let draft = self.file_operation.as_mut().unwrap();
+        draft.generation = draft.generation.wrapping_add(1);
+        let generation = draft.generation;
+        draft.loading = true;
+        draft.error = None;
+        draft.needs_reload = false;
+        if !append {
+            draft.candidates.clear();
+            draft.cursor = None;
+            draft.more = false;
+        }
+        let task = cx.background_executor().spawn(async move {
+            crate::replacement::candidates(&paths, &config, &kind, &search, cursor.as_deref())
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(draft) = this.file_operation.as_mut() else {
+                    return;
+                };
+                if draft.action != Action::Replace || draft.generation != generation {
+                    return;
+                }
+
+                draft.loading = false;
+                match result {
+                    Ok(page) => {
+                        draft
+                            .candidates
+                            .extend(page.files.into_iter().map(Choice::native));
+                        draft.cursor = page.next;
+                        draft.more = draft.cursor.is_some();
+                    }
+                    Err(error) => {
+                        draft.error = Some(error);
+                        draft.needs_reload = true;
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn demo_replacement_candidates(&mut self) {
+        let Some(draft) = self.file_operation.as_ref() else {
+            return;
+        };
+        let Some(source) = draft.source.clone() else {
+            return;
+        };
+        let query = draft.applied_query.clone();
+        let limit = draft.candidate_limit;
+        let source_video = source.entry.video;
+        let matches = crate::catalog::matching(&self.inactive_workspace.entries, &query, false)
+            .into_iter()
+            .filter(|&index| self.inactive_workspace.entries[index].video == source_video)
+            .collect::<Vec<_>>();
+        let candidates = matches
+            .iter()
+            .take(limit)
+            .map(|&index| Choice::demo(self.inactive_workspace.entries[index].clone()))
+            .collect::<Vec<_>>();
+        let more = matches.len() > limit;
+        let has_annotations = source.entry.favorite
+            || !source.entry.tags.is_empty()
+            || source.entry.details.artist.is_some()
+            || !source.entry.details.copyrights.is_empty()
+            || !source.entry.details.character_copyrights.is_empty();
+        let draft = self.file_operation.as_mut().unwrap();
+        draft.has_annotations = has_annotations;
+        draft.sync_with_disk = false;
+        draft.loading = false;
+        draft.error = None;
+        draft.needs_reload = false;
+        draft.more = more;
+        draft.candidates = candidates;
+    }
+
     fn preview_replacement(&mut self, main: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(draft) = self.file_operation.as_ref() else {
             return;
         };
+        if draft.saving {
+            return;
+        }
         let entry = if main {
-            let Some(index) = draft.target else { return };
-            self.inactive_workspace.entries[index].clone()
+            let Some(choice) = draft.main.as_ref() else {
+                return;
+            };
+            choice.entry.clone()
         } else {
-            self.entries[draft.indices[0]].clone()
+            let Some(choice) = draft.source.as_ref() else {
+                return;
+            };
+            choice.entry.clone()
         };
         let saved = (
             std::mem::replace(&mut self.entries, vec![entry]),
@@ -339,6 +575,13 @@ impl Gallery {
     }
 
     pub(super) fn close_file_operation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self
+            .file_operation
+            .as_ref()
+            .is_some_and(|draft| draft.saving)
+        {
+            return;
+        }
         if let Some(draft) = self.file_operation.take() {
             draft
                 .return_focus
@@ -406,14 +649,107 @@ impl Gallery {
                 );
             }
             Action::Replace => {
-                let Some(target) = draft.target.filter(|_| draft.acknowledged) else {
+                let Some(main) = draft.main.clone().filter(|_| draft.acknowledged) else {
                     return;
                 };
-                let Some(main) = self.inactive_workspace.entries.get_mut(target) else {
+                let Some(source) = draft.source.clone() else {
                     return;
                 };
+                let native = self.native_catalog
+                    && main.entry.native_id.is_some()
+                    && source.entry.native_id.is_some();
+                if native {
+                    let request = crate::replacement::Request {
+                        main_id: main.entry.native_id.unwrap(),
+                        stage_id: source.entry.native_id.unwrap(),
+                        main_token: main.token,
+                        stage_token: source.token,
+                        sync_with_disk: draft.sync_with_disk,
+                    };
+                    let paths = self.settings.store.paths().clone();
+                    let config = self.settings.store.config().clone();
+                    let window_handle = window.window_handle();
+                    let draft = self.file_operation.as_mut().unwrap();
+                    draft.generation = draft.generation.wrapping_add(1);
+                    let generation = draft.generation;
+                    draft.saving = true;
+                    draft.error = None;
+                    tracing::info!(
+                        main_id = request.main_id,
+                        stage_id = request.stage_id,
+                        "Catalog replacement requested"
+                    );
+                    let task = cx.background_executor().spawn(async move {
+                        let _guard = crate::operations::lock()?;
+                        crate::replacement::replace(&paths, &config, request)
+                    });
+                    cx.spawn(async move |this, cx| {
+                        let result = task.await;
+                        match result {
+                            Ok(report) => {
+                                let _ = window_handle.update(cx, |_, window, cx| {
+                                    let _ = this.update(cx, |this, cx| {
+                                        let Some(draft) = this.file_operation.as_mut() else {
+                                            return;
+                                        };
+                                        if draft.generation != generation {
+                                            return;
+                                        }
+                                        draft.saving = false;
+                                        tracing::info!(
+                                            old_file_deleted = report.old_file_deleted,
+                                            "Catalog replacement completed"
+                                        );
+                                        this.close_file_operation(window, cx);
+                                        this.toasts.push(
+                                            super::toasts::ToastKind::Success,
+                                            crate::i18n::text(
+                                                "Файл заменён. Старая версия удалена.",
+                                            ),
+                                        );
+                                        this.reload_catalog(cx);
+                                        this.request_disk_sync(cx);
+                                    });
+                                });
+                            }
+                            Err(error) => {
+                                let _ = this.update(cx, |this, cx| {
+                                    let Some(draft) = this.file_operation.as_mut() else {
+                                        return;
+                                    };
+                                    if draft.generation != generation {
+                                        return;
+                                    }
+                                    draft.saving = false;
+                                    draft.needs_reload = true;
+                                    tracing::error!(
+                                        reason = %error,
+                                        "Catalog replacement failed"
+                                    );
+                                    draft.error = Some(error);
+                                    this.request_disk_sync(cx);
+                                    cx.notify();
+                                });
+                            }
+                        }
+                    })
+                    .detach();
+                    cx.notify();
+                    return;
+                }
                 let index = draft.indices[0];
-                replace_content(main, &self.entries[index]);
+                let Some(target) = self
+                    .inactive_workspace
+                    .entries
+                    .iter()
+                    .position(|entry| entry.path == main.entry.path)
+                else {
+                    return;
+                };
+                let Some(main_entry) = self.inactive_workspace.entries.get_mut(target) else {
+                    return;
+                };
+                replace_content(main_entry, &self.entries[index]);
                 self.inactive_workspace.previews.remove(&target);
                 if let Some(preview) = self.previews.get(&index) {
                     self.inactive_workspace

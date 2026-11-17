@@ -31,6 +31,11 @@ impl Gallery {
         let draft = self.file_operation.as_ref().unwrap();
         let delete = draft.action == Action::Delete;
         let replace = draft.action == Action::Replace;
+        let native = self.native_catalog
+            && draft
+                .source
+                .as_ref()
+                .is_some_and(|source| source.entry.native_id.is_some());
         let title = match draft.action {
             Action::Delete if draft.indices.len() == 1 => crate::i18n::text("Удалить файл?").into(),
             Action::Delete => {
@@ -83,51 +88,102 @@ impl Gallery {
             }
             body = body.child(div().mt(px(16.)).p_3().line_height(px(20.4)).bg(rgba(0x38212833)).border_1().border_color(rgb(0x824254)).rounded(px(8.)).text_color(rgb(0xf2a0b1)).child(crate::i18n::text("Изолированный прототип: оригиналы на диске сохраняются. Корзина и удаление из рабочего каталога ещё не подключены.")));
         } else if replace {
-            body = body.child(version_panel(
-                crate::i18n::text("Новая версия · Входящие"),
-                &self.entries[draft.indices[0]],
-                self.show_previews,
-                false,
-                cx,
-            ));
-            if let Some(target) = draft.target {
-                let main = &self.inactive_workspace.entries[target];
+            if let Some(source) = draft.source.as_ref() {
+                body = body.child(version_panel(
+                    crate::i18n::text("Новая версия · Входящие"),
+                    &source.entry,
+                    self.show_previews,
+                    false,
+                    cx,
+                ));
+            }
+            if let Some(main) = draft.main.as_ref() {
+                let main_entry = &main.entry;
                 body = body
-                    .child(version_panel(crate::i18n::text("Текущая версия · Библиотека"), main, self.show_previews, true, cx))
+                    .child(version_panel(crate::i18n::text("Текущая версия · Библиотека"), main_entry, self.show_previews, true, cx))
                     .child(operation_button("replacement-another", crate::i18n::text("Выбрать другой файл")).w_full().on_click(cx.listener(|this, _, _, cx| {
+                        if this
+                            .file_operation
+                            .as_ref()
+                            .is_some_and(|d| d.saving || d.loading)
+                        {
+                            return;
+                        }
                         let d = this.file_operation.as_mut().unwrap();
-                        d.target = None;
+                        d.main = None;
                         d.acknowledged = false;
                         cx.notify();
                     })))
                     .child(crate::i18n::text("Библиотека сохраняет автора, произведения, персонажей, теги, избранное, название видео и порядок файлов. Новое содержимое, формат и технические сведения заменяют текущую версию."));
 
-                let source = &self.entries[draft.indices[0]];
-                let has_annotations = source.favorite
-                    || !source.tags.is_empty()
-                    || source.details.artist.is_some()
-                    || !source.details.copyrights.is_empty()
-                    || !source.details.character_copyrights.is_empty();
-                if has_annotations {
+                if draft.has_annotations {
                     body = body.child(div().text_color(rgb(0xefbc79)).child(crate::i18n::text("Существующие аннотации файла из входящих будут отброшены. Аннотации библиотеки имеют приоритет.")));
                 }
 
+                let sync_note = if draft.sync_with_disk {
+                    crate::i18n::text(
+                        "Новая версия переместится в управляемую структуру библиотеки через синхронизацию с диском.",
+                    )
+                } else {
+                    crate::i18n::text(
+                        "Синхронизация с диском выключена. Новая версия остаётся на своём месте и становится файлом библиотеки.",
+                    )
+                };
+                let warning = if native {
+                    crate::i18n::text(
+                        "После успешного сохранения замены старый файл удаляется безвозвратно. Временные резервные копии удаляются после завершения очистки.",
+                    )
+                } else {
+                    crate::i18n::text(
+                        "После подтверждения старая версия заменяется в текущей сессии. В изолированном прототипе оригиналы на диске сохраняются; безвозвратное удаление и очистка резервных копий не подключены.",
+                    )
+                };
                 body = body
-                    .child(div().text_color(rgb(MUTED)).child(crate::i18n::text("Синхронизация с диском выключена. Новая версия остаётся на своём месте и становится файлом библиотеки.")))
-                    .child(div().text_color(rgb(0xefbc79)).child(crate::i18n::text("После подтверждения старая версия заменяется в текущей сессии. В изолированном прототипе оригиналы на диске сохраняются; безвозвратное удаление и очистка резервных копий не подключены.")))
-                    .child(motion::button("replacement-ack")
-                        .keyboard_focus(true).cursor_pointer().flex().items_center().gap(px(10.))
-                        .line_height(px(19.2)).py(px(4.))
-                        .child(div().size(px(13.)).flex_shrink_0().border_1().border_color(rgb(MUTED)).rounded(px(2.))
-                            .bg(rgb(if draft.acknowledged { ACCENT } else { 0x393939 }))
-                            .flex().items_center().justify_center()
-                            .when(draft.acknowledged, |d| d.child(icon("check").size(px(11.)).text_color(rgb(0xffffff)))))
-                        .child(crate::i18n::text("Заменить этот файл библиотеки выбранной версией из входящих."))
+                    .child(div().text_color(rgb(MUTED)).child(sync_note))
+                    .child(div().text_color(rgb(0xefbc79)).child(warning));
+                if draft.saving {
+                    body = body.child(
+                        div()
+                            .text_color(rgb(ACCENT))
+                            .child(crate::i18n::text("Замена…")),
+                    );
+                }
+                body = body.child(
+                    motion::button("replacement-ack")
+                        .keyboard_focus(true)
+                        .cursor_pointer()
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .line_height(px(19.2))
+                        .py(px(4.))
+                        .child(
+                            div()
+                                .size(px(13.))
+                                .flex_shrink_0()
+                                .border_1()
+                                .border_color(rgb(MUTED))
+                                .rounded(px(2.))
+                                .bg(rgb(if draft.acknowledged { ACCENT } else { 0x393939 }))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .when(draft.acknowledged, |d| {
+                                    d.child(icon("check").size(px(11.)).text_color(rgb(0xffffff)))
+                                }),
+                        )
+                        .child(crate::i18n::text(
+                            "Заменить этот файл библиотеки выбранной версией из входящих.",
+                        ))
                         .on_click(cx.listener(|this, _, _, cx| {
+                            if this.file_operation.as_ref().is_some_and(|d| d.saving) {
+                                return;
+                            }
                             let d = this.file_operation.as_mut().unwrap();
                             d.acknowledged = !d.acknowledged;
                             cx.notify();
-                        })));
+                        })),
+                );
             } else {
                 body = body.child(
                     div()
@@ -186,7 +242,9 @@ impl Gallery {
                                     d.applied_query = value;
                                     d.suggestions_open = false;
                                     d.candidate_limit = 100;
+                                    d.main = None;
                                     d.acknowledged = false;
+                                    this.load_replacement_candidates(false, cx);
                                     cx.notify();
                                 })),
                         );
@@ -207,18 +265,12 @@ impl Gallery {
                     }
                 }
                 body = body.child(search).child(div().text_color(rgb(MUTED)).child(crate::i18n::text("Введите имена авторов, персонажей, названия произведений или теги через точку с запятой. Должны совпасть все значения. Нажмите Enter или выберите подсказку для поиска по всей библиотеке.")));
-                let query = &draft.applied_query;
-                let source_video = self.entries[draft.indices[0]].video;
-                let candidates: Vec<_> =
-                    crate::catalog::matching(&self.inactive_workspace.entries, query, false)
-                        .into_iter()
-                        .filter(|&i| self.inactive_workspace.entries[i].video == source_video)
-                        .collect();
                 let mut candidate_list = div().flex().flex_col().gap(px(6.));
-                for &index in candidates.iter().take(draft.candidate_limit) {
-                    let entry = &self.inactive_workspace.entries[index];
+                for (position, choice) in draft.candidates.iter().enumerate() {
+                    let entry = &choice.entry;
+                    let selected = choice.clone();
                     candidate_list = candidate_list.child(
-                        operation_button(("replacement-candidate", index), "")
+                        operation_button(("replacement-candidate", position), "")
                             .justify_start()
                             .hover_colors(
                                 Some(rgb(0x221d32).into()),
@@ -231,24 +283,66 @@ impl Gallery {
                             .rounded(px(8.))
                             .child(replacement_file(entry, self.show_previews).w_full())
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                this.file_operation.as_mut().unwrap().target = Some(index);
+                                if this
+                                    .file_operation
+                                    .as_ref()
+                                    .is_some_and(|d| d.saving || d.loading)
+                                {
+                                    return;
+                                }
+                                let d = this.file_operation.as_mut().unwrap();
+                                d.main = Some(selected.clone());
+                                d.acknowledged = false;
                                 cx.notify();
                             })),
                     );
                 }
                 body = body.child(candidate_list);
-                if candidates.is_empty() {
-                    body = body.child(crate::i18n::text("Совпадений в Main нет."));
+                if draft.loading {
+                    body = body.child(
+                        div()
+                            .text_color(rgb(MUTED))
+                            .child(crate::i18n::text("Загрузка…")),
+                    );
+                } else if draft.candidates.is_empty() && draft.error.is_none() {
+                    body = body.child(
+                        div()
+                            .text_color(rgb(MUTED))
+                            .child(crate::i18n::text("В библиотеке нет подходящих файлов.")),
+                    );
                 }
-                if candidates.len() > draft.candidate_limit {
+                if let Some(error) = draft.error.as_ref() {
+                    body = body.child(div().text_color(rgb(0xf292a7)).child(error.clone()));
+                    body = body.child(
+                        operation_button(
+                            "replacement-reload",
+                            crate::i18n::text("Перезагрузить файлы"),
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.load_replacement_source(cx);
+                        })),
+                    );
+                }
+                if draft.more {
                     body = body.child(
                         operation_button(
                             "replacement-more",
                             crate::i18n::text("Загрузить ещё файлы"),
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.file_operation.as_mut().unwrap().candidate_limit += 100;
-                            cx.notify();
+                            let native = this.native_catalog
+                                && this.file_operation.as_ref().is_some_and(|d| {
+                                    d.source
+                                        .as_ref()
+                                        .is_some_and(|source| source.entry.native_id.is_some())
+                                });
+                            if native {
+                                this.load_replacement_candidates(true, cx);
+                            } else {
+                                this.file_operation.as_mut().unwrap().candidate_limit += 100;
+                                this.demo_replacement_candidates();
+                                cx.notify();
+                            }
                         })),
                     );
                 }
@@ -328,12 +422,18 @@ impl Gallery {
             body = body.child(list);
         }
 
-        let enabled = delete
-            || if replace {
-                draft.target.is_some() && draft.acknowledged
-            } else {
-                draft.indices != draft.order
-            };
+        let enabled = if delete {
+            true
+        } else if replace {
+            draft.main.is_some()
+                && draft.acknowledged
+                && !draft.saving
+                && !draft.loading
+                && draft.error.is_none()
+                && !draft.needs_reload
+        } else {
+            draft.indices != draft.order
+        };
         let save_label = if delete {
             if draft.indices.len() == 1 {
                 crate::i18n::text("Удалить файл")
@@ -341,7 +441,11 @@ impl Gallery {
                 crate::i18n::text("Удалить файлы")
             }
         } else if replace {
-            crate::i18n::text("Заменить файл")
+            if draft.saving {
+                crate::i18n::text("Замена…")
+            } else {
+                crate::i18n::text("Заменить файл")
+            }
         } else {
             crate::i18n::text("Сохранить порядок")
         };

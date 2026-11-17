@@ -857,6 +857,37 @@ fn maintain_stage_search_keys(paths: &Paths) -> Result<(), String> {
     Ok(())
 }
 
+/// Loads catalog entries by stable IDs, preserving the requested order.
+///
+/// Replacement pickers reuse this mapping so displayed files keep the reference
+/// title/relations while their identity remains the catalog row ID.
+pub(crate) fn entries_by_ids(
+    connection: &Connection,
+    ids: &[i64],
+    stage: bool,
+) -> Result<Vec<Entry>, String> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let sql = format!(
+        "{MEDIA_SELECT}{MEDIA_FROM} WHERE m.id IN ({})",
+        placeholders(ids.len())
+    );
+    let values = ids.iter().map(|id| Value::Integer(*id)).collect::<Vec<_>>();
+    let rows = query_rows(connection, &sql, &values)?;
+    let relations = Relations::for_rows(connection, &rows)?;
+    let mut entries = rows
+        .iter()
+        .map(|row| (row.id, row.to_entry(&relations, stage)))
+        .collect::<HashMap<_, _>>();
+
+    Ok(ids
+        .iter()
+        .filter_map(|id| entries.remove(id))
+        .collect::<Vec<_>>())
+}
+
 /// Persists the reference favorite flag for one Library row.
 pub(crate) fn set_favorite(paths: &Paths, id: i64, favorite: bool) -> Result<(), String> {
     let connection = open_write(paths)?;

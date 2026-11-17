@@ -13,6 +13,7 @@ mod operations;
 #[allow(dead_code)]
 mod preview_cache;
 mod previews;
+mod replacement;
 mod taxonomy;
 mod thumbnails;
 mod ui;
