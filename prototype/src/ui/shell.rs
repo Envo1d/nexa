@@ -81,6 +81,7 @@ pub(super) fn icon(name: &'static str) -> Icon {
         "staging" => Some(IconName::Inbox),
         "more" => Some(IconName::Ellipsis),
         "down" => Some(IconName::ChevronDown),
+        "up" => Some(IconName::ChevronUp),
         "minimize" => Some(IconName::Minus),
         "maximize" => Some(IconName::WindowMaximize),
         "close" => Some(IconName::Close),

@@ -6,7 +6,10 @@ use gpui_component::{
     menu::{DropdownMenu, PopupMenuItem},
 };
 
-use super::{ACCENT, Gallery, LINE, MUTED, shell::icon};
+use super::{
+    ACCENT, Gallery, LINE, MUTED, TEXT,
+    shell::{control, icon},
+};
 use crate::appearance::rgb;
 
 pub(super) fn first_visible_position(offset_y: f32, columns: usize, row_height: f32) -> usize {
@@ -63,6 +66,17 @@ impl Gallery {
         let columns = layout.columns;
         let rows = self.visible.len().div_ceil(columns);
         let wide = f32::from(window.viewport_size().width) >= 1450.0;
+        let filtered = !self.collection_query().trim().is_empty()
+            || self.videos_only
+            || self.images_only
+            || self.tagged_only
+            || self.hide_untagged;
+        let library_loading = self.library_loading && !self.stage;
+        let library_error = (!self.stage).then(|| self.library_error.clone()).flatten();
+        let offset = f32::from(self.scroll.0.borrow().base_handle.offset().y);
+        let viewport_height = f32::from(self.collection_bounds.size.height);
+        let show_back_to_top =
+            viewport_height > 0.0 && -offset >= viewport_height * 2.0 && self.marquee.is_none();
         let gallery = cx.weak_entity();
         let pointer_gallery = gallery.clone();
         let release_gallery = gallery.clone();
@@ -75,6 +89,12 @@ impl Gallery {
             "media-grid",
             rows,
             cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                if this.library_has_more
+                    && !this.stage
+                    && range.end + layout.columns >= this.visible.len()
+                {
+                    this.load_more_library(cx);
+                }
                 range
                     .map(|row| {
                         div()
@@ -111,11 +131,65 @@ impl Gallery {
             .pl(px(inset))
             .pr(px(inset + 6.0))
             .overflow_hidden()
+            .track_focus(&self.collection_focus)
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                if !this.collection_focus.is_focused(window)
+                    || event.keystroke.modifiers.control
+                    || event.keystroke.modifiers.alt
+                    || event.keystroke.modifiers.platform
+                {
+                    return;
+                }
+                let key = event.keystroke.key.as_str();
+                if !matches!(
+                    key,
+                    "left"
+                        | "right"
+                        | "up"
+                        | "down"
+                        | "home"
+                        | "end"
+                        | "pageup"
+                        | "pagedown"
+                        | "space"
+                        | "enter"
+                ) {
+                    return;
+                }
+                window.prevent_default();
+                cx.stop_propagation();
+                this.keyboard_navigate(key, event.keystroke.modifiers, window, cx);
+            }))
+            .on_scroll_wheel(cx.listener(|_, _, _, cx| {
+                cx.notify();
+            }))
             .capture_any_mouse_down(cx.listener(move |this, event, window, cx| {
+                this.collection_focus.focus(window);
                 this.start_marquee(event, layout, window, cx);
             }))
             .child(list)
             .when(rows == 0, |view| {
+                let heading = if library_loading {
+                    crate::i18n::text("Чтение файлов…")
+                } else if library_error.is_some() {
+                    crate::i18n::text("Не удалось загрузить библиотеку")
+                } else if self.stage {
+                    crate::i18n::text("Входящие файлы не найдены")
+                } else {
+                    crate::i18n::text("Файлы не найдены")
+                };
+                let body = if let Some(error) = library_error.clone() {
+                    error
+                } else if library_loading {
+                    crate::i18n::text("Подождите, библиотека загружается.").to_owned()
+                } else if filtered {
+                    crate::i18n::text("Попробуйте изменить поиск или сбросить фильтры.").to_owned()
+                } else if self.stage {
+                    crate::i18n::text("Очередь входящих пуста.").to_owned()
+                } else {
+                    crate::i18n::text("В этой коллекции пока нет файлов.").to_owned()
+                };
+
                 view.child(
                     div()
                         .absolute()
@@ -125,16 +199,54 @@ impl Gallery {
                         .items_center()
                         .justify_center()
                         .gap_3()
+                        .text_center()
                         .text_color(rgb(MUTED))
                         .child(icon("search").size(px(32.0)))
-                        .child(if self.stage {
-                            crate::i18n::text("Входящие файлы не найдены")
-                        } else {
-                            crate::i18n::text("Файлы не найдены")
+                        .child(
+                            div()
+                                .text_size(px(14.0))
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(rgb(TEXT))
+                                .child(heading),
+                        )
+                        .child(div().max_w(px(360.0)).text_size(px(12.0)).child(body))
+                        .when(library_error.is_some(), |view| {
+                            view.child(
+                                control(
+                                    "retry-library",
+                                    crate::i18n::text("Повторить"),
+                                    "reset",
+                                    false,
+                                )
+                                .h(px(34.0))
+                                .justify_center()
+                                .on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        this.retry_library(cx);
+                                    },
+                                )),
+                            )
                         })
-                        .child(crate::i18n::text(
-                            "Попробуйте изменить поиск или сбросить фильтры.",
-                        )),
+                        .when(
+                            filtered && library_error.is_none() && !library_loading,
+                            |view| {
+                                view.child(
+                                    control(
+                                        "empty-reset",
+                                        crate::i18n::text("Сбросить фильтры"),
+                                        "reset",
+                                        false,
+                                    )
+                                    .h(px(34.0))
+                                    .justify_center()
+                                    .on_click(cx.listener(
+                                        |this, _, window, cx| {
+                                            this.reset_filters(window, cx);
+                                        },
+                                    )),
+                                )
+                            },
+                        ),
                 )
             })
             .child(
@@ -234,6 +346,31 @@ impl Gallery {
                 )
             })
             .child(gpui_component::scroll::Scrollbar::vertical(&self.scroll))
+            .when(show_back_to_top, |view| {
+                view.child(
+                    super::motion::button("back-to-top")
+                        .absolute()
+                        .bottom(px(18.0))
+                        .right(px(18.0))
+                        .size(px(38.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(8.0))
+                        .border_1()
+                        .border_color(rgb(LINE))
+                        .bg(rgb(0x1a1827))
+                        .text_color(rgb(TEXT))
+                        .cursor_pointer()
+                        .hover_colors(Some(rgb(0x242034).into()), None, None)
+                        .child(icon("up").size(px(20.0)))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.collection_focus.focus(window);
+                            this.scroll.scroll_to_item(0, gpui::ScrollStrategy::Top);
+                            cx.notify();
+                        })),
+                )
+            })
     }
 
     fn card(
@@ -467,6 +604,7 @@ impl Gallery {
             })
             .on_click(
                 cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                    this.collection_focus.focus(window);
                     this.select_card(index, event.modifiers());
                     if event.click_count() == 2 {
                         this.open_selected(window, cx);
@@ -510,12 +648,7 @@ impl Gallery {
                         .hover(|view| view.bg(crate::appearance::rgba(0x0a0a1273)))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
-                            this.entries[index].favorite = !this.entries[index].favorite;
-                            tracing::debug!(
-                                operation = "local_favorite",
-                                "Session favorite toggled"
-                            );
-                            this.refilter(false, cx);
+                            this.toggle_favorite(index, cx);
                         })),
                 )
             })

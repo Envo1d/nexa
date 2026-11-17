@@ -2,7 +2,10 @@
 //!
 //! Both modes open their isolated NexaNew SQLite catalog for reading; dev only
 //! opens its `data/dev/db/vault.db` and keeps the demo catalog when that database
-//! is missing or empty. Explicit indexing scans are the only writer.
+//! is missing or empty. Library browsing mirrors the reference page query:
+//! filters and ordering are applied in SQL, pages are bounded and totals are
+//! reported for the current filter. Explicit indexing scans and favorite
+//! toggles are the only writers.
 
 use std::{
     collections::HashMap,
@@ -10,28 +13,143 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use rusqlite::{Connection, OpenFlags, types::Value};
+use rusqlite::{Connection, OpenFlags, params, params_from_iter, types::Value};
 
 use crate::{
-    catalog::{Entry, EntryDetails},
+    catalog::{Entry, EntryDetails, SortMode},
     config::{Config, Mode, Paths},
+    naming,
+    taxonomy::Category,
 };
 
+/// Reference `get_library_files` page size.
+pub(crate) const PAGE_SIZE: usize = 500;
 const MAX_MEDIA_ROWS: usize = 100_000;
 
-const MEDIA_COLUMNS: &str = concat!(
-    "m.id,s.root_path,m.relative_path,m.original_filename,m.kind,m.extension,",
+const MEDIA_SELECT: &str = concat!(
+    "SELECT m.id,s.root_path,m.relative_path,m.original_filename,m.kind,m.extension,",
     "m.size_bytes,m.width,m.height,m.file_modified_at,m.file_created_at,m.favorite,",
     "m.naming_order,a.name artist_name,v.title video_title,v.duration_ms ",
-    "FROM media m JOIN sources s ON s.id=m.source_id ",
+);
+
+const MEDIA_FROM: &str = concat!(
+    " FROM media m JOIN sources s ON s.id=m.source_id ",
     "LEFT JOIN video_metadata v ON v.media_id=m.id ",
     "LEFT JOIN artists a ON a.id=m.artist_id ",
 );
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Scope {
+    #[default]
+    Gallery,
+    Favorites,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Kind {
+    #[default]
+    All,
+    Video,
+    Image,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct BrowseQuery {
+    pub scope: Scope,
+    pub search: String,
+    pub kind: Kind,
+    pub sort: SortMode,
+    pub tagged: bool,
+}
+
+impl BrowseQuery {
+    /// Stable signature used by the UI to skip redundant catalog requests.
+    pub(crate) fn signature(&self, config: &Config) -> String {
+        format!(
+            "{:?}\u{1f}{:?}\u{1f}{:?}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}",
+            self.scope,
+            self.kind,
+            self.sort,
+            self.tagged,
+            self.search.trim(),
+            config.library_path.as_deref().unwrap_or_default(),
+            config.staging_path.as_deref().unwrap_or_default(),
+        )
+    }
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct Dictionary {
+    pub copyrights: Vec<String>,
+    pub artists: Vec<String>,
+    pub characters: Vec<(String, String)>,
+    pub tags: Vec<String>,
+}
+
+impl Dictionary {
+    /// Dictionary names for the metadata-search suggestions.
+    pub(crate) fn suggestions(&self) -> Vec<(Category, String, String)> {
+        let mut values = Vec::new();
+
+        for name in &self.copyrights {
+            values.push((Category::Copyright, name.clone(), String::new()));
+        }
+        for name in &self.artists {
+            values.push((Category::Artist, name.clone(), String::new()));
+        }
+        for (name, copyright) in &self.characters {
+            values.push((Category::Character, name.clone(), copyright.clone()));
+        }
+        for name in &self.tags {
+            values.push((Category::Tag, name.clone(), String::new()));
+        }
+
+        values
+    }
+}
+
+pub(crate) struct Page {
+    pub(crate) entries: Vec<Entry>,
+    pub(crate) total: usize,
+    pub(crate) type_counts: [usize; 3],
+    pub(crate) tags: Vec<(String, usize)>,
+    pub(crate) has_more: bool,
+}
+
+impl Page {
+    fn empty() -> Self {
+        Self {
+            entries: Vec::new(),
+            total: 0,
+            type_counts: [0; 3],
+            tags: Vec::new(),
+            has_more: false,
+        }
+    }
+}
+
 pub(crate) struct Snapshot {
     pub(crate) library: Vec<Entry>,
     pub(crate) incoming: Vec<Entry>,
+    pub(crate) library_total: usize,
+    pub(crate) library_type_counts: [usize; 3],
+    pub(crate) library_tags: Vec<(String, usize)>,
+    pub(crate) dictionary: Dictionary,
     pub(crate) error: Option<String>,
+}
+
+impl Snapshot {
+    fn empty(error: Option<String>) -> Self {
+        Self {
+            library: Vec::new(),
+            incoming: Vec::new(),
+            library_total: 0,
+            library_type_counts: [0; 3],
+            library_tags: Vec::new(),
+            dictionary: Dictionary::default(),
+            error,
+        }
+    }
 }
 
 /// Loads the active-mode catalog; dev keeps the demo catalog only when its
@@ -48,7 +166,7 @@ pub(crate) fn load(mode: Mode, paths: &Paths, config: &Config) -> Option<Snapsho
 
     match read(paths, config) {
         Ok(snapshot) => {
-            if mode == Mode::Dev && snapshot.library.is_empty() && snapshot.incoming.is_empty() {
+            if mode == Mode::Dev && snapshot.library_total == 0 && snapshot.incoming.is_empty() {
                 tracing::info!(
                     operation = "load_catalog",
                     "Dev catalog is empty; demo catalog retained"
@@ -61,6 +179,7 @@ pub(crate) fn load(mode: Mode, paths: &Paths, config: &Config) -> Option<Snapsho
                 operation = "load_catalog",
                 mode = mode.label(),
                 library = snapshot.library.len(),
+                library_total = snapshot.library_total,
                 incoming = snapshot.incoming.len(),
                 "Catalog loaded"
             );
@@ -75,22 +194,19 @@ pub(crate) fn load(mode: Mode, paths: &Paths, config: &Config) -> Option<Snapsho
                 "Catalog could not be loaded"
             );
 
-            Some(Snapshot {
-                library: Vec::new(),
-                incoming: Vec::new(),
-                error: Some(error),
-            })
+            Some(Snapshot::empty(Some(error)))
         }
     }
 }
 
-/// Re-reads the active-mode catalog after an explicit indexing scan.
+/// Re-reads the first active-mode catalog page after an explicit catalog operation.
 pub(crate) fn reload(paths: &Paths, config: &Config) -> Snapshot {
     match read(paths, config) {
         Ok(snapshot) => {
             tracing::info!(
                 operation = "reload_catalog",
                 library = snapshot.library.len(),
+                library_total = snapshot.library_total,
                 incoming = snapshot.incoming.len(),
                 "Catalog reloaded after indexing"
             );
@@ -104,16 +220,39 @@ pub(crate) fn reload(paths: &Paths, config: &Config) -> Snapshot {
                 "Catalog could not be reloaded after indexing"
             );
 
-            Snapshot {
-                library: Vec::new(),
-                incoming: Vec::new(),
-                error: Some(error),
-            }
+            Snapshot::empty(Some(error))
         }
     }
 }
 
 fn read(paths: &Paths, config: &Config) -> Result<Snapshot, String> {
+    let connection = open_read(paths)?;
+    let page = browse_with(&connection, config, &BrowseQuery::default(), 0, PAGE_SIZE)?;
+    let staging_root = root_key(config.staging_path.as_deref());
+    let incoming_rows = query_media(
+        &connection,
+        &incoming_sql(staging_root.is_some()),
+        &incoming_params(staging_root.as_deref()),
+    )?;
+    let dictionary = Dictionary::load(&connection)?;
+    let relations = Relations::for_rows(&connection, &incoming_rows)?;
+    let incoming = incoming_rows
+        .iter()
+        .map(|row| row.to_entry(&relations, true))
+        .collect();
+
+    Ok(Snapshot {
+        library: page.entries,
+        incoming,
+        library_total: page.total,
+        library_type_counts: page.type_counts,
+        library_tags: page.tags,
+        dictionary,
+        error: None,
+    })
+}
+
+fn open_read(paths: &Paths) -> Result<Connection, String> {
     if !paths.database.is_file() {
         return Err(format!(
             "{}: {}",
@@ -128,64 +267,251 @@ fn read(paths: &Paths, config: &Config) -> Result<Snapshot, String> {
     connection
         .busy_timeout(Duration::from_secs(3))
         .map_err(|error| error.to_string())?;
+    connection
+        .create_collation("NEXA_FILENAME", |left, right| {
+            naming::compare_names(left, right)
+        })
+        .map_err(|error| error.to_string())?;
 
-    let library_root = root_key(config.library_path.as_deref());
-    let staging_root = root_key(config.staging_path.as_deref());
-    let staging_prefix = config.staging_path.as_deref().and_then(stage_prefix);
-    let library_rows = match &library_root {
-        Some(root) => query_media(
-            &connection,
-            &library_sql(staging_prefix.as_deref()),
-            &library_params(root, staging_prefix.as_deref()),
-        )?,
-        None => Vec::new(),
+    Ok(connection)
+}
+
+/// Loads one reference page for the current Library filter.
+pub(crate) fn browse(
+    paths: &Paths,
+    config: &Config,
+    query: &BrowseQuery,
+    offset: usize,
+    limit: usize,
+) -> Result<Page, String> {
+    let connection = open_read(paths)?;
+
+    browse_with(&connection, config, query, offset, limit)
+}
+
+/// Loads pages until the requested target size is reached, mirroring the
+/// reference refresh that keeps the previously loaded prefix.
+pub(crate) fn browse_until(
+    paths: &Paths,
+    config: &Config,
+    query: &BrowseQuery,
+    target: usize,
+) -> Result<Page, String> {
+    let connection = open_read(paths)?;
+    let mut result = browse_with(&connection, config, query, 0, PAGE_SIZE)?;
+    let target = target.max(1);
+
+    while result.has_more && result.entries.len() < target {
+        let next = browse_with(&connection, config, query, result.entries.len(), PAGE_SIZE)?;
+        if next.entries.is_empty() {
+            result.has_more = false;
+            break;
+        }
+
+        result.entries.extend(next.entries);
+        result.has_more = next.has_more;
+        result.total = next.total;
+        result.type_counts = next.type_counts;
+        result.tags = next.tags;
+    }
+
+    Ok(result)
+}
+
+fn browse_with(
+    connection: &Connection,
+    config: &Config,
+    query: &BrowseQuery,
+    offset: usize,
+    limit: usize,
+) -> Result<Page, String> {
+    let Some(root) = root_key(config.library_path.as_deref()) else {
+        return Ok(Page::empty());
     };
-    let incoming_rows = query_media(
-        &connection,
-        &incoming_sql(staging_root.is_some()),
-        &incoming_params(staging_root.as_deref()),
-    )?;
-    let relations = Relations::load(&connection)?;
 
-    Ok(Snapshot {
-        library: library_rows
-            .iter()
-            .map(|row| row.to_entry(&relations, false))
-            .collect(),
-        incoming: incoming_rows
-            .iter()
-            .map(|row| row.to_entry(&relations, true))
-            .collect(),
-        error: None,
+    let staging_prefix = config.staging_path.as_deref().and_then(stage_prefix);
+    let base = Base::new(
+        &root,
+        staging_prefix.as_deref(),
+        query.scope == Scope::Favorites,
+    );
+    let filtered = base.filtered(query);
+    let type_counts = query_type_counts(connection, &base)?;
+    let total = query_total(connection, &filtered)?;
+    let tags = query_tags(connection, &base)?;
+    let limit = limit.max(1);
+    let mut values = filtered.values.clone();
+    values.push(Value::Integer(limit as i64));
+    values.push(Value::Integer(offset as i64));
+    let sql = format!(
+        "{}{}{} ORDER BY {} LIMIT ?{} OFFSET ?{}",
+        MEDIA_SELECT,
+        MEDIA_FROM,
+        filtered.sql,
+        order_by(query.sort),
+        values.len() - 1,
+        values.len(),
+    );
+    let rows = query_rows(connection, &sql, &values)?;
+    let relations = Relations::for_rows(connection, &rows)?;
+    let entries = rows
+        .iter()
+        .map(|row| row.to_entry(&relations, false))
+        .collect::<Vec<_>>();
+    let has_more = offset.saturating_add(entries.len()) < total;
+
+    Ok(Page {
+        entries,
+        total,
+        type_counts,
+        tags,
+        has_more,
     })
 }
 
-fn library_sql(staging_prefix: Option<&str>) -> String {
-    let stage_exclusion = if staging_prefix.is_some() {
-        concat!(
-            " AND (m.library_assignment=?1 OR substr(replace(s.root_path || '/' || ",
-            "m.relative_path, char(92), '/'),1,?2) COLLATE NOCASE != ?3)",
-        )
-    } else {
-        ""
-    };
-
-    format!(
-        "SELECT {MEDIA_COLUMNS}WHERE (m.library_assignment=?1 OR (s.kind='library' AND s.path_key=?1)) AND m.availability='present' AND m.needs_distribution=0{stage_exclusion} ORDER BY m.file_modified_at DESC,m.id ASC LIMIT ?{}",
-        if staging_prefix.is_some() { 4 } else { 2 }
-    )
+fn order_by(sort: SortMode) -> &'static str {
+    match sort {
+        SortMode::Newest => "m.file_modified_at DESC,m.id ASC",
+        SortMode::Oldest => "m.file_modified_at ASC,m.id ASC",
+        SortMode::NameAscending => "m.relative_path COLLATE NEXA_FILENAME ASC,m.id ASC",
+        SortMode::NameDescending => "m.relative_path COLLATE NEXA_FILENAME DESC,m.id ASC",
+    }
 }
 
-fn library_params(root: &str, staging_prefix: Option<&str>) -> Vec<Value> {
-    let mut values = vec![Value::Text(root.to_owned())];
+struct Base {
+    sql: String,
+    values: Vec<Value>,
+}
 
-    if let Some(prefix) = staging_prefix {
-        values.push(Value::Integer(prefix.chars().count() as i64));
-        values.push(Value::Text(prefix.to_owned()));
+impl Base {
+    fn new(root: &str, staging_prefix: Option<&str>, favorites: bool) -> Self {
+        let mut values = vec![Value::Text(root.to_owned())];
+        let mut sql = concat!(
+            " WHERE (m.library_assignment=?1 OR (s.kind='library' AND s.path_key=?1)) ",
+            "AND m.availability='present' AND m.needs_distribution=0",
+        )
+        .to_owned();
+
+        if let Some(prefix) = staging_prefix {
+            values.push(Value::Integer(prefix.chars().count() as i64));
+            values.push(Value::Text(prefix.to_owned()));
+            sql.push_str(concat!(
+                " AND (m.library_assignment=?1 OR substr(replace(s.root_path || '/' || ",
+                "m.relative_path, char(92), '/'),1,?2) COLLATE NOCASE != ?3)",
+            ));
+        }
+        if favorites {
+            sql.push_str(" AND m.favorite=1");
+        }
+
+        Self { sql, values }
     }
 
-    values.push(Value::Integer(MAX_MEDIA_ROWS as i64));
-    values
+    fn filtered(&self, query: &BrowseQuery) -> Self {
+        let mut filtered = Self {
+            sql: self.sql.clone(),
+            values: self.values.clone(),
+        };
+
+        match query.kind {
+            Kind::All => {}
+            Kind::Video => {
+                filtered.values.push(Value::Text("video".into()));
+                filtered
+                    .sql
+                    .push_str(&format!(" AND m.kind=?{}", filtered.values.len()));
+            }
+            Kind::Image => {
+                filtered.values.push(Value::Text("image".into()));
+                filtered
+                    .sql
+                    .push_str(&format!(" AND m.kind=?{}", filtered.values.len()));
+            }
+        }
+
+        if query.tagged {
+            filtered
+                .sql
+                .push_str(" AND EXISTS(SELECT 1 FROM media_tags WHERE media_id=m.id)");
+        }
+
+        for value in query
+            .search
+            .split(';')
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            let key = naming::name_key(value);
+            filtered.values.push(Value::Text(key));
+            let index = filtered.values.len();
+            filtered.sql.push_str(&format!(
+                concat!(
+                    " AND (EXISTS(SELECT 1 FROM artists d WHERE d.id=m.artist_id ",
+                    "AND d.name_key=?{0}) OR EXISTS(SELECT 1 FROM media_copyrights l ",
+                    "JOIN copyrights d ON d.id=l.copyright_id WHERE l.media_id=m.id ",
+                    "AND d.name_key=?{0}) OR EXISTS(SELECT 1 FROM media_characters l ",
+                    "JOIN characters d ON d.id=l.character_id WHERE l.media_id=m.id ",
+                    "AND d.name_key=?{0}) OR EXISTS(SELECT 1 FROM media_tags l ",
+                    "JOIN tags d ON d.id=l.tag_id WHERE l.media_id=m.id AND d.name_key=?{0}))",
+                ),
+                index,
+            ));
+        }
+
+        filtered
+    }
+}
+
+fn query_type_counts(connection: &Connection, base: &Base) -> Result<[usize; 3], String> {
+    let sql = format!(
+        concat!(
+            "SELECT count(*),coalesce(sum(m.kind='video'),0),",
+            "coalesce(sum(m.kind='image'),0){} {}",
+        ),
+        MEDIA_FROM, base.sql
+    );
+    connection
+        .query_row(&sql, params_from_iter(base.values.iter()), |row| {
+            Ok([
+                usize::try_from(row.get::<_, i64>(0)?).unwrap_or(0),
+                usize::try_from(row.get::<_, i64>(1)?).unwrap_or(0),
+                usize::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
+            ])
+        })
+        .map_err(|error| error.to_string())
+}
+
+fn query_total(connection: &Connection, filtered: &Base) -> Result<usize, String> {
+    let sql = format!("SELECT count(*){}{}", MEDIA_FROM, filtered.sql);
+    connection
+        .query_row(&sql, params_from_iter(filtered.values.iter()), |row| {
+            Ok(usize::try_from(row.get::<_, i64>(0)?).unwrap_or(0))
+        })
+        .map_err(|error| error.to_string())
+}
+
+fn query_tags(connection: &Connection, base: &Base) -> Result<Vec<(String, usize)>, String> {
+    let sql = format!(
+        concat!(
+            "SELECT d.name,count(*) c{}JOIN media_tags l ON l.media_id=m.id ",
+            "JOIN tags d ON d.id=l.tag_id{} GROUP BY d.id ORDER BY c DESC,d.name_key",
+        ),
+        MEDIA_FROM, base.sql
+    );
+    let mut statement = connection
+        .prepare(&sql)
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map(params_from_iter(base.values.iter()), |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                usize::try_from(row.get::<_, i64>(1)?).unwrap_or(0),
+            ))
+        })
+        .map_err(|error| error.to_string())?;
+
+    rows.map(|row| row.map_err(|error| error.to_string()))
+        .collect()
 }
 
 fn incoming_sql(has_staging_root: bool) -> String {
@@ -202,7 +528,7 @@ fn incoming_sql(has_staging_root: bool) -> String {
         )
     };
 
-    format!("SELECT {MEDIA_COLUMNS}{filter}")
+    format!("{}{}{}", MEDIA_SELECT, MEDIA_FROM, filter)
 }
 
 fn incoming_params(staging_root: Option<&str>) -> Vec<Value> {
@@ -243,9 +569,17 @@ fn query_media(
     sql: &str,
     values: &[Value],
 ) -> Result<Vec<MediaRow>, String> {
+    query_rows(connection, sql, values)
+}
+
+fn query_rows(
+    connection: &Connection,
+    sql: &str,
+    values: &[Value],
+) -> Result<Vec<MediaRow>, String> {
     let mut statement = connection.prepare(sql).map_err(|error| error.to_string())?;
     let rows = statement
-        .query_map(rusqlite::params_from_iter(values.iter()), map_media_row)
+        .query_map(params_from_iter(values.iter()), map_media_row)
         .map_err(|error| error.to_string())?;
     let mut media = Vec::new();
 
@@ -262,6 +596,45 @@ fn query_media(
     }
 
     Ok(media)
+}
+
+/// Persists the reference favorite flag for one Library row.
+pub(crate) fn set_favorite(paths: &Paths, id: i64, favorite: bool) -> Result<(), String> {
+    if !paths.database.is_file() {
+        return Err(format!(
+            "{}: {}",
+            crate::i18n::text("Файл каталога не найден"),
+            paths.database.display()
+        ));
+    }
+
+    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let connection =
+        Connection::open_with_flags(&paths.database, flags).map_err(|error| error.to_string())?;
+    connection
+        .busy_timeout(Duration::from_secs(3))
+        .map_err(|error| error.to_string())?;
+    let updated = connection
+        .execute(
+            concat!(
+                "UPDATE media SET favorite=?,updated_at=",
+                "CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?",
+            ),
+            params![favorite, id],
+        )
+        .map_err(|error| error.to_string())?;
+
+    if updated != 1 {
+        return Err(crate::i18n::text("Запись каталога не найдена").into());
+    }
+
+    tracing::info!(
+        operation = "library_favorite",
+        favorite,
+        "Library favorite saved"
+    );
+
+    Ok(())
 }
 
 fn map_media_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<MediaRow> {
@@ -310,34 +683,48 @@ struct Relations {
 }
 
 impl Relations {
-    fn load(connection: &Connection) -> Result<Self, String> {
+    fn for_rows(connection: &Connection, rows: &[MediaRow]) -> Result<Self, String> {
+        if rows.is_empty() {
+            return Ok(Self::default());
+        }
+
+        let ids = rows.iter().map(|row| row.id).collect::<Vec<_>>();
         let mut relations = Self::default();
         load_names(
             connection,
             concat!(
                 "SELECT l.media_id,d.name FROM media_copyrights l JOIN copyrights d ",
-                "ON d.id=l.copyright_id ORDER BY d.name_key,d.id",
+                "ON d.id=l.copyright_id WHERE l.media_id IN (",
             ),
+            &ids,
+            ") ORDER BY d.name_key,d.id",
             &mut relations.copyrights,
         )?;
         load_names(
             connection,
             concat!(
                 "SELECT l.media_id,d.name FROM media_tags l JOIN tags d ",
-                "ON d.id=l.tag_id ORDER BY d.name_key,d.id",
+                "ON d.id=l.tag_id WHERE l.media_id IN (",
             ),
+            &ids,
+            ") ORDER BY d.name_key,d.id",
             &mut relations.tags,
         )?;
 
-        let mut statement = connection
-            .prepare(concat!(
+        let sql = format!(
+            concat!(
                 "SELECT l.media_id,d.name,c.name copyright FROM media_characters l ",
                 "JOIN characters d ON d.id=l.character_id JOIN copyrights c ",
-                "ON c.id=d.copyright_id ORDER BY d.name_key,d.id",
-            ))
+                "ON c.id=d.copyright_id WHERE l.media_id IN ({}) ",
+                "ORDER BY d.name_key,d.id",
+            ),
+            placeholders(ids.len())
+        );
+        let mut statement = connection
+            .prepare(&sql)
             .map_err(|error| error.to_string())?;
         let rows = statement
-            .query_map([], |row| {
+            .query_map(params_from_iter(ids.iter()), |row| {
                 Ok((
                     row.get::<_, i64>("media_id")?,
                     row.get::<_, String>("name")?,
@@ -359,14 +746,26 @@ impl Relations {
     }
 }
 
+fn placeholders(count: usize) -> String {
+    (1..=count)
+        .map(|index| format!("?{index}"))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
 fn load_names(
     connection: &Connection,
-    sql: &str,
+    prefix: &str,
+    ids: &[i64],
+    suffix: &str,
     target: &mut HashMap<i64, Vec<String>>,
 ) -> Result<(), String> {
-    let mut statement = connection.prepare(sql).map_err(|error| error.to_string())?;
+    let sql = format!("{prefix}{}{suffix}", placeholders(ids.len()));
+    let mut statement = connection
+        .prepare(&sql)
+        .map_err(|error| error.to_string())?;
     let rows = statement
-        .query_map([], |row| {
+        .query_map(params_from_iter(ids.iter()), |row| {
             Ok((
                 row.get::<_, i64>("media_id")?,
                 row.get::<_, String>("name")?,
@@ -380,6 +779,47 @@ fn load_names(
     }
 
     Ok(())
+}
+
+impl Dictionary {
+    fn load(connection: &Connection) -> Result<Self, String> {
+        Ok(Self {
+            copyrights: dictionary_names(connection, "copyrights")?,
+            artists: dictionary_names(connection, "artists")?,
+            characters: dictionary_characters(connection)?,
+            tags: dictionary_names(connection, "tags")?,
+        })
+    }
+}
+
+fn dictionary_names(connection: &Connection, table: &str) -> Result<Vec<String>, String> {
+    let sql = format!("SELECT name FROM {table} ORDER BY name_key");
+    let mut statement = connection
+        .prepare(&sql)
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(|error| error.to_string())?;
+
+    rows.map(|row| row.map_err(|error| error.to_string()))
+        .collect()
+}
+
+fn dictionary_characters(connection: &Connection) -> Result<Vec<(String, String)>, String> {
+    let mut statement = connection
+        .prepare(concat!(
+            "SELECT d.name,c.name copyright FROM characters d JOIN copyrights c ",
+            "ON c.id=d.copyright_id ORDER BY d.name_key,c.name_key",
+        ))
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .map_err(|error| error.to_string())?;
+
+    rows.map(|row| row.map_err(|error| error.to_string()))
+        .collect()
 }
 
 impl MediaRow {
@@ -427,6 +867,7 @@ impl MediaRow {
             .map(str::to_owned);
 
         Entry {
+            native_id: Some(self.id),
             title,
             path: Path::new(&self.root_path).join(&self.relative_path),
             video,
@@ -501,7 +942,8 @@ mod tests {
 
     use rusqlite::Connection;
 
-    use super::format_duration;
+    use super::{BrowseQuery, Kind, Scope, format_duration};
+    use crate::catalog::SortMode;
     use crate::config::{Config, Mode, Paths};
 
     fn paths(database: PathBuf) -> Paths {
@@ -510,6 +952,64 @@ mod tests {
             logs: database.with_file_name("logs"),
             cache: database.with_file_name("cache"),
             database,
+        }
+    }
+
+    fn fixture(database: &std::path::Path, rows: &[(&str, &str, Option<i64>)]) {
+        let connection = Connection::open(database).unwrap();
+        connection
+            .execute_batch(concat!(
+                "CREATE TABLE sources(id INTEGER PRIMARY KEY,kind TEXT,root_path TEXT,path_key TEXT);",
+                "CREATE TABLE media(id INTEGER PRIMARY KEY,source_id INTEGER,artist_id INTEGER,",
+                "relative_path TEXT,original_filename TEXT,kind TEXT,extension TEXT,",
+                "size_bytes INTEGER,width INTEGER,height INTEGER,file_modified_at INTEGER,",
+                "file_created_at INTEGER,favorite INTEGER,naming_order INTEGER,",
+                "library_assignment TEXT,availability TEXT,needs_distribution INTEGER,",
+                "updated_at INTEGER);",
+                "CREATE TABLE video_metadata(media_id INTEGER,title TEXT,duration_ms INTEGER);",
+                "CREATE TABLE artists(id INTEGER PRIMARY KEY,name TEXT,name_key TEXT);",
+                "CREATE TABLE copyrights(id INTEGER PRIMARY KEY,name TEXT,name_key TEXT);",
+                "CREATE TABLE tags(id INTEGER PRIMARY KEY,name TEXT,name_key TEXT);",
+                "CREATE TABLE characters(id INTEGER PRIMARY KEY,name TEXT,name_key TEXT,copyright_id INTEGER);",
+                "CREATE TABLE media_copyrights(media_id INTEGER,copyright_id INTEGER);",
+                "CREATE TABLE media_tags(media_id INTEGER,tag_id INTEGER);",
+                "CREATE TABLE media_characters(media_id INTEGER,character_id INTEGER,copyright_id INTEGER);",
+                "INSERT INTO sources VALUES(1,'library','C:/Library','C:\\Library');",
+                "INSERT INTO artists VALUES(1,'Aster','aster');",
+                "INSERT INTO copyrights VALUES(1,'Wonderland','wonderland');",
+                "INSERT INTO tags VALUES(1,'Tagged','tagged');",
+                "INSERT INTO characters VALUES(1,'Alice','alice',1);",
+            ))
+            .unwrap();
+
+        for (index, (relative, kind, date)) in rows.iter().enumerate() {
+            let id = index as i64 + 1;
+            connection
+                .execute(
+                    concat!(
+                        "INSERT INTO media VALUES(?,1,1,?,?,?,'mp4',1024,1920,1080,?,",
+                        "1793900000000,0,3,'C:\\Library','present',0,0)",
+                    ),
+                    rusqlite::params![id, relative, relative, kind, date],
+                )
+                .unwrap();
+            if *kind == "video" {
+                connection
+                    .execute(
+                        "INSERT INTO video_metadata VALUES(?,?,65000)",
+                        rusqlite::params![id, format!("Clip {id}")],
+                    )
+                    .unwrap();
+            }
+            connection
+                .execute("INSERT INTO media_copyrights VALUES(?,1)", [id])
+                .unwrap();
+            connection
+                .execute("INSERT INTO media_tags VALUES(?,1)", [id])
+                .unwrap();
+            connection
+                .execute("INSERT INTO media_characters VALUES(?,1,1)", [id])
+                .unwrap();
         }
     }
 
@@ -541,37 +1041,10 @@ mod tests {
     fn library_rows_map_metadata_and_bound_limits() {
         let directory = tempfile::tempdir().unwrap();
         let database = directory.path().join("vault.db");
-        let connection = Connection::open(&database).unwrap();
-        connection
-            .execute_batch(concat!(
-                "CREATE TABLE sources(id INTEGER PRIMARY KEY,kind TEXT,root_path TEXT,path_key TEXT);",
-                "CREATE TABLE media(id INTEGER PRIMARY KEY,source_id INTEGER,artist_id INTEGER,",
-                "relative_path TEXT,original_filename TEXT,kind TEXT,extension TEXT,",
-                "size_bytes INTEGER,width INTEGER,height INTEGER,file_modified_at INTEGER,",
-                "file_created_at INTEGER,favorite INTEGER,naming_order INTEGER,",
-                "library_assignment TEXT,availability TEXT,needs_distribution INTEGER);",
-                "CREATE TABLE video_metadata(media_id INTEGER,title TEXT,duration_ms INTEGER);",
-                "CREATE TABLE artists(id INTEGER PRIMARY KEY,name TEXT);",
-                "CREATE TABLE copyrights(id INTEGER PRIMARY KEY,name TEXT,name_key TEXT);",
-                "CREATE TABLE tags(id INTEGER PRIMARY KEY,name TEXT,name_key TEXT);",
-                "CREATE TABLE characters(id INTEGER PRIMARY KEY,name TEXT,name_key TEXT,copyright_id INTEGER);",
-                "CREATE TABLE media_copyrights(media_id INTEGER,copyright_id INTEGER);",
-                "CREATE TABLE media_tags(media_id INTEGER,tag_id INTEGER);",
-                "CREATE TABLE media_characters(media_id INTEGER,character_id INTEGER,copyright_id INTEGER);",
-                "INSERT INTO sources VALUES(1,'library','C:/Library','C:\\Library');",
-                "INSERT INTO artists VALUES(1,'Aster');",
-                "INSERT INTO copyrights VALUES(1,'Wonderland','wonderland');",
-                "INSERT INTO tags VALUES(1,'Tagged','tagged');",
-                "INSERT INTO characters VALUES(1,'Alice','alice',1);",
-                "INSERT INTO media VALUES(1,1,1,'folder\\clip.mp4','clip.mp4','video','mp4',",
-                "1024,1920,1080,1794000000000,1793900000000,1,3,'C:\\Library','present',0);",
-                "INSERT INTO video_metadata VALUES(1,'A clip',65000);",
-                "INSERT INTO media_copyrights VALUES(1,1);",
-                "INSERT INTO media_tags VALUES(1,1);",
-                "INSERT INTO media_characters VALUES(1,1,1);",
-            ))
-            .unwrap();
-        drop(connection);
+        fixture(
+            &database,
+            &[("folder\\clip.mp4", "video", Some(1_794_000_000_000))],
+        );
 
         let config = Config {
             library_path: Some("C:/Library".into()),
@@ -581,7 +1054,11 @@ mod tests {
         let entry = &snapshot.library[0];
 
         assert_eq!(snapshot.library.len(), 1);
-        assert_eq!(entry.title, "A clip");
+        assert_eq!(snapshot.library_total, 1);
+        assert_eq!(snapshot.library_type_counts, [1, 1, 0]);
+        assert_eq!(snapshot.library_tags, [("Tagged".to_owned(), 1)]);
+        assert_eq!(entry.native_id, Some(1));
+        assert_eq!(entry.title, "Clip 1");
         assert_eq!(entry.extension, "MP4");
         assert_eq!(entry.characters, "Alice");
         assert_eq!(entry.tags, ["Tagged"]);
@@ -592,6 +1069,132 @@ mod tests {
         assert_eq!(entry.details.size, Some(1024));
         assert_eq!(entry.details.resolution, Some((1920, 1080)));
         assert_eq!(entry.details.order_position, Some(3));
+    }
+
+    #[test]
+    fn library_pages_apply_filters_and_report_base_counts() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = directory.path().join("vault.db");
+        fixture(
+            &database,
+            &[
+                ("a.mp4", "video", Some(3)),
+                ("b.jpg", "image", Some(2)),
+                ("c.mp4", "video", Some(1)),
+            ],
+        );
+        let config = Config {
+            library_path: Some("C:/Library".into()),
+            ..Default::default()
+        };
+        let paths = paths(database);
+        let query = BrowseQuery::default();
+        let first = super::browse(&paths, &config, &query, 0, 2).unwrap();
+
+        assert_eq!(first.entries.len(), 2);
+        assert_eq!(first.total, 3);
+        assert!(first.has_more);
+        assert_eq!(first.type_counts, [3, 2, 1]);
+        assert_eq!(first.entries[0].details.filename, "a.mp4");
+
+        let second = super::browse(&paths, &config, &query, 2, 2).unwrap();
+        assert_eq!(second.entries.len(), 1);
+        assert!(!second.has_more);
+
+        let images = super::browse(
+            &paths,
+            &config,
+            &BrowseQuery {
+                kind: Kind::Image,
+                ..Default::default()
+            },
+            0,
+            10,
+        )
+        .unwrap();
+        assert_eq!(images.total, 1);
+        assert_eq!(images.entries[0].details.filename, "b.jpg");
+        assert_eq!(images.type_counts, [3, 2, 1]);
+
+        let names = super::browse(
+            &paths,
+            &config,
+            &BrowseQuery {
+                sort: SortMode::NameAscending,
+                ..Default::default()
+            },
+            0,
+            10,
+        )
+        .unwrap();
+        assert_eq!(
+            names
+                .entries
+                .iter()
+                .map(|entry| entry.details.filename.as_str())
+                .collect::<Vec<_>>(),
+            ["a.mp4", "b.jpg", "c.mp4"]
+        );
+
+        let searched = super::browse(
+            &paths,
+            &config,
+            &BrowseQuery {
+                search: "tagged".into(),
+                ..Default::default()
+            },
+            0,
+            10,
+        )
+        .unwrap();
+        assert_eq!(searched.total, 3);
+
+        let tagged = super::browse(
+            &paths,
+            &config,
+            &BrowseQuery {
+                tagged: true,
+                ..Default::default()
+            },
+            0,
+            10,
+        )
+        .unwrap();
+        assert_eq!(tagged.total, 3);
+
+        super::set_favorite(&paths, 1, true).unwrap();
+        let favorites = super::browse(
+            &paths,
+            &config,
+            &BrowseQuery {
+                scope: Scope::Favorites,
+                ..Default::default()
+            },
+            0,
+            10,
+        )
+        .unwrap();
+        assert_eq!(favorites.total, 1);
+        assert_eq!(favorites.entries[0].native_id, Some(1));
+        assert!(favorites.entries[0].favorite);
+    }
+
+    #[test]
+    fn favorite_writes_existing_rows_only() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = directory.path().join("vault.db");
+        fixture(&database, &[("a.mp4", "video", Some(1))]);
+        let paths = paths(database.clone());
+
+        super::set_favorite(&paths, 1, true).unwrap();
+        let connection = Connection::open(&database).unwrap();
+        let favorite: i64 = connection
+            .query_row("SELECT favorite FROM media WHERE id=1", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(favorite, 1);
+        assert!(super::set_favorite(&paths, 99, true).is_err());
     }
 
     #[test]

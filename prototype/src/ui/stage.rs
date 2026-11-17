@@ -106,9 +106,11 @@ impl Gallery {
         self.player = None;
         self.marquee = None;
         self.viewer = false;
-        self.notice = None;
         self.sort_open = false;
         self.details_motion = None;
+        self.library_generation = self.library_generation.wrapping_add(1);
+        self.library_loading = false;
+        self.library_appending = false;
         let saved = &mut self.inactive_workspace;
         std::mem::swap(&mut self.entries, &mut saved.entries);
         std::mem::swap(&mut self.previews, &mut saved.previews);
@@ -121,7 +123,11 @@ impl Gallery {
         std::mem::swap(&mut self.sort, &mut saved.sort);
         std::mem::swap(&mut self.scroll, &mut saved.scroll);
         self.stage = stage;
-        self.tag_counts = catalog::tag_counts(&self.entries);
+        self.tag_counts = if self.stage || !self.native_library {
+            catalog::tag_counts(&self.entries)
+        } else {
+            self.library_tags.clone()
+        };
         let draft = self.stage_search.draft.clone();
         self.search.update(cx, |state, cx| {
             state.set_placeholder(
@@ -148,8 +154,7 @@ impl Gallery {
     /// Replaces both workspace collections after an explicit catalog operation.
     pub(super) fn apply_catalog(
         &mut self,
-        library: Vec<Entry>,
-        incoming: Vec<Entry>,
+        snapshot: crate::catalog_db::Snapshot,
         cx: &mut Context<Self>,
     ) {
         self.release_previews(cx);
@@ -158,12 +163,27 @@ impl Gallery {
             cx.drop_image(image, None);
         }
 
+        let library = snapshot.library;
+        let library_total = snapshot.library_total;
+        let library_counts = snapshot.library_type_counts;
+        self.library_tags = snapshot.library_tags;
+        self.library_dictionary = Some(snapshot.dictionary);
+        self.native_library = true;
+        self.library_total = library_total;
+        self.library_has_more = library_total > library.len();
+        self.library_type_counts = library_counts;
+        self.library_error = None;
+        self.library_generation = self.library_generation.wrapping_add(1);
+        self.library_loading = false;
+        self.library_appending = false;
+        self.library_signature.clear();
+
         if self.stage {
-            self.entries = incoming;
+            self.entries = snapshot.incoming;
             self.inactive_workspace.entries = library;
         } else {
             self.entries = library;
-            self.inactive_workspace.entries = incoming;
+            self.inactive_workspace.entries = snapshot.incoming;
         }
 
         self.selection.clear();
@@ -175,9 +195,25 @@ impl Gallery {
         self.details_open = false;
         self.viewer = false;
         self.player = None;
-        self.notice = None;
-        self.tag_counts = catalog::tag_counts(&self.entries);
-        self.refilter(true, cx);
+        self.tag_counts = if self.stage {
+            catalog::tag_counts(&self.entries)
+        } else {
+            self.library_tags.clone()
+        };
+        self.type_counts = if self.stage {
+            let videos = self.entries.iter().filter(|entry| entry.video).count();
+            [self.entries.len(), videos, self.entries.len() - videos]
+        } else {
+            library_counts
+        };
+
+        if self.stage {
+            self.refilter(true, cx);
+        } else {
+            let target = self.entries.len().max(crate::catalog_db::PAGE_SIZE);
+            self.start_library_browse(target, true, cx);
+        }
+
         tracing::info!(
             operation = "apply_catalog",
             workspace = if self.stage { "stage" } else { "main" },

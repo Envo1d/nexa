@@ -85,7 +85,7 @@ impl Gallery {
             vec![index]
         };
         if indices.is_empty() || indices.len() > 500 {
-            self.notice = Some(crate::i18n::text("Выберите от 1 до 500 файлов.").into());
+            self.toast_notice(crate::i18n::text("Выберите от 1 до 500 файлов."));
             cx.notify();
             return;
         }
@@ -93,7 +93,7 @@ impl Gallery {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.entries[index].details.filename.clone(),
             ));
-            self.notice = Some(crate::i18n::text("Имя файла скопировано.").into());
+            self.toast_notice(crate::i18n::text("Имя файла скопировано."));
             cx.notify();
             return;
         }
@@ -202,7 +202,7 @@ impl Gallery {
             return;
         }
         if action == Action::Share && indices.len() != 1 {
-            self.notice = Some(crate::i18n::text("Для отправки выберите один файл.").into());
+            self.toast_notice(crate::i18n::text("Для отправки выберите один файл."));
             cx.notify();
             return;
         }
@@ -213,7 +213,7 @@ impl Gallery {
         let owner = match native::owner(window) {
             Ok(owner) => owner,
             Err(error) => {
-                self.notice = Some(error);
+                self.toast_notice(error);
                 cx.notify();
                 return;
             }
@@ -290,7 +290,7 @@ impl Gallery {
                     Ok(()) => tracing::info!(?action, "System file action completed"),
                     Err(error) => {
                         tracing::warn!(?action, reason = %error, "System file action failed");
-                        this.notice = Some(error);
+                        this.toast_notice(error);
                     }
                 }
                 cx.notify();
@@ -361,9 +361,9 @@ impl Gallery {
                 .zip(&draft.paths)
                 .all(|(&i, path)| self.entries.get(i).is_some_and(|entry| &entry.path == path));
         if !unchanged {
-            self.notice = Some(
-                crate::i18n::text("Список файлов изменился. Откройте действие заново.").into(),
-            );
+            self.toast_notice(crate::i18n::text(
+                "Список файлов изменился. Откройте действие заново.",
+            ));
             self.close_file_operation(window, cx);
             return;
         }
@@ -390,17 +390,20 @@ impl Gallery {
                 self.selection.clear();
                 self.selection_anchor = None;
                 self.details_open = false;
-                self.notice = Some(if crate::i18n::english() {
-                    format!(
-                        "{} file(s) removed from this session. Originals remain on disk.",
-                        removed.len()
-                    )
-                } else {
-                    format!(
-                        "{} файл(ов) удалено из сессии. Оригиналы на диске сохранены.",
-                        removed.len()
-                    )
-                });
+                self.toasts.push(
+                    super::toasts::ToastKind::Info,
+                    if crate::i18n::english() {
+                        format!(
+                            "{} file(s) removed from this session. Originals remain on disk.",
+                            removed.len()
+                        )
+                    } else {
+                        format!(
+                            "{} файл(ов) удалено из сессии. Оригиналы на диске сохранены.",
+                            removed.len()
+                        )
+                    },
+                );
             }
             Action::Replace => {
                 let Some(target) = draft.target.filter(|_| draft.acknowledged) else {
@@ -432,11 +435,11 @@ impl Gallery {
                 self.selection.clear();
                 self.selection_anchor = None;
                 self.details_open = false;
-                self.notice = Some(
+                self.toasts.push(
+                    super::toasts::ToastKind::Info,
                     crate::i18n::text(
                         "Версия Main заменена в сессии. Оригиналы на диске сохранены.",
-                    )
-                    .into(),
+                    ),
                 );
             }
             Action::Order => {
@@ -446,11 +449,11 @@ impl Gallery {
                 for (position, &index) in draft.order.iter().enumerate() {
                     self.entries[index].details.order_position = Some(position);
                 }
-                self.notice = Some(
+                self.toasts.push(
+                    super::toasts::ToastKind::Info,
                     crate::i18n::text(
                         "Порядок сохранён в сессии. Файлы на диске не переименованы.",
-                    )
-                    .into(),
+                    ),
                 );
             }
             _ => return,

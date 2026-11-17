@@ -181,7 +181,6 @@ impl Gallery {
         self.details_open = false;
         self.drawer_transition = super::motion::Transition::new(0.0, 220);
         self.sort_open = false;
-        self.notice = None;
         self.focus.focus(window);
         tracing::info!(
             operation = "open_health",

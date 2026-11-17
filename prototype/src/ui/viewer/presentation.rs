@@ -434,7 +434,7 @@ impl Gallery {
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     if let Some(index) = this.selected {
-                        this.entries[index].favorite = !this.entries[index].favorite;
+                        this.toggle_favorite(index, cx);
                         tracing::info!(
                             operation = "viewer_annotations",
                             scope = "session",

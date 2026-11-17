@@ -7,7 +7,7 @@ use std::{
 pub(super) const DEMO_COUNT: usize = 10_000;
 pub(super) const MAX_OPEN_FILES: usize = 64;
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum SortMode {
     #[default]
     Newest,
@@ -114,6 +114,8 @@ fn entry_path_key(entry: &Entry) -> String {
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct Entry {
+    #[serde(default)]
+    pub native_id: Option<i64>,
     pub title: String,
     pub path: PathBuf,
     pub video: bool,
@@ -145,6 +147,7 @@ pub(super) fn demo_entries() -> Vec<Entry> {
     let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/assets/previews");
     (0..DEMO_COUNT)
         .map(|index| Entry {
+            native_id: None,
             title: demo_title(index).into(),
             path: assets.join(format!("scene-{}.webp", index % 12)),
             video: matches!(index % 12, 1 | 4 | 7 | 10 | 11),
@@ -242,6 +245,7 @@ pub(super) fn entry(path: PathBuf) -> Option<Entry> {
     };
 
     Some(Entry {
+        native_id: None,
         title: filename,
         path,
         video,

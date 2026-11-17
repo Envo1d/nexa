@@ -62,11 +62,16 @@ impl Gallery {
                     Ok(_) => {}
                     Err(error) => {
                         tracing::error!(reason = %error, "Disk synchronization failed");
-                        this.notice = Some(if crate::i18n::english() {
+                        let message = if crate::i18n::english() {
                             format!("Disk synchronization failed: {error}")
                         } else {
                             format!("Ошибка синхронизации с диском: {error}")
-                        });
+                        };
+                        this.toasts.push_action(
+                            super::toasts::ToastKind::Error,
+                            message,
+                            super::toasts::ToastAction::RetryDiskSync,
+                        );
                         this.reload_catalog(cx);
                     }
                 }

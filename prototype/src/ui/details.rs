@@ -404,13 +404,7 @@ impl Gallery {
                                             .build(window, cx)
                                         })
                                         .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.entries[index].favorite =
-                                                !this.entries[index].favorite;
-                                            tracing::debug!(
-                                                operation = "local_favorite",
-                                                "Session favorite toggled"
-                                            );
-                                            this.refilter(false, cx);
+                                            this.toggle_favorite(index, cx);
                                         })),
                                 )
                                 .child(
