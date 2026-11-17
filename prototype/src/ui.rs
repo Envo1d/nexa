@@ -422,10 +422,12 @@ impl Gallery {
             } else {
                 self.search_suggestions.catalog.refresh(self.entries.iter());
             }
-            self.search_suggestions
-                .catalog
-                .records
-                .extend(self.taxonomy.catalog.records.iter().cloned());
+            if !self.native_catalog {
+                self.search_suggestions
+                    .catalog
+                    .records
+                    .extend(self.taxonomy.catalog.records.iter().cloned());
+            }
         }
     }
 

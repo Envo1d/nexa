@@ -2,6 +2,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{catalog::Entry, naming};
 
+pub(crate) mod native;
+#[cfg(test)]
+mod tests;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Category {
     Copyright,
@@ -12,6 +16,30 @@ pub(crate) enum Category {
 
 impl Category {
     pub(crate) const ALL: [Self; 4] = [Self::Copyright, Self::Artist, Self::Character, Self::Tag];
+
+    /// Reference dictionary table for production catalog operations.
+    pub(crate) fn table(self) -> &'static str {
+        match self {
+            Self::Copyright => "copyrights",
+            Self::Artist => "artists",
+            Self::Tag => "tags",
+            Self::Character => "characters",
+        }
+    }
+
+    /// Reference media relation used for linked-file counts.
+    pub(crate) fn relation(self) -> &'static str {
+        match self {
+            Self::Copyright => {
+                "m.id IN (SELECT media_id FROM media_copyrights WHERE copyright_id = d.id)"
+            }
+            Self::Artist => "m.artist_id = d.id",
+            Self::Character => {
+                "m.id IN (SELECT media_id FROM media_characters WHERE character_id = d.id)"
+            }
+            Self::Tag => "m.id IN (SELECT media_id FROM media_tags WHERE tag_id = d.id)",
+        }
+    }
 
     pub(crate) fn label(self) -> &'static str {
         match self {
@@ -52,7 +80,7 @@ impl Category {
 
 #[derive(Clone, Debug)]
 pub(crate) struct Record {
-    pub id: usize,
+    pub id: i64,
     pub category: Category,
     pub name: String,
     pub copyright: String,
@@ -62,7 +90,7 @@ pub(crate) struct Record {
 #[derive(Default)]
 pub(crate) struct Catalog {
     pub records: Vec<Record>,
-    next_id: usize,
+    next_id: i64,
 }
 
 fn identities(entry: &Entry, category: Category) -> Vec<(String, String)> {
@@ -89,6 +117,20 @@ fn identities(entry: &Entry, category: Category) -> Vec<(String, String)> {
 }
 
 impl Catalog {
+    /// Builds a catalog from complete active-mode dictionary rows. Production
+    /// catalogs are not derived from loaded media pages because unused entries
+    /// and counts outside the visible page would be lost.
+    pub(crate) fn native(records: Vec<Record>) -> Self {
+        let next_id = records
+            .iter()
+            .map(|record| record.id)
+            .max()
+            .unwrap_or(0)
+            .saturating_add(1);
+
+        Self { records, next_id }
+    }
+
     /// Seeds dictionary-only records (no reference counts) for catalog-backed
     /// search suggestions before any pages have been loaded.
     pub(crate) fn seed(&mut self, values: impl IntoIterator<Item = (Category, String, String)>) {
@@ -186,7 +228,7 @@ impl Catalog {
         query: &str,
         links: Option<usize>,
         repeated: bool,
-    ) -> Vec<usize> {
+    ) -> Vec<i64> {
         let query = naming::name_key(query.trim());
         let duplicates = self.repeated();
         let mut values: Vec<_> = self
@@ -208,7 +250,7 @@ impl Catalog {
 
     pub(crate) fn apply(
         &mut self,
-        id: usize,
+        id: i64,
         replacement: Option<(&str, &str)>,
         main: &mut Vec<Entry>,
         incoming: &mut Vec<Entry>,
@@ -389,6 +431,3 @@ fn update_entry(entry: &mut Entry, source: &Record, next: Option<(&str, &str)>) 
         };
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -280,7 +280,7 @@ fn read(paths: &Paths, config: &Config) -> Result<Snapshot, String> {
     })
 }
 
-fn open_read(paths: &Paths) -> Result<Connection, String> {
+pub(crate) fn open_read(paths: &Paths) -> Result<Connection, String> {
     if !paths.database.is_file() {
         return Err(format!(
             "{}: {}",

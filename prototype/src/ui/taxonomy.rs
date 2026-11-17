@@ -16,10 +16,12 @@ pub(super) struct Editor {
     name: Entity<InputState>,
     copyright: String,
     category: Category,
-    selected: Option<usize>,
+    selected: Option<i64>,
     links: Option<usize>,
     repeated: bool,
     deleting: bool,
+    loading: bool,
+    busy: bool,
     error: Option<String>,
     list_scroll: UniformListScrollHandle,
     detail_scroll: gpui::ScrollHandle,
@@ -60,6 +62,8 @@ impl Editor {
             links: None,
             repeated: false,
             deleting: false,
+            loading: false,
+            busy: false,
             error: None,
             list_scroll: UniformListScrollHandle::new(),
             detail_scroll: gpui::ScrollHandle::new(),
@@ -70,7 +74,7 @@ impl Editor {
         }
     }
 
-    fn visible(&self, cx: &Context<Gallery>) -> Vec<usize> {
+    fn visible(&self, cx: &Context<Gallery>) -> Vec<i64> {
         self.catalog.filtered(
             self.category,
             &self.search.read(cx).value(),
@@ -118,8 +122,8 @@ fn field_input(input: &Entity<InputState>) -> Input {
         .text_color(rgb(TEXT))
 }
 
-fn field(input: &Entity<InputState>, cx: &Context<Gallery>) -> gpui::Stateful<Div> {
-    field_surface("dictionary-name-field", input, cx).child(field_input(input))
+fn field(input: &Entity<InputState>, disabled: bool, cx: &Context<Gallery>) -> gpui::Stateful<Div> {
+    field_surface("dictionary-name-field", input, cx).child(field_input(input).disabled(disabled))
 }
 impl Gallery {
     pub(super) fn refresh_taxonomy_locale(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -144,19 +148,85 @@ impl Gallery {
         self.drawer_transition = super::motion::Transition::new(0.0, 220);
         self.sort_open = false;
         self.taxonomy_open = true;
-        self.taxonomy.catalog.refresh(
-            self.entries
-                .iter()
-                .chain(self.inactive_workspace.entries.iter()),
-        );
-        self.reset_taxonomy(window, cx);
+
+        if self.native_catalog {
+            self.taxonomy.catalog = Catalog::default();
+            self.taxonomy.loading = true;
+            self.taxonomy.busy = false;
+            self.taxonomy.error = None;
+            self.reset_taxonomy(window, cx);
+            self.load_taxonomy(window, cx);
+        } else {
+            self.taxonomy.catalog.refresh(
+                self.entries
+                    .iter()
+                    .chain(self.inactive_workspace.entries.iter()),
+            );
+            self.reset_taxonomy(window, cx);
+        }
+
         self.focus.focus(window);
         tracing::info!(
             operation = "open_dictionary",
             records = self.taxonomy.catalog.records.len(),
-            storage = "session",
+            storage = if self.native_catalog {
+                "catalog"
+            } else {
+                "session"
+            },
             "Dictionary workspace opened"
         );
+    }
+
+    /// Loads the complete production dictionary snapshot without deriving it
+    /// from the currently loaded Library/Stage pages.
+    fn load_taxonomy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.native_catalog {
+            return;
+        }
+
+        self.taxonomy.loading = true;
+        self.taxonomy.error = None;
+        let paths = self.settings.store.paths().clone();
+        let task = cx
+            .background_executor()
+            .spawn(async move { crate::taxonomy::native::load(&paths) });
+
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let editor = &mut this.taxonomy;
+                editor.loading = false;
+                let mut error = None;
+
+                match result {
+                    Ok(catalog) => {
+                        editor.catalog = catalog;
+                        tracing::info!(
+                            operation = "load_dictionary",
+                            records = editor.catalog.records.len(),
+                            "Dictionary catalog loaded"
+                        );
+                    }
+                    Err(reason) => {
+                        error = Some(if crate::i18n::english() {
+                            format!("Could not load dictionaries: {reason}")
+                        } else {
+                            format!("Не удалось загрузить справочники: {reason}")
+                        });
+                        tracing::error!(
+                            operation = "load_dictionary",
+                            reason = %reason,
+                            "Dictionary catalog could not be loaded"
+                        );
+                    }
+                }
+
+                this.reset_taxonomy(window, cx);
+                this.taxonomy.error = error;
+            });
+        })
+        .detach();
     }
 
     pub(super) fn reset_taxonomy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -192,6 +262,15 @@ impl Gallery {
         let Some(id) = self.taxonomy.selected else {
             return;
         };
+        if self.taxonomy.busy || self.taxonomy.loading {
+            return;
+        }
+
+        if self.native_catalog {
+            self.apply_taxonomy_native(id, window, cx);
+            return;
+        }
+
         let name = self.taxonomy.name.read(cx).value().to_string();
         let copyright = self.taxonomy.copyright.clone();
         let replacement = (!self.taxonomy.deleting).then_some((name.as_str(), copyright.as_str()));
@@ -250,6 +329,130 @@ impl Gallery {
         }
     }
 
+    /// Persists one dictionary change in the active-mode catalog, reloads the
+    /// dictionary and both workspaces, and requests disk synchronization for
+    /// categories that affect naming metadata.
+    fn apply_taxonomy_native(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let category = self.taxonomy.category;
+        let deleting = self.taxonomy.deleting;
+        let name = self.taxonomy.name.read(cx).value().to_string();
+        let copyright = self.taxonomy.copyright.clone();
+        let copyright_id = self
+            .taxonomy
+            .catalog
+            .records
+            .iter()
+            .find(|record| record.category == Category::Copyright && record.name == copyright)
+            .map(|record| record.id);
+        let unchanged = self
+            .taxonomy
+            .catalog
+            .records
+            .iter()
+            .find(|record| record.id == id)
+            .is_some_and(|record| {
+                !deleting
+                    && name == record.name
+                    && (category != Category::Character || copyright == record.copyright)
+            });
+
+        if unchanged {
+            return;
+        }
+
+        if !deleting && name.trim().is_empty() {
+            self.taxonomy.error = Some("Введите непустое имя без управляющих символов.".into());
+            cx.notify();
+
+            return;
+        }
+        if !deleting && category == Category::Character && copyright_id.is_none() {
+            self.taxonomy.error = Some("Выберите произведение персонажа.".into());
+            cx.notify();
+
+            return;
+        }
+
+        self.taxonomy.busy = true;
+        self.taxonomy.error = None;
+        let paths = self.settings.store.paths().clone();
+        let task = cx.background_executor().spawn(async move {
+            let _guard = crate::operations::lock()?;
+            let count = if deleting {
+                crate::taxonomy::native::delete(&paths, category, id)?
+            } else if category == Category::Character {
+                crate::taxonomy::native::update_character(
+                    &paths,
+                    id,
+                    &name,
+                    copyright_id.expect("validated copyright"),
+                )?;
+
+                0
+            } else {
+                crate::taxonomy::native::rename(&paths, category, id, &name)?;
+
+                0
+            };
+            let catalog = crate::taxonomy::native::load(&paths)?;
+
+            Ok::<_, String>((count, catalog))
+        });
+
+        tracing::info!(
+            operation = "dictionary_change",
+            action = if deleting { "delete" } else { "edit" },
+            category = category.label(),
+            "Dictionary change started"
+        );
+
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.taxonomy.busy = false;
+
+                match result {
+                    Ok((queued, catalog)) => {
+                        this.taxonomy.catalog = catalog;
+                        this.reset_taxonomy(window, cx);
+                        this.reload_catalog(cx);
+                        if category != Category::Tag {
+                            this.request_disk_sync(cx);
+                        }
+                        this.toast_notice(if queued > 0 {
+                            if crate::i18n::english() {
+                                format!("Entry deleted. Files added to Incoming: {queued}.")
+                            } else {
+                                format!("Запись удалена. Файлов во Входящих: +{queued}.")
+                            }
+                        } else if deleting {
+                            crate::i18n::text("Запись удалена.").into()
+                        } else {
+                            crate::i18n::text("Запись обновлена.").into()
+                        });
+                        tracing::info!(
+                            operation = "dictionary_change",
+                            queued,
+                            "Dictionary change completed"
+                        );
+                    }
+                    Err(message) => {
+                        this.taxonomy.error = Some(message.clone());
+                        tracing::warn!(
+                            operation = "dictionary_change",
+                            reason = %message,
+                            "Dictionary change rejected"
+                        );
+                    }
+                }
+
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn taxonomy_workspace(&self, cx: &mut Context<Self>) -> Div {
         let editor = &self.taxonomy;
         let visible = editor.visible(cx);
@@ -303,6 +506,9 @@ impl Gallery {
                             .child(count.to_string()),
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
+                        if this.taxonomy.busy || this.taxonomy.loading {
+                            return;
+                        }
                         this.taxonomy.category = category;
                         this.taxonomy.selected = None;
                         this.taxonomy
@@ -362,6 +568,9 @@ impl Gallery {
                     })
                     .child(label)
                     .on_click(cx.listener(move |this, _, window, cx| {
+                        if this.taxonomy.busy || this.taxonomy.loading {
+                            return;
+                        }
                         this.taxonomy.links = value;
                         this.taxonomy
                             .list_scroll
@@ -387,7 +596,15 @@ impl Gallery {
             .flex_1()
             .min_h_0()
             .p(px(2.0))
-            .when(visible.is_empty(), |view| {
+            .when(editor.loading, |view| {
+                view.child(
+                    div()
+                        .p_4()
+                        .text_color(rgb(MUTED))
+                        .child(crate::i18n::text("Загрузка справочников…")),
+                )
+            })
+            .when(!editor.loading && visible.is_empty(), |view| {
                 view.child(
                     div()
                         .p_4()
@@ -395,14 +612,16 @@ impl Gallery {
                         .child(crate::i18n::text("Нет подходящих записей.")),
                 )
             })
-            .when(!visible.is_empty(), |view| view.child(list));
+            .when(!editor.loading && !visible.is_empty(), |view| {
+                view.child(list)
+            });
 
         let detail = self.taxonomy_detail(cx);
 
         self.taxonomy_layout(categories, filters, rows, detail, total, cx)
     }
 
-    fn taxonomy_row(&self, id: usize, cx: &mut Context<Self>) -> super::motion::MotionDiv {
+    fn taxonomy_row(&self, id: i64, cx: &mut Context<Self>) -> super::motion::MotionDiv {
         let editor = &self.taxonomy;
         let category = editor.category;
         let record = editor
@@ -411,7 +630,7 @@ impl Gallery {
             .iter()
             .find(|r| r.id == id)
             .expect("filtered record");
-        super::motion::button(("dictionary-record", id))
+        super::motion::button(("dictionary-record", id as u64))
             .relative()
             .flex()
             .items_center()
@@ -484,6 +703,9 @@ impl Gallery {
             )
             .child(div().text_color(rgb(MUTED)).child(record.count.to_string()))
             .on_click(cx.listener(move |this, _, window, cx| {
+                if this.taxonomy.busy || this.taxonomy.loading {
+                    return;
+                }
                 if this.taxonomy.selected != Some(id) {
                     this.taxonomy.selected = Some(id);
                     this.reset_taxonomy(window, cx);
@@ -514,7 +736,13 @@ impl Gallery {
             .flex()
             .flex_col()
             .gap(px(18.0));
-        if let Some(record) = selected {
+        if editor.loading {
+            detail = detail.child(
+                div()
+                    .text_color(rgb(MUTED))
+                    .child(crate::i18n::text("Загрузка справочников…")),
+            );
+        } else if let Some(record) = selected {
             let dirty = editor.name.read(cx).value().as_ref() != record.name
                 || (category == Category::Character && editor.copyright != record.copyright);
             let heading = div()
@@ -559,7 +787,7 @@ impl Gallery {
                                 .text_color(rgb(MUTED))
                                 .child(crate::i18n::text("Имя")),
                         )
-                        .child(field(&editor.name, cx)),
+                        .child(field(&editor.name, editor.busy || editor.loading, cx)),
                 );
                 if category == Category::Character {
                     detail = detail.child(
@@ -581,8 +809,9 @@ impl Gallery {
                 } else { crate::i18n::text("Изменения применяются ко всем связанным файлам.") }))
                     .when(dirty, |view| view.child(div().text_size(px(11.0)).text_color(rgb(ACCENT)).child(crate::i18n::text("Несохранённые изменения"))));
             }
-            let can_save =
-                editor.deleting || (dirty && !editor.name.read(cx).value().trim().is_empty());
+            let can_save = !editor.busy
+                && !editor.loading
+                && (editor.deleting || (dirty && !editor.name.read(cx).value().trim().is_empty()));
             detail = detail
                 .child(
                     div()
@@ -595,13 +824,18 @@ impl Gallery {
                                 .text_size(px(11.0))
                                 .when(!dirty && !editor.deleting, |v| v.opacity(0.45))
                                 .on_click(cx.listener(|this, _, window, cx| {
+                                    if this.taxonomy.busy || this.taxonomy.loading {
+                                        return;
+                                    }
                                     this.reset_taxonomy(window, cx)
                                 })),
                         )
                         .child(
                             button(
                                 "dictionary-save",
-                                if editor.deleting {
+                                if editor.busy {
+                                    crate::i18n::text("Сохранение…")
+                                } else if editor.deleting {
                                     crate::i18n::text("Удалить запись")
                                 } else {
                                     crate::i18n::text("Сохранить изменения")
@@ -642,7 +876,11 @@ impl Gallery {
                             .child(icon("trash").size(px(15.0)))
                             .child(crate::i18n::text("Удалить запись"))
                             .text_color(rgb(0xf292a7))
+                            .when(editor.busy || editor.loading, |v| v.opacity(0.45))
                             .on_click(cx.listener(|this, _, window, cx| {
+                                if this.taxonomy.busy || this.taxonomy.loading {
+                                    return;
+                                }
                                 this.reset_taxonomy(window, cx);
                                 this.taxonomy.deleting = true;
                                 cx.notify();
@@ -667,7 +905,7 @@ impl Gallery {
                     let id = character.id;
                     detail = detail.child(
                         button(
-                            ("dictionary-related", id),
+                            ("dictionary-related", id as u64),
                             &format!("{} · {}", character.name, character.count),
                         )
                         .w(px(145.0))
@@ -682,6 +920,9 @@ impl Gallery {
                         )
                         .on_click(cx.listener(
                             move |this, _, window, cx| {
+                                if this.taxonomy.busy || this.taxonomy.loading {
+                                    return;
+                                }
                                 this.taxonomy.category = Category::Character;
                                 this.taxonomy.links = None;
                                 this.taxonomy.repeated = false;
@@ -731,26 +972,50 @@ impl Gallery {
                 div()
                     .flex_shrink_0()
                     .flex()
-                    .flex_col()
-                    .gap(px(6.0))
+                    .items_start()
+                    .justify_between()
+                    .gap(px(16.0))
                     .child(
                         div()
-                            .text_size(px(12.0))
-                            .line_height(px(15.0))
-                            .text_color(rgb(MUTED))
-                            .mb_1()
-                            .child(crate::i18n::text("Метаданные коллекции")),
+                            .flex()
+                            .flex_col()
+                            .gap(px(6.0))
+                            .child(
+                                div()
+                                    .text_size(px(12.0))
+                                    .line_height(px(15.0))
+                                    .text_color(rgb(MUTED))
+                                    .mb_1()
+                                    .child(crate::i18n::text("Метаданные коллекции")),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(24.0))
+                                    .line_height(px(30.0))
+                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .child(crate::i18n::text("Справочники")),
+                            )
+                            .child(div().text_color(rgb(MUTED)).child(crate::i18n::text(
+                                "Выберите запись слева, чтобы изменить её данные.",
+                            ))),
                     )
-                    .child(
-                        div()
-                            .text_size(px(24.0))
-                            .line_height(px(30.0))
-                            .font_weight(gpui::FontWeight::BOLD)
-                            .child(crate::i18n::text("Справочники")),
-                    )
-                    .child(div().text_color(rgb(MUTED)).child(crate::i18n::text(
-                        "Выберите запись слева, чтобы изменить её данные.",
-                    ))),
+                    .when(self.native_catalog, |view| {
+                        view.child(
+                            button("dictionary-refresh", crate::i18n::text("Обновить"))
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .text_size(px(11.0))
+                                .when(editor.busy || editor.loading, |v| v.opacity(0.45))
+                                .child(icon("reset").size(px(15.0)))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    if this.taxonomy.busy || this.taxonomy.loading {
+                                        return;
+                                    }
+                                    this.load_taxonomy(window, cx);
+                                })),
+                        )
+                    }),
             )
             .child(categories.flex_shrink_0())
             .child(
@@ -767,6 +1032,7 @@ impl Gallery {
                             .mb(px(8.0))
                             .child(
                                 field_input(&editor.search)
+                                    .disabled(editor.busy || editor.loading)
                                     .prefix(icon("search").size(px(17.0)).text_color(rgb(MUTED)))
                                     .when(!editor.search.read(cx).value().is_empty(), |input| {
                                         input.suffix(
@@ -857,6 +1123,9 @@ impl Gallery {
                                                 .child(editor.catalog.repeated().len().to_string()),
                                         )
                                         .on_click(cx.listener(|this, _, window, cx| {
+                                            if this.taxonomy.busy || this.taxonomy.loading {
+                                                return;
+                                            }
                                             this.taxonomy.repeated = !this.taxonomy.repeated;
                                             this.reset_taxonomy(window, cx);
                                         })),
@@ -876,7 +1145,11 @@ impl Gallery {
                     }),
             )
             .when_some(editor.error.clone(), |view, error| {
-                view.child(div().text_color(rgb(0xf09aa9)).child(error))
+                view.child(
+                    div()
+                        .text_color(rgb(0xf09aa9))
+                        .child(crate::i18n::text(&error).to_owned()),
+                )
             })
             .child(
                 div()
@@ -918,13 +1191,10 @@ impl Gallery {
                     )
                     .child(detail),
             )
-            .child(
-                div()
-                    .text_size(px(11.0))
-                    .text_color(rgb(MUTED))
-                    .child(crate::i18n::text(
-                        "Демобиблиотека · Изменения действуют до конца сеанса.",
-                    )),
-            )
+            .when(!self.native_catalog, |view| {
+                view.child(div().text_size(px(11.0)).text_color(rgb(MUTED)).child(
+                    crate::i18n::text("Демобиблиотека · Изменения действуют до конца сеанса."),
+                ))
+            })
     }
 }
