@@ -21,7 +21,7 @@ use crate::{
 };
 
 const BATCH: usize = 64;
-const EXTRACTOR_VERSION: i64 = 1;
+pub(crate) const EXTRACTOR_VERSION: i64 = 1;
 const MAX_DEPTH: usize = 256;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -488,7 +488,7 @@ fn discover(path: PathBuf, root: &Path) -> Result<Option<Discovered>, String> {
     }))
 }
 
-fn kind_for_extension(extension: &str) -> Option<MediaKind> {
+pub(crate) fn kind_for_extension(extension: &str) -> Option<MediaKind> {
     match extension {
         "jpg" | "jpeg" | "png" | "gif" | "webp" | "bmp" | "tif" | "tiff" | "avif" | "heic"
         | "heif" => Some(MediaKind::Image),
@@ -862,7 +862,7 @@ fn reconcile(
     Ok(true)
 }
 
-fn video_title_from_filename(filename: &str) -> Option<&str> {
+pub(crate) fn video_title_from_filename(filename: &str) -> Option<&str> {
     let stem = Path::new(filename).file_stem()?.to_str()?.trim();
     let artist_start = stem.rfind(" [")?;
     let (name, attribution) = stem.split_at(artist_start);

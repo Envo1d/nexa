@@ -1,7 +1,10 @@
-use gpui::{Context, Div, Window, div, prelude::*, px};
+use std::path::PathBuf;
+
+use gpui::{Context, Div, PathPromptOptions, Window, div, prelude::*, px};
 
 use super::{Gallery, LINE, MUTED, SURFACE, TEXT, shell::icon};
 use crate::appearance::rgb;
+use crate::catalog::Entry;
 
 const LABELS: [&str; 4] = [
     "Отсутствующие файлы",
@@ -31,10 +34,37 @@ const HINTS: [&str; 4] = [
 const DEMO: &str = "Демонстрационные данные. Исправления действуют только на этом экране и не затрагивают реальные файлы.";
 
 struct PreviewReturn {
-    entries: Vec<crate::catalog::Entry>,
+    entries: Vec<Entry>,
     visible: Vec<usize>,
     selected: Option<usize>,
     tag_counts: Vec<(String, usize)>,
+}
+
+#[derive(Default)]
+pub(super) struct Native {
+    page: crate::health::HealthPage,
+    offset: usize,
+    selected: String,
+    details: Option<Entry>,
+    proposal: Option<crate::health::Proposal>,
+    confirmed: bool,
+    loading: bool,
+    detail_loading: bool,
+    busy: bool,
+    error: Option<String>,
+    message: Option<String>,
+    pub(super) diagnostics: crate::health::Diagnostics,
+    generation: u64,
+    detail_generation: u64,
+    selected_collection: String,
+}
+
+impl Native {
+    fn reset_view(&mut self) {
+        let diagnostics = std::mem::take(&mut self.diagnostics);
+        *self = Self::default();
+        self.diagnostics = diagnostics;
+    }
 }
 
 pub(super) struct Health {
@@ -45,6 +75,7 @@ pub(super) struct Health {
     proposal: bool,
     confirmed: bool,
     message: Option<String>,
+    pub(super) native: Native,
 }
 
 impl Health {
@@ -67,6 +98,7 @@ impl Health {
             proposal: false,
             confirmed: false,
             message: None,
+            native: Native::default(),
         }
     }
 
@@ -103,6 +135,10 @@ impl Health {
             .into(),
         );
     }
+}
+
+fn category_name(index: usize) -> &'static str {
+    ["missing", "operations", "previews", "metadata"][index.min(3)]
 }
 
 fn muted(text: impl Into<String>) -> Div {
@@ -146,6 +182,8 @@ fn empty() -> Div {
 impl Gallery {
     pub(super) fn refresh_health_locale(&mut self) {
         self.health.message = None;
+        self.health.native.error = None;
+        self.health.native.message = None;
     }
 
     pub(super) fn open_health_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -182,9 +220,18 @@ impl Gallery {
         self.drawer_transition = super::motion::Transition::new(0.0, 220);
         self.sort_open = false;
         self.focus.focus(window);
+        if self.native_catalog {
+            self.health.category = 0;
+            self.health.native.reset_view();
+            self.load_health(cx);
+        }
         tracing::info!(
             operation = "open_health",
-            storage = "demo_session",
+            storage = if self.native_catalog {
+                "catalog"
+            } else {
+                "demo_session"
+            },
             "Library health workspace opened"
         );
         cx.notify();
@@ -212,6 +259,9 @@ impl Gallery {
     }
 
     pub(super) fn health_workspace(&self, cx: &mut Context<Self>) -> Div {
+        if self.native_catalog {
+            return self.native_health_workspace(cx);
+        }
         let category = self.health.category;
         let present = self.health.remaining[category];
         let total = self.health.remaining.iter().filter(|&&value| value).count();
@@ -344,11 +394,513 @@ impl Gallery {
 
         self.health_layout(detail, filename, present, total, cx)
     }
+
+    pub(super) fn load_health(&mut self, cx: &mut Context<Self>) {
+        if !self.native_catalog {
+            return;
+        }
+
+        let native = &mut self.health.native;
+        native.loading = true;
+        native.error = None;
+        native.generation = native.generation.wrapping_add(1);
+        let generation = native.generation;
+        let paths = self.settings.store.paths().clone();
+        let category = category_name(self.health.category).to_owned();
+        let offset = native.offset;
+        let diagnostics = native.diagnostics.clone();
+        let task = cx
+            .background_executor()
+            .spawn(async move { diagnostics.browse(&paths, &category, offset) });
+
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                let native = &mut this.health.native;
+                if native.generation != generation {
+                    return;
+                }
+
+                native.loading = false;
+
+                match result {
+                    Ok(page) => {
+                        if native.offset >= page.total && native.offset > 0 {
+                            native.offset = (page.total.saturating_sub(1) / 100) * 100;
+                            this.load_health(cx);
+
+                            return;
+                        }
+
+                        native.page = page;
+                        let keep = native
+                            .page
+                            .issues
+                            .iter()
+                            .any(|issue| issue.key == native.selected);
+
+                        if !keep {
+                            native.selected = native
+                                .page
+                                .issues
+                                .first()
+                                .map(|issue| issue.key.clone())
+                                .unwrap_or_default();
+                        }
+
+                        this.load_health_details(cx);
+                    }
+                    Err(error) => native.error = Some(error),
+                }
+
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn load_health_details(&mut self, cx: &mut Context<Self>) {
+        let native = &mut self.health.native;
+        native.detail_generation = native.detail_generation.wrapping_add(1);
+        let generation = native.detail_generation;
+        let issue = native
+            .page
+            .issues
+            .iter()
+            .find(|issue| issue.key == native.selected)
+            .map(|issue| (issue.media_id, issue.collection.clone()));
+        native.details = None;
+        native.proposal = None;
+        native.confirmed = false;
+        native.detail_loading = issue.as_ref().is_some_and(|entry| entry.0.is_some());
+        native.selected_collection = issue
+            .as_ref()
+            .map(|entry| entry.1.clone())
+            .unwrap_or_default();
+        let Some((Some(id), _)) = issue else {
+            return;
+        };
+        let paths = self.settings.store.paths().clone();
+        let task = cx
+            .background_executor()
+            .spawn(async move { crate::catalog_db::entry_by_id(&paths, id) });
+
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                let native = &mut this.health.native;
+                if native.detail_generation != generation {
+                    return;
+                }
+
+                native.detail_loading = false;
+
+                match result {
+                    Ok(entry) => native.details = Some(entry),
+                    Err(error) => native.error = Some(error),
+                }
+
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn choose_health_category(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.health.native.busy || self.health.native.loading {
+            return;
+        }
+
+        self.health.category = index.min(3);
+        let native = &mut self.health.native;
+        native.offset = 0;
+        native.selected.clear();
+        native.details = None;
+        native.proposal = None;
+        native.confirmed = false;
+        native.message = None;
+        native.error = None;
+        self.load_health(cx);
+    }
+
+    fn change_health_page(&mut self, delta: isize, cx: &mut Context<Self>) {
+        if self.health.native.busy || self.health.native.loading {
+            return;
+        }
+
+        let offset = self.health.native.offset as isize + delta * 100;
+        self.health.native.offset = offset.max(0) as usize;
+        self.load_health(cx);
+    }
+
+    fn check_health_files(&mut self, cx: &mut Context<Self>) {
+        if self.health.native.busy || self.health.native.loading {
+            return;
+        }
+
+        self.health.native.busy = true;
+        self.health.native.error = None;
+        self.health.native.message = None;
+        let paths = self.settings.store.paths().clone();
+        tracing::info!(
+            operation = "health_check",
+            "Library health file verification started"
+        );
+        let task = cx.background_executor().spawn(async move {
+            let _guard = crate::operations::lock()?;
+            crate::health::verify(&paths)
+        });
+
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                let native = &mut this.health.native;
+                native.busy = false;
+
+                match result {
+                    Ok(report) => {
+                        native.diagnostics.set_roots(report.roots.clone());
+                        native.message = Some(if crate::i18n::english() {
+                            format!(
+                                "Checked {} files; missing: {}; could not verify: {}. Unavailable roots and recovery-owned records are preserved.",
+                                report.checked, report.missing, report.unavailable
+                            )
+                        } else {
+                            format!(
+                                "Проверено файлов: {}; отсутствуют: {}; не проверены: {}. Недоступные корневые папки и записи незавершённых операций сохранены.",
+                                report.checked, report.missing, report.unavailable
+                            )
+                        });
+                        tracing::info!(
+                            operation = "health_check",
+                            checked = report.checked,
+                            missing = report.missing,
+                            unavailable = report.unavailable,
+                            "Library health file verification completed"
+                        );
+                        this.reload_catalog(cx);
+                        this.load_health(cx);
+                    }
+                    Err(error) => {
+                        tracing::error!(
+                            operation = "health_check",
+                            reason = %error,
+                            "Library health file verification failed"
+                        );
+                        native.error = Some(error);
+                    }
+                }
+
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn locate_health_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let native = &self.health.native;
+        if native.busy || native.loading {
+            return;
+        }
+        let Some(issue) = native
+            .page
+            .issues
+            .iter()
+            .find(|issue| issue.key == native.selected)
+        else {
+            return;
+        };
+        let Some(id) = issue.media_id else {
+            return;
+        };
+        let prompt = crate::dialogs::open(
+            window,
+            cx,
+            PathPromptOptions {
+                files: true,
+                directories: false,
+                multiple: false,
+                prompt: Some(crate::i18n::text("Указать файл…").into()),
+            },
+            "health_locate",
+        );
+        self.health.native.busy = true;
+        self.health.native.error = None;
+        self.health.native.message = None;
+        self.dialog_open = true;
+        let paths = self.settings.store.paths().clone();
+        let config = self.settings.store.config().clone();
+
+        cx.spawn(async move |this, cx| {
+            let selected = match prompt.await {
+                Ok(Some(paths)) => paths.into_iter().next(),
+                Ok(None) => None,
+                Err(error) => {
+                    let _ = this.update(cx, |this, cx| {
+                        this.dialog_open = false;
+                        this.health.native.busy = false;
+                        this.health.native.error = Some(error);
+                        cx.notify();
+                    });
+
+                    return;
+                }
+            };
+            let Some(path) = selected else {
+                let _ = this.update(cx, |this, cx| {
+                    this.dialog_open = false;
+                    this.health.native.busy = false;
+                    cx.notify();
+                });
+
+                return;
+            };
+            let task = cx
+                .background_executor()
+                .spawn(async move { crate::health::inspect(&paths, &config, id, &path) });
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.dialog_open = false;
+                this.health.native.busy = false;
+
+                match result {
+                    Ok(proposal) => {
+                        this.health.native.proposal = Some(proposal);
+                        this.health.native.confirmed = false;
+                        tracing::info!(
+                            operation = "health_relink_inspect",
+                            media_id = id,
+                            "Relink proposal prepared"
+                        );
+                    }
+                    Err(error) => this.health.native.error = Some(error),
+                }
+
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn confirm_health_relink(&mut self, cx: &mut Context<Self>) {
+        let native = &self.health.native;
+        if native.busy || !native.confirmed {
+            return;
+        }
+        let Some(issue) = native
+            .page
+            .issues
+            .iter()
+            .find(|issue| issue.key == native.selected)
+        else {
+            return;
+        };
+        let Some(id) = issue.media_id else {
+            return;
+        };
+        let Some(proposal) = native.proposal.clone() else {
+            return;
+        };
+        let paths = self.settings.store.paths().clone();
+        let config = self.settings.store.config().clone();
+        self.health.native.busy = true;
+        self.health.native.error = None;
+        self.health.native.message = None;
+        tracing::info!(
+            operation = "health_relink",
+            media_id = id,
+            "Missing file relink started"
+        );
+
+        cx.spawn(async move |this, cx| {
+            let task = cx.background_executor().spawn(async move {
+                let _guard = crate::operations::lock()?;
+                crate::health::confirm(
+                    &paths,
+                    &config,
+                    id,
+                    PathBuf::from(&proposal.path).as_path(),
+                    &proposal.token,
+                )
+            });
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                let native = &mut this.health.native;
+                native.busy = false;
+
+                match result {
+                    Ok(()) => {
+                        native.proposal = None;
+                        native.confirmed = false;
+                        native.diagnostics.clear_preview(id);
+                        native.message = Some(
+                            crate::i18n::text(
+                                "Связь восстановлена. ID записи и её разметка сохранены.",
+                            )
+                            .into(),
+                        );
+                        tracing::info!(
+                            operation = "health_relink",
+                            media_id = id,
+                            "Missing file relink completed"
+                        );
+                        this.reload_catalog(cx);
+                        this.request_disk_sync(cx);
+                        this.load_health(cx);
+                    }
+                    Err(error) => {
+                        tracing::error!(
+                            operation = "health_relink",
+                            media_id = id,
+                            reason = %error,
+                            "Missing file relink failed"
+                        );
+                        native.error = Some(error);
+                    }
+                }
+
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn retry_health(&mut self, cx: &mut Context<Self>) {
+        if self.health.native.busy || self.health.native.loading {
+            return;
+        }
+        let category = self.health.category;
+        let Some(issue) = self
+            .health
+            .native
+            .page
+            .issues
+            .iter()
+            .find(|issue| issue.key == self.health.native.selected)
+        else {
+            return;
+        };
+        let reason = issue.reason.clone();
+        let path = PathBuf::from(&issue.path);
+        let id = issue.media_id;
+        self.health.native.message = None;
+        self.health.native.error = None;
+
+        if category == 1 {
+            if reason == "source" {
+                return;
+            }
+            self.health.native.message = Some(
+                crate::i18n::text(
+                    "Восстановление запрошено. Список обновится после завершения синхронизации.",
+                )
+                .into(),
+            );
+            self.request_disk_sync(cx);
+            cx.notify();
+
+            return;
+        }
+
+        if category == 2 {
+            if let Some(id) = id {
+                self.health.native.diagnostics.clear_preview(id);
+            }
+            self.thumbnails.retry(&path);
+            self.health.native.message = Some(
+                crate::i18n::text(
+                    "Повторная попытка завершена. Оставшиеся проблемы показаны в списке.",
+                )
+                .into(),
+            );
+            self.load_health(cx);
+            cx.notify();
+
+            return;
+        }
+
+        let Some(id) = id else {
+            return;
+        };
+        let paths = self.settings.store.paths().clone();
+        self.health.native.busy = true;
+
+        cx.spawn(async move |this, cx| {
+            let task = cx.background_executor().spawn(async move {
+                let _guard = crate::operations::lock()?;
+                crate::health::refresh_metadata(&paths, id)
+            });
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                let native = &mut this.health.native;
+                native.busy = false;
+
+                match result {
+                    Ok(()) => {
+                        native.message = Some(
+                            crate::i18n::text(
+                                "Повторная попытка завершена. Оставшиеся проблемы показаны в списке.",
+                            )
+                            .into(),
+                        );
+                        this.reload_catalog(cx);
+                        this.load_health(cx);
+                    }
+                    Err(error) => native.error = Some(error),
+                }
+
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn edit_native_health_metadata(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(entry) = self.health.native.details.clone() else {
+            return;
+        };
+        self.health.metadata_entry = entry;
+        let editing = self.health.native.selected_collection != "stage";
+        self.start_metadata_wizard(vec![0], editing, true, window, cx);
+    }
+
+    /// Records a session preview failure for the matching catalog record.
+    pub(super) fn record_preview_failure(
+        &mut self,
+        path: &std::path::Path,
+        reason: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let entry = self
+            .entries
+            .iter()
+            .chain(self.inactive_workspace.entries.iter())
+            .find(|entry| entry.native_id.is_some() && entry.path == path);
+
+        let Some(entry) = entry else {
+            return;
+        };
+        let id = entry.native_id.unwrap_or_default();
+        let path = path.to_string_lossy().into_owned();
+        self.health
+            .native
+            .diagnostics
+            .record_preview(id, path, reason.to_owned());
+
+        if self.health_open {
+            self.load_health(cx);
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests;
 
+mod native;
 mod presentation;
 
 use presentation::button;

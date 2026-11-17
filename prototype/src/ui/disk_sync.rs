@@ -51,17 +51,24 @@ impl Gallery {
                 this.disk_sync_config = None;
 
                 match result {
-                    Ok(status) if status.completed > 0 => {
-                        tracing::info!(
-                            completed = status.completed,
-                            total = status.total,
-                            "Disk synchronization completed"
-                        );
-                        this.reload_catalog(cx);
+                    Ok(status) => {
+                        this.health.native.diagnostics.set_sync_error(None);
+
+                        if status.completed > 0 {
+                            tracing::info!(
+                                completed = status.completed,
+                                total = status.total,
+                                "Disk synchronization completed"
+                            );
+                            this.reload_catalog(cx);
+                        }
                     }
-                    Ok(_) => {}
                     Err(error) => {
                         tracing::error!(reason = %error, "Disk synchronization failed");
+                        this.health
+                            .native
+                            .diagnostics
+                            .set_sync_error(Some(error.clone()));
                         let message = if crate::i18n::english() {
                             format!("Disk synchronization failed: {error}")
                         } else {

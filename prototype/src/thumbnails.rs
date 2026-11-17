@@ -93,6 +93,13 @@ impl Thumbnails {
         self.pump();
     }
 
+    /// Drops a session failure so the same source can be extracted again.
+    pub(super) fn retry(&mut self, path: &Path) {
+        self.failed.remove(path);
+        self.images.remove(path);
+        self.request(path.to_path_buf());
+    }
+
     fn pump(&mut self) {
         while self.running < WORKERS {
             let Some(path) = self.queue.pop_front() else {
@@ -139,7 +146,11 @@ impl Thumbnails {
         }
     }
 
-    pub(super) fn apply(&mut self, event: Event, cx: &mut Context<Gallery>) {
+    pub(super) fn apply(
+        &mut self,
+        event: Event,
+        cx: &mut Context<Gallery>,
+    ) -> Option<(PathBuf, String)> {
         match event {
             Event::Ready { path, image } => {
                 self.pending.remove(&path);
@@ -166,6 +177,7 @@ impl Thumbnails {
                 );
                 self.pump();
                 cx.notify();
+                None
             }
             Event::Failed { path, reason } => {
                 self.pending.remove(&path);
@@ -178,6 +190,7 @@ impl Thumbnails {
                 );
                 self.pump();
                 cx.notify();
+                Some((path, reason))
             }
         }
     }
