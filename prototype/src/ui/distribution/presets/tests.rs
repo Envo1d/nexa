@@ -26,6 +26,7 @@ fn removing_copyright_keeps_only_its_qualified_characters() {
 fn preset_name_uniqueness_excludes_only_the_updated_preset() {
     let entries = [Preset {
         id: 7,
+        native_id: None,
         name: "Набор".into(),
         metadata: Metadata::default(),
     }];
@@ -65,16 +66,19 @@ fn preset_search_prioritizes_prefix_and_preserves_equal_rank_order() {
     let entries = [
         Preset {
             id: 1,
+            native_id: None,
             name: "A night".into(),
             metadata: Metadata::default(),
         },
         Preset {
             id: 2,
+            native_id: None,
             name: "Night sky".into(),
             metadata: Metadata::default(),
         },
         Preset {
             id: 3,
+            native_id: None,
             name: "The night".into(),
             metadata: Metadata::default(),
         },

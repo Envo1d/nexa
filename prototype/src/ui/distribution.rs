@@ -26,6 +26,8 @@ pub(super) struct Wizard {
     step: usize,
     done: bool,
     completed: usize,
+    dirty: bool,
+    saving: bool,
     all: bool,
     retain: bool,
     batch_expanded: bool,
@@ -160,6 +162,8 @@ impl Gallery {
             step: 0,
             done: false,
             completed: 0,
+            dirty: false,
+            saving: false,
             all: false,
             retain: false,
             batch_expanded: true,
@@ -208,6 +212,20 @@ impl Gallery {
                 )
             });
         }
+        if let Some(dictionary) = self.library_dictionary.clone() {
+            let state = &mut self.distribution.as_mut().unwrap().preset_state;
+            state.catalog = [
+                dictionary.copyrights,
+                dictionary.tags,
+                dictionary
+                    .characters
+                    .iter()
+                    .map(|(name, copyright)| format!("{name} ({copyright})"))
+                    .collect(),
+                dictionary.artists,
+            ];
+        }
+        self.load_presets(cx);
         self.distribution.as_ref().unwrap().focus.focus(window);
         tracing::info!(
             operation = "distribution",
@@ -284,6 +302,9 @@ impl Gallery {
         let Some(w) = self.distribution.as_mut() else {
             return;
         };
+        if w.saving {
+            return;
+        }
         let count = if w.all { w.queue.len() - w.position } else { 1 };
         w.error = None;
         let artist = w.artist.read(cx).value().trim().to_string();
@@ -306,6 +327,87 @@ impl Gallery {
             );
             w.error = Some(crate::i18n::text("Укажите художника и название для видео.").into());
             w.scroll.scroll_to_bottom();
+            cx.notify();
+            return;
+        }
+        if self.native_catalog && !w.health_target {
+            let draft = match metadata::draft(&w.values, &artist, &title) {
+                Ok(draft) => draft,
+                Err(error) => {
+                    w.error = Some(localized_error(&error));
+                    cx.notify();
+                    return;
+                }
+            };
+            let ids = w.queue[w.position..w.position + count]
+                .iter()
+                .map(|&index| self.entries[index].native_id)
+                .collect::<Option<Vec<i64>>>();
+            let Some(ids) = ids else {
+                w.error = Some(
+                    crate::i18n::text(
+                        "Этот файл доступен только в демосеансе и не сохраняется в каталог.",
+                    )
+                    .into(),
+                );
+                cx.notify();
+                return;
+            };
+            let editing = w.editing;
+            let health_target = w.health_target;
+            let paths = self.settings.store.paths().clone();
+            let config = self.settings.store.config().clone();
+            w.saving = true;
+            tracing::info!(
+                operation = if editing {
+                    "file_metadata"
+                } else {
+                    "distribution"
+                },
+                count,
+                "Catalog metadata save requested"
+            );
+            let task = cx.background_executor().spawn(async move {
+                let _guard = crate::operations::lock()?;
+                crate::library_metadata::save(&paths, &config, !editing, &ids, &draft)
+            });
+            cx.spawn(async move |this, cx| {
+                let result = task.await;
+                let _ = this.update(cx, |this, cx| {
+                    let Some(w) = this.distribution.as_mut() else {
+                        return;
+                    };
+                    w.saving = false;
+                    match result {
+                        Ok(()) => {
+                            w.completed = count;
+                            w.done = true;
+                            w.dirty = true;
+                            tracing::info!(
+                                operation = if editing {
+                                    "file_metadata"
+                                } else {
+                                    "distribution"
+                                },
+                                count,
+                                health = health_target,
+                                "Catalog metadata saved; completion displayed"
+                            );
+                        }
+                        Err(error) => {
+                            tracing::error!(
+                                operation = if editing { "file_metadata" } else { "distribution" },
+                                reason = %error,
+                                "Catalog metadata could not be saved"
+                            );
+                            w.error = Some(localized_error(&error));
+                            w.scroll.scroll_to_bottom();
+                        }
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
             cx.notify();
             return;
         }
@@ -357,13 +459,33 @@ impl Gallery {
         tracing::debug!(
             operation = "distribution",
             count = completed.len(),
-            "Advancing demo queue"
+            "Advancing wizard queue"
         );
         cx.notify();
     }
 
     pub(super) fn close_distribution(&mut self, cx: &mut Context<Self>) {
+        if self.distribution.as_ref().is_some_and(|w| w.saving) {
+            return;
+        }
         if let Some(w) = self.distribution.take() {
+            if self.native_catalog && !w.health_target {
+                if w.dirty {
+                    self.reload_catalog(cx);
+                    self.request_disk_sync(cx);
+                }
+                tracing::info!(
+                    operation = if w.editing {
+                        "file_metadata"
+                    } else {
+                        "distribution"
+                    },
+                    saved = w.dirty,
+                    completed = w.position + if w.done { w.completed } else { 0 },
+                    "Catalog wizard closed"
+                );
+                return;
+            }
             if w.editing {
                 self.tag_counts = crate::catalog::tag_counts(&self.entries);
                 self.refilter(false, cx);
@@ -402,6 +524,7 @@ impl Gallery {
         let w = self.distribution.as_ref().expect("open wizard");
         let entry = self.wizard_entry(w.health_target, w.queue[w.position]);
         let remaining = w.queue.len() - w.position;
+        let persisted = self.native_catalog && !w.health_target;
         let compact = f32::from(window.viewport_size().height) <= 650.;
         let height = (f32::from(window.viewport_size().height) - 24.).min(820.);
         let width = (f32::from(window.viewport_size().width) - 48.).min(680.);
@@ -507,7 +630,20 @@ impl Gallery {
                             .line_height(px(27.))
                             .mb_2(),
                     )
-                    .child(note(&if w.completed == 1 {
+                    .child(note(&if persisted {
+                        if w.completed == 1 {
+                            if w.editing {
+                                crate::i18n::text("Метаданные файла обновлены в каталоге.")
+                            } else {
+                                crate::i18n::text("Файл распределён в библиотеку.")
+                            }
+                            .into()
+                        } else if crate::i18n::english() {
+                            format!("Files ({}) distributed into the library.", w.completed)
+                        } else {
+                            format!("Файлы ({}) распределены в библиотеку.", w.completed)
+                        }
+                    } else if w.completed == 1 {
                         if w.editing {
                             crate::i18n::text("Метаданные файла обновлены на время демосеанса.")
                         } else {
@@ -979,9 +1115,13 @@ impl Gallery {
                 .mb(px(if w.step == 0 { 0. } else { 15. }))
                 .flex_shrink_0()
                 .child(
-                    note(crate::i18n::text(
-                        "Демосеанс · Изменения не сохраняются на диск.",
-                    ))
+                    note(if persisted {
+                        crate::i18n::text(
+                            "Изменения сохраняются в каталог; синхронизация выполняется после закрытия.",
+                        )
+                    } else {
+                        crate::i18n::text("Демосеанс · Изменения не сохраняются на диск.")
+                    })
                     .text_size(px(11.))
                     .line_height(px(18.7)),
                 ),
@@ -1110,7 +1250,9 @@ impl Gallery {
             .child(
                 button(
                     "wizard-next",
-                    if w.done {
+                    if w.saving {
+                        crate::i18n::text("Сохранение…")
+                    } else if w.done {
                         if remaining > w.completed {
                             crate::i18n::text("Следующий файл")
                         } else {
@@ -1132,6 +1274,11 @@ impl Gallery {
                 )
                 .with_focus(&w.next_focus)
                 .px(px(18.))
+                .when(w.saving, |d| {
+                    d.opacity(0.6)
+                        .cursor_default()
+                        .hover_colors(None, None, None)
+                })
                 .when(!w.done || remaining > w.completed, |d| {
                     d.child(if w.step == 5 && !w.done {
                         shell::icon("check").size(px(16.))
@@ -1151,6 +1298,9 @@ impl Gallery {
                 )
                 .on_click(cx.listener(|this, _, window, cx| {
                     let w = this.distribution.as_ref().unwrap();
+                    if w.saving {
+                        return;
+                    }
                     if w.done {
                         this.wizard_next_file(window, cx);
                     } else if w.step == 5 {
@@ -1299,6 +1449,14 @@ fn heading(text: &str) -> Div {
         .text_color(rgb(TEXT))
         .child(text.to_owned())
 }
+fn localized_error(error: &str) -> String {
+    if crate::i18n::english() {
+        format!("Could not save metadata: {error}")
+    } else {
+        format!("Не удалось сохранить метаданные: {error}")
+    }
+}
+
 fn note(text: &str) -> Div {
     div()
         .text_size(px(12.))

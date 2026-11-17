@@ -87,5 +87,28 @@ pub(super) fn character_parts<'a>(
     })
 }
 
+/// Builds the catalog draft from the wizard fields.
+pub(super) fn draft(
+    values: &[Vec<String>; 3],
+    artist: &str,
+    title: &str,
+) -> Result<crate::library_metadata::Draft, String> {
+    let mut characters = Vec::new();
+
+    for value in &values[2] {
+        let (name, copyright) =
+            character_parts(value, &values[0]).ok_or("Select the character's copyright")?;
+        characters.push((name.to_string(), copyright.to_string()));
+    }
+
+    Ok(crate::library_metadata::Draft {
+        copyrights: values[0].clone(),
+        artists: vec![artist.to_string()],
+        characters,
+        tags: values[1].clone(),
+        video_title: title.to_string(),
+    })
+}
+
 #[cfg(test)]
 mod tests;

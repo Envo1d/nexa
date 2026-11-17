@@ -41,6 +41,7 @@ impl Metadata {
 
 struct Preset {
     id: usize,
+    native_id: Option<i64>,
     name: String,
     metadata: Metadata,
 }
@@ -52,8 +53,9 @@ pub(super) struct State {
     pub(super) editor: Option<Editor>,
     notice: Option<String>,
     error: Option<String>,
+    busy: bool,
     _search_subscription: gpui::Subscription,
-    catalog: [Vec<String>; 4],
+    pub(super) catalog: [Vec<String>; 4],
     pub(super) trigger_focus: gpui::FocusHandle,
     control_focus: gpui::FocusHandle,
     picker_focus: gpui::FocusHandle,
@@ -120,6 +122,7 @@ impl State {
             editor: None,
             notice: None,
             error: None,
+            busy: false,
             _search_subscription: subscription,
             catalog: Default::default(),
             trigger_focus: cx.focus_handle().tab_stop(true),
@@ -519,21 +522,20 @@ impl Gallery {
 
     fn save_preset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let state = &mut self.distribution.as_mut().unwrap().preset_state;
+        if state.busy {
+            return;
+        }
         state.notice = None;
         state.error = None;
         let e = state.editor.as_ref().unwrap();
         let name = e.name.read(cx).value().trim().to_string();
         let artist = e.artist.read(cx).value().to_string();
         if let Err(error) = state.validate(e.selected, &name, &artist) {
-            state.error = Some(if crate::i18n::english() {
-                format!("Could not save preset: Error: {error}")
-            } else {
-                format!("Не удалось сохранить пресет: Error: {error}")
-            });
+            state.error = Some(save_error(error));
             tracing::warn!(
                 operation = "metadata_presets",
                 reason = error,
-                "Demo preset validation rejected"
+                "Preset validation rejected"
             );
             cx.notify();
             return;
@@ -543,12 +545,102 @@ impl Gallery {
         let mut metadata = e.metadata.clone();
         metadata.artist = artist;
         metadata.prune_characters();
+
+        if self.native_catalog {
+            let stored = match to_stored(&metadata) {
+                Ok(stored) => stored,
+                Err(error) => {
+                    state.error = Some(save_error(&error));
+                    cx.notify();
+                    return;
+                }
+            };
+            let native_id = if selected.is_some() {
+                state
+                    .editor
+                    .as_ref()
+                    .unwrap()
+                    .selected
+                    .and_then(|id| state.entries.iter().find(|p| p.id == id))
+                    .and_then(|p| p.native_id)
+            } else {
+                None
+            };
+            let paths = self.settings.store.paths().clone();
+            state.busy = true;
+            let task = cx.background_executor().spawn(async move {
+                let _guard = crate::operations::lock()?;
+                crate::metadata_presets::save(&paths, native_id, &name, stored)
+            });
+            let entity = cx.entity();
+            window
+                .spawn(cx, async move |cx| {
+                    let result = task.await;
+                    let _ = cx.update(|window, cx| {
+                        entity.update(cx, |this, cx| {
+                            let Some(w) = this.distribution.as_mut() else {
+                                return;
+                            };
+                            let state = &mut w.preset_state;
+                            state.busy = false;
+                            match result {
+                                Ok(preset) => {
+                                    let id = preset.id as usize;
+                                    let metadata = from_stored(preset.metadata);
+                                    state
+                                        .entries
+                                        .retain(|p| p.id != id && Some(p.id) != selected);
+                                    state.entries.push(Preset {
+                                        id,
+                                        native_id: Some(preset.id),
+                                        name: preset.name,
+                                        metadata,
+                                    });
+                                    state.entries.sort_by(|a, b| {
+                                        a.name.to_lowercase().cmp(&b.name.to_lowercase())
+                                    });
+                                    if let Some(editor) = &mut state.editor {
+                                        editor.selected = Some(id);
+                                    }
+                                    state.notice = Some(
+                                        crate::i18n::text("Пресет метаданных сохранён.").into(),
+                                    );
+                                    tracing::info!(
+                                        operation = "metadata_presets",
+                                        updated = native_id.is_some(),
+                                        "Metadata preset saved"
+                                    );
+                                    this.close_preset_manager(window, cx);
+                                }
+                                Err(error) => {
+                                    tracing::error!(
+                                        operation = "metadata_presets",
+                                        reason = %error,
+                                        "Metadata preset could not be saved"
+                                    );
+                                    state.error = Some(save_error(&error));
+                                }
+                            }
+                            cx.notify();
+                        });
+                    });
+                })
+                .detach();
+            cx.notify();
+            return;
+        }
+
         let id = selected.unwrap_or_else(|| {
             state.next_id += 1;
             state.next_id
         });
         state.entries.retain(|p| p.id != id);
-        state.entries.push(Preset { id, name, metadata });
+        state.entries.push(Preset {
+            id,
+            native_id: None,
+            name,
+            metadata,
+        });
         state.entries.sort_by_key(|a| a.name.to_lowercase());
         state.notice = Some(crate::i18n::text("Пресет метаданных сохранён.").into());
         tracing::info!(
@@ -557,6 +649,154 @@ impl Gallery {
             "Demo preset saved"
         );
         self.close_preset_manager(window, cx);
+    }
+
+    fn delete_selected_preset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let w = self.distribution.as_mut().unwrap();
+        let state = &mut w.preset_state;
+        if state.busy {
+            return;
+        }
+        let selected = state.editor.as_ref().unwrap().selected;
+        let native_id = selected
+            .and_then(|id| state.entries.iter().find(|p| p.id == id))
+            .and_then(|p| p.native_id);
+        state.error = None;
+        state.notice = None;
+
+        if self.native_catalog
+            && let Some(native_id) = native_id
+        {
+            let paths = self.settings.store.paths().clone();
+            state.busy = true;
+            let task = cx.background_executor().spawn(async move {
+                let _guard = crate::operations::lock()?;
+                crate::metadata_presets::delete(&paths, native_id)
+            });
+            let entity = cx.entity();
+            window
+                .spawn(cx, async move |cx| {
+                    let result = task.await;
+                    let _ = cx.update(|window, cx| {
+                        entity.update(cx, |this, cx| {
+                            let Some(w) = this.distribution.as_mut() else {
+                                return;
+                            };
+                            let state = &mut w.preset_state;
+                            state.busy = false;
+                            match result {
+                                Ok(()) => {
+                                    state.entries.retain(|p| Some(p.id) != selected);
+                                    state.notice = Some(
+                                        crate::i18n::text(
+                                            "Пресет метаданных удалён. Данные формы сохранены.",
+                                        )
+                                        .into(),
+                                    );
+                                    tracing::info!(
+                                        operation = "metadata_presets",
+                                        "Metadata preset deleted"
+                                    );
+                                    if this
+                                        .distribution
+                                        .as_ref()
+                                        .unwrap()
+                                        .preset_state
+                                        .editor
+                                        .is_some()
+                                    {
+                                        this.fill_preset_editor(None, false, window, cx);
+                                        this.distribution
+                                            .as_ref()
+                                            .unwrap()
+                                            .preset_state
+                                            .editor
+                                            .as_ref()
+                                            .unwrap()
+                                            .focus
+                                            .focus(window);
+                                    }
+                                }
+                                Err(error) => {
+                                    tracing::error!(
+                                        operation = "metadata_presets",
+                                        reason = %error,
+                                        "Metadata preset could not be deleted"
+                                    );
+                                    state.error = Some(delete_error(&error));
+                                }
+                            }
+                            cx.notify();
+                        });
+                    });
+                })
+                .detach();
+            cx.notify();
+            return;
+        }
+
+        state.entries.retain(|p| Some(p.id) != selected);
+        state.notice =
+            Some(crate::i18n::text("Пресет метаданных удалён. Данные формы сохранены.").into());
+        tracing::info!(operation = "metadata_presets", "Demo preset deleted");
+        self.fill_preset_editor(None, false, window, cx);
+        self.distribution
+            .as_ref()
+            .unwrap()
+            .preset_state
+            .editor
+            .as_ref()
+            .unwrap()
+            .focus
+            .focus(window);
+    }
+
+    pub(super) fn load_presets(&mut self, cx: &mut Context<Self>) {
+        if !self.native_catalog {
+            return;
+        }
+        let paths = self.settings.store.paths().clone();
+        let task = cx
+            .background_executor()
+            .spawn(async move { crate::metadata_presets::list(&paths) });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(w) = &mut this.distribution else {
+                    return;
+                };
+                let state = &mut w.preset_state;
+                match result {
+                    Ok(presets) => {
+                        state.entries = presets
+                            .into_iter()
+                            .map(|preset| Preset {
+                                id: preset.id as usize,
+                                native_id: Some(preset.id),
+                                name: preset.name,
+                                metadata: from_stored(preset.metadata),
+                            })
+                            .collect();
+                        state.error = None;
+                        tracing::debug!(
+                            operation = "metadata_presets",
+                            count = state.entries.len(),
+                            "Metadata presets loaded"
+                        );
+                    }
+                    Err(error) => {
+                        tracing::error!(
+                            operation = "metadata_presets",
+                            reason = %error,
+                            "Metadata presets could not be loaded"
+                        );
+                        state.error = Some(load_error(&error));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn apply_preset(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -617,7 +857,7 @@ impl Gallery {
                 let character_allowed = field != 2
                     || e.metadata.values[0]
                         .iter()
-                        .any(|c| s.ends_with(&format!(" ({c})")));
+                        .any(|c| super::metadata::belongs_to(s, c));
                 let unselected = field == 3
                     || !e.metadata.values[field]
                         .iter()
@@ -660,7 +900,7 @@ impl Gallery {
                 }
                 let qualified = e.metadata.values[0]
                     .iter()
-                    .any(|c| value.ends_with(&format!(" ({c})")));
+                    .any(|c| super::metadata::belongs_to(&value, c));
                 if !qualified {
                     if e.metadata.values[0].len() > 1 {
                         e.assignment = Some(value);
@@ -683,6 +923,66 @@ impl Gallery {
         e.active = None;
         e.refresh_characters(window, cx);
         cx.notify();
+    }
+}
+
+fn from_stored(metadata: crate::metadata_presets::Metadata) -> Metadata {
+    Metadata {
+        artist: metadata.artist,
+        values: [
+            metadata.copyrights,
+            metadata.tags,
+            metadata
+                .characters
+                .into_iter()
+                .map(|character| format!("{} ({})", character.name, character.copyright))
+                .collect(),
+        ],
+    }
+}
+
+fn to_stored(metadata: &Metadata) -> Result<crate::metadata_presets::Metadata, String> {
+    let characters = metadata.values[2]
+        .iter()
+        .map(|value| {
+            let (name, copyright) = super::metadata::character_parts(value, &metadata.values[0])
+                .ok_or("Select the character's copyright")?;
+            Ok(crate::metadata_presets::Character {
+                name: name.to_string(),
+                copyright: copyright.to_string(),
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+
+    Ok(crate::metadata_presets::Metadata {
+        artist: metadata.artist.clone(),
+        copyrights: metadata.values[0].clone(),
+        characters,
+        tags: metadata.values[1].clone(),
+    })
+}
+
+fn save_error(error: &str) -> String {
+    if crate::i18n::english() {
+        format!("Could not save preset: {error}")
+    } else {
+        format!("Не удалось сохранить пресет: {error}")
+    }
+}
+
+fn delete_error(error: &str) -> String {
+    if crate::i18n::english() {
+        format!("Could not delete preset: {error}")
+    } else {
+        format!("Не удалось удалить пресет: {error}")
+    }
+}
+
+fn load_error(error: &str) -> String {
+    if crate::i18n::english() {
+        format!("Could not load presets: {error}")
+    } else {
+        format!("Не удалось загрузить пресеты: {error}")
     }
 }
 

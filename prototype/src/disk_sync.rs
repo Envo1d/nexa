@@ -607,7 +607,7 @@ fn now() -> i64 {
         .unwrap_or(0)
 }
 
-fn distribution_order_key(root: &str) -> Result<String, String> {
+pub(crate) fn distribution_order_key(root: &str) -> Result<String, String> {
     serde_json::to_string(&(root, "distribution")).map_err(|error| error.to_string())
 }
 

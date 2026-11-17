@@ -704,25 +704,7 @@ impl Gallery {
                         crate::i18n::text("Подтвердить удаление"),
                     )
                     .on_click(cx.listener(|this, _, window, cx| {
-                        let state = &mut this.distribution.as_mut().unwrap().preset_state;
-                        let selected = state.editor.as_ref().unwrap().selected;
-                        state.entries.retain(|p| Some(p.id) != selected);
-                        state.error = None;
-                        state.notice = Some(
-                            crate::i18n::text("Пресет метаданных удалён. Данные формы сохранены.")
-                                .into(),
-                        );
-                        tracing::info!(operation = "metadata_presets", "Demo preset deleted");
-                        this.fill_preset_editor(None, false, window, cx);
-                        this.distribution
-                            .as_ref()
-                            .unwrap()
-                            .preset_state
-                            .editor
-                            .as_ref()
-                            .unwrap()
-                            .focus
-                            .focus(window);
+                        this.delete_selected_preset(window, cx);
                     })),
                 )
                 .child(
