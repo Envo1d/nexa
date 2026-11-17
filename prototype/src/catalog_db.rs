@@ -857,6 +857,15 @@ fn maintain_stage_search_keys(paths: &Paths) -> Result<(), String> {
     Ok(())
 }
 
+/// Loads one catalog entry by its stable ID for diagnostics and editors.
+pub(crate) fn entry_by_id(paths: &Paths, id: i64) -> Result<Entry, String> {
+    let connection = open_read(paths)?;
+    entries_by_ids(&connection, &[id], false)?
+        .into_iter()
+        .next()
+        .ok_or_else(|| crate::i18n::text("Запись каталога не найдена").to_owned())
+}
+
 /// Loads catalog entries by stable IDs, preserving the requested order.
 ///
 /// Replacement pickers reuse this mapping so displayed files keep the reference

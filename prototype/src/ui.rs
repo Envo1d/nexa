@@ -313,7 +313,10 @@ impl Gallery {
         cx.spawn(async move |_this, cx| {
             while let Ok(event) = thumbnail_events.recv().await {
                 let _ = thumbnail_gallery.update(cx, |gallery, cx| {
-                    gallery.thumbnails.apply(event, cx);
+                    let failed = gallery.thumbnails.apply(event, cx);
+                    if let Some((path, reason)) = failed {
+                        gallery.record_preview_failure(&path, &reason, cx);
+                    }
                 });
             }
         })

@@ -92,7 +92,7 @@ impl Gallery {
         }
     }
 
-    fn start_metadata_wizard(
+    pub(super) fn start_metadata_wizard(
         &mut self,
         queue: Vec<usize>,
         editing: bool,
@@ -330,7 +330,7 @@ impl Gallery {
             cx.notify();
             return;
         }
-        if self.native_catalog && !w.health_target {
+        if self.native_catalog {
             let draft = match metadata::draft(&w.values, &artist, &title) {
                 Ok(draft) => draft,
                 Err(error) => {
@@ -339,10 +339,14 @@ impl Gallery {
                     return;
                 }
             };
-            let ids = w.queue[w.position..w.position + count]
-                .iter()
-                .map(|&index| self.entries[index].native_id)
-                .collect::<Option<Vec<i64>>>();
+            let ids = if w.health_target {
+                self.health.metadata_entry.native_id.map(|id| vec![id])
+            } else {
+                w.queue[w.position..w.position + count]
+                    .iter()
+                    .map(|&index| self.entries[index].native_id)
+                    .collect::<Option<Vec<i64>>>()
+            };
             let Some(ids) = ids else {
                 w.error = Some(
                     crate::i18n::text(
@@ -469,10 +473,13 @@ impl Gallery {
             return;
         }
         if let Some(w) = self.distribution.take() {
-            if self.native_catalog && !w.health_target {
+            if self.native_catalog {
                 if w.dirty {
                     self.reload_catalog(cx);
                     self.request_disk_sync(cx);
+                }
+                if w.health_target {
+                    self.load_health(cx);
                 }
                 tracing::info!(
                     operation = if w.editing {

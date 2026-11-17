@@ -24,7 +24,7 @@ pub(super) fn button(id: impl Into<ElementId>, title: &str) -> motion::MotionDiv
         .flex_shrink_0()
 }
 
-fn primary(id: &'static str, title: &str) -> motion::MotionDiv {
+pub(super) fn primary(id: &'static str, title: &str) -> motion::MotionDiv {
     button(id, title)
         .bg(motion::Surface::gradient(
             120.0,
