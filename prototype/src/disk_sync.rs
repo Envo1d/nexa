@@ -69,6 +69,7 @@ pub(crate) fn run(
     report(&status);
 
     recover(&mut connection)?;
+    crate::replacement::recover(&mut connection)?;
 
     if !config.sync_structure {
         status.running = false;
@@ -508,7 +509,7 @@ fn component(value: &str) -> Result<String, String> {
     Ok(value)
 }
 
-fn relative(root: &Path, value: &str, create: bool) -> Result<PathBuf, String> {
+pub(crate) fn relative(root: &Path, value: &str, create: bool) -> Result<PathBuf, String> {
     if !root.is_absolute()
         || Path::new(value)
             .components()
@@ -563,7 +564,7 @@ fn relative(root: &Path, value: &str, create: bool) -> Result<PathBuf, String> {
     Ok(current)
 }
 
-fn revision(path: &Path) -> Result<String, String> {
+pub(crate) fn revision(path: &Path) -> Result<String, String> {
     let metadata = fs::metadata(path).map_err(|error| error.to_string())?;
 
     Ok(format!(
@@ -573,7 +574,7 @@ fn revision(path: &Path) -> Result<String, String> {
     ))
 }
 
-fn equal_files(a: &Path, b: &Path) -> Result<bool, String> {
+pub(crate) fn equal_files(a: &Path, b: &Path) -> Result<bool, String> {
     if fs::metadata(a).map_err(|error| error.to_string())?.len()
         != fs::metadata(b).map_err(|error| error.to_string())?.len()
     {
