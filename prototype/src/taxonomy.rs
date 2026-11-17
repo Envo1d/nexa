@@ -89,6 +89,41 @@ fn identities(entry: &Entry, category: Category) -> Vec<(String, String)> {
 }
 
 impl Catalog {
+    /// Seeds dictionary-only records (no reference counts) for catalog-backed
+    /// search suggestions before any pages have been loaded.
+    pub(crate) fn seed(&mut self, values: impl IntoIterator<Item = (Category, String, String)>) {
+        let mut known: BTreeSet<(Category, String, String)> = self
+            .records
+            .iter()
+            .map(|record| {
+                (
+                    record.category,
+                    record.name.clone(),
+                    record.copyright.clone(),
+                )
+            })
+            .collect();
+
+        for (category, name, copyright) in values {
+            if !known.insert((category, name.clone(), copyright.clone())) {
+                continue;
+            }
+            self.records.push(Record {
+                id: self.next_id,
+                category,
+                name,
+                copyright,
+                count: 0,
+            });
+            self.next_id += 1;
+        }
+
+        self.records.sort_by(|a, b| {
+            naming::compare_names(&a.name, &b.name)
+                .then_with(|| naming::compare_names(&a.copyright, &b.copyright))
+        });
+    }
+
     pub(crate) fn refresh<'a>(&mut self, entries: impl Iterator<Item = &'a Entry>) {
         let mut counts = BTreeMap::new();
         for entry in entries {

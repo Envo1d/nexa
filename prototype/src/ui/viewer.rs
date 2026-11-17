@@ -187,9 +187,17 @@ impl Gallery {
 
         self.entries = entries;
         self.visible = (0..self.entries.len()).collect();
+        self.native_library = false;
+        self.library_dictionary = None;
+        self.library_has_more = false;
+        self.library_loading = false;
+        self.library_appending = false;
+        self.library_error = None;
+        self.library_total = self.entries.len();
         self.tag_counts = crate::catalog::tag_counts(&self.entries);
         let videos = self.entries.iter().filter(|entry| entry.video).count();
         self.type_counts = [self.entries.len(), videos, self.entries.len() - videos];
+        self.library_type_counts = self.type_counts;
         self.selected = Some(0);
         self.open_viewer(window, cx);
     }
@@ -348,18 +356,23 @@ impl Gallery {
         self.restore_duplicate_viewer();
         self.restore_health_preview();
         self.restore_replacement_preview(window, cx);
-        (self.visible, self.type_counts) = crate::catalog::browse_with_counts(
-            &self.entries,
-            &self.collection_query(),
-            crate::catalog::BrowseFilter {
-                path_search: self.stage,
-                videos_only: self.videos_only,
-                images_only: self.images_only,
-                favorites_only: !self.stage && self.favorites_only,
-                tagged_only: !self.stage && (self.tagged_only || self.hide_untagged),
-                sort: self.sort,
-            },
-        );
+        if self.native_library && !self.stage {
+            self.visible = (0..self.entries.len()).collect();
+            self.type_counts = self.library_type_counts;
+        } else {
+            (self.visible, self.type_counts) = crate::catalog::browse_with_counts(
+                &self.entries,
+                &self.collection_query(),
+                crate::catalog::BrowseFilter {
+                    path_search: self.stage,
+                    videos_only: self.videos_only,
+                    images_only: self.images_only,
+                    favorites_only: !self.stage && self.favorites_only,
+                    tagged_only: !self.stage && (self.tagged_only || self.hide_untagged),
+                    sort: self.sort,
+                },
+            );
+        }
         if let Some(draft) = self.file_operation.as_ref() {
             draft.focus.focus(window);
         } else {
@@ -371,6 +384,9 @@ impl Gallery {
 
     fn move_viewer(&mut self, direction: isize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(next) = neighbor(&self.visible, self.selected, direction) else {
+            if direction > 0 && self.library_has_more && !self.stage {
+                self.load_more_library(cx);
+            }
             return;
         };
         self.selected = Some(next);
@@ -412,7 +428,9 @@ impl Gallery {
             .any(|tag| crate::naming::name_key(tag) == key)
         {
             self.entries[index].tags.push(tag);
-            self.tag_counts = crate::catalog::tag_counts(&self.entries);
+            if !self.native_library {
+                self.tag_counts = crate::catalog::tag_counts(&self.entries);
+            }
             tracing::info!(
                 operation = "viewer_annotations",
                 scope = "session",

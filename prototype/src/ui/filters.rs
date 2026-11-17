@@ -50,10 +50,28 @@ impl Gallery {
                     .flex_shrink_0()
                     .flex()
                     .items_center()
+                    .gap_2()
                     .p_4()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_size(px(14.0))
-                    .child(crate::i18n::text("Теги")),
+                    .child(crate::i18n::text("Теги"))
+                    .when(self.active_filter_count() > 0, |view| {
+                        view.child(
+                            div()
+                                .min_w(px(18.0))
+                                .h(px(18.0))
+                                .px(px(5.0))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded_full()
+                                .bg(rgb(0x2c2644))
+                                .text_size(px(10.0))
+                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .text_color(rgb(0xd0b4fa))
+                                .child(self.active_filter_count().to_string()),
+                        )
+                    }),
             )
             .child(
                 div()
@@ -284,20 +302,7 @@ impl Gallery {
                         .rounded(px(6.0))
                         .bg(rgb(0x1a1827))
                         .on_click(cx.listener(|this, _, window, cx| {
-                            this.videos_only = false;
-                            this.images_only = false;
-                            this.tagged_only = false;
-                            this.hide_untagged = false;
-                            this.favorites_only = false;
-                            this.sort = crate::catalog::SortMode::Newest;
-                            if this.stage {
-                                this.stage_search.clear();
-                            } else {
-                                this.search_suggestions.applied.clear();
-                            }
-                            this.search
-                                .update(cx, |state, cx| state.set_value("", window, cx));
-                            this.refilter(true, cx);
+                            this.reset_filters(window, cx);
                         })),
                     ),
             )

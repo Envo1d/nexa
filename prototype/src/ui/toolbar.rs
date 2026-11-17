@@ -220,13 +220,14 @@ impl Gallery {
                             })),
                     ),
             )
-            .when(self.loading, |view| {
-                view.child(
-                    div()
-                        .text_size(px(11.0))
-                        .text_color(rgb(MUTED))
-                        .child(crate::i18n::text("Подготовка выбранных файлов…")),
-                )
+            .when(self.loading || self.library_loading, |view| {
+                view.child(div().text_size(px(11.0)).text_color(rgb(MUTED)).child(
+                    if self.library_loading {
+                        crate::i18n::text("Обновление библиотеки…")
+                    } else {
+                        crate::i18n::text("Подготовка выбранных файлов…")
+                    },
+                ))
             })
     }
 }

@@ -38,6 +38,20 @@ const THEMES: [&str; 7] = [
     "theme-paper",
 ];
 
+fn scan_toast_text(status: &ScanStatus) -> String {
+    if crate::i18n::english() {
+        format!(
+            "Scanning: {} scanned, {} metadata, {} issues.",
+            status.scanned, status.extracted, status.errors
+        )
+    } else {
+        format!(
+            "Сканирование: {} обработано, {} метаданных, {} проблем.",
+            status.scanned, status.extracted, status.errors
+        )
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum SettingsAction {
     OpenLogs,
@@ -166,7 +180,6 @@ impl Gallery {
         let locale = crate::i18n::apply(self.settings.language);
         crate::appearance::apply(self.settings.theme, cx);
         self.shell_background = super::background::shell_image();
-        self.notice = None;
         self.search.update(cx, |state, cx| {
             state.set_placeholder(
                 crate::i18n::text("Метаданные через точку с запятой"),
@@ -216,6 +229,10 @@ impl Gallery {
                 self.settings.saved_paths = self.settings.paths.clone();
                 self.apply_interface_preferences(window, cx);
                 self.settings.message = None;
+                self.library_signature.clear();
+                if self.native_library && !self.stage {
+                    self.retry_library(cx);
+                }
                 tracing::info!(
                     operation = "save_settings",
                     storage = "gpui_settings",
@@ -381,7 +398,6 @@ impl Gallery {
         self.details_open = false;
         self.drawer_transition = motion::Transition::new(0.0, 220);
         self.sort_open = false;
-        self.notice = None;
         self.settings.scroll.set_offset(point(px(0.0), px(0.0)));
         self.settings.message = None;
         self.settings.select_open = [false; 2];
@@ -489,6 +505,11 @@ impl Gallery {
             message: format!("Scanning {}…", requested.join(", ")),
             ..Default::default()
         };
+        let toast_id = self.toasts.push_persistent(if crate::i18n::english() {
+            format!("Scanning {}…", requested.join(", "))
+        } else {
+            format!("Сканирование {}…", requested.join(", "))
+        });
         tracing::info!(
             operation = "media_scan",
             source_kinds = ?requested,
@@ -524,6 +545,7 @@ impl Gallery {
         cx.spawn(async move |this, cx| {
             while let Ok(status) = receiver.recv().await {
                 let _ = this.update(cx, |this, cx| {
+                    this.toasts.update(toast_id, scan_toast_text(&status));
                     this.settings.scan = status;
                     cx.notify();
                 });
@@ -531,14 +553,19 @@ impl Gallery {
 
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
-                this.finish_media_scan(result, cx);
+                this.finish_media_scan(result, toast_id, cx);
             });
         })
         .detach();
         cx.notify();
     }
 
-    fn finish_media_scan(&mut self, result: Result<ScanStatus, String>, cx: &mut Context<Self>) {
+    fn finish_media_scan(
+        &mut self,
+        result: Result<ScanStatus, String>,
+        toast_id: u64,
+        cx: &mut Context<Self>,
+    ) {
         match result {
             Ok(status) => {
                 tracing::info!(
@@ -548,12 +575,35 @@ impl Gallery {
                     errors = status.errors,
                     "Media scan finished"
                 );
+                let message = if crate::i18n::english() {
+                    format!(
+                        "Scan finished: {} scanned, {} metadata records, {} issues.",
+                        status.scanned, status.extracted, status.errors
+                    )
+                } else {
+                    format!(
+                        "Сканирование завершено: {} обработано, {} метаданных, {} проблем.",
+                        status.scanned, status.extracted, status.errors
+                    )
+                };
+                self.toasts
+                    .finish(toast_id, super::toasts::ToastKind::Success, message, None);
                 self.settings.scan = status;
                 self.settings.message = None;
                 self.reload_catalog(cx);
                 self.request_disk_sync(cx);
             }
             Err(error) => {
+                self.toasts.finish(
+                    toast_id,
+                    super::toasts::ToastKind::Error,
+                    if crate::i18n::english() {
+                        format!("Scan failed: {error}")
+                    } else {
+                        format!("Ошибка сканирования: {error}")
+                    },
+                    Some(super::toasts::ToastAction::OpenIndexing),
+                );
                 self.settings.scan = ScanStatus {
                     running: false,
                     errors: 1,
@@ -571,14 +621,14 @@ impl Gallery {
         let config = self.settings.store.config().clone();
         let snapshot = crate::catalog_db::reload(&paths, &config);
 
-        if let Some(error) = snapshot.error {
-            self.notice = Some(error);
+        if let Some(error) = snapshot.error.clone() {
+            self.toast_error(error);
             cx.notify();
 
             return;
         }
 
-        self.apply_catalog(snapshot.library, snapshot.incoming, cx);
+        self.apply_catalog(snapshot, cx);
     }
 }
 

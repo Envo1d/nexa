@@ -22,6 +22,7 @@ mod file_tags;
 mod filters;
 mod health;
 mod layout;
+mod library;
 mod modal_backdrop;
 mod motion;
 mod search_suggestions;
@@ -31,6 +32,7 @@ mod shell;
 mod sort_select;
 mod stage;
 mod taxonomy;
+mod toasts;
 mod toolbar;
 mod viewer;
 
@@ -90,6 +92,18 @@ pub(super) struct Gallery {
     collection_bounds: gpui::Bounds<gpui::Pixels>,
     entries: Vec<Entry>,
     tag_counts: Vec<(String, usize)>,
+    native_library: bool,
+    library_dictionary: Option<crate::catalog_db::Dictionary>,
+    library_total: usize,
+    library_has_more: bool,
+    library_type_counts: [usize; 3],
+    library_loading: bool,
+    library_appending: bool,
+    library_error: Option<String>,
+    library_generation: u64,
+    library_signature: String,
+    library_tags: Vec<(String, usize)>,
+    favorite_busy: std::collections::BTreeSet<i64>,
     visible: Vec<usize>,
     scroll: UniformListScrollHandle,
     details_scroll: gpui::ScrollHandle,
@@ -132,7 +146,9 @@ pub(super) struct Gallery {
     viewer_state: viewer::Viewer,
     player: Option<Entity<alhazen_gpui::VideoPlayer>>,
     status: String,
-    notice: Option<String>,
+    toasts: toasts::Toasts,
+    toast_timer_pending: bool,
+    collection_focus: FocusHandle,
     _search_subscription: Subscription,
 }
 
@@ -196,28 +212,72 @@ impl Gallery {
             }
         });
         let demo_catalog = catalog_seed.is_none();
-        let (entries, incoming_entries, catalog_error) = match catalog_seed {
-            Some(snapshot) => (snapshot.library, snapshot.incoming, snapshot.error),
-            None => (
-                catalog::demo_entries(),
-                catalog::incoming_demo_entries(),
-                None,
-            ),
+        let native_library = !demo_catalog;
+        let initial_config = store.config().clone();
+        let library_signature = if native_library {
+            crate::catalog_db::BrowseQuery::default().signature(&initial_config)
+        } else {
+            String::new()
+        };
+        let (
+            entries,
+            incoming_entries,
+            catalog_error,
+            library_dictionary,
+            library_total,
+            library_type_counts,
+            library_tags,
+            library_has_more,
+        ) = match catalog_seed {
+            Some(snapshot) => {
+                let total = snapshot.library_total;
+                let has_more = total > snapshot.library.len();
+                (
+                    snapshot.library,
+                    snapshot.incoming,
+                    snapshot.error,
+                    Some(snapshot.dictionary),
+                    total,
+                    snapshot.library_type_counts,
+                    snapshot.library_tags,
+                    has_more,
+                )
+            }
+            None => {
+                let entries = catalog::demo_entries();
+                let total = entries.len();
+                let videos = entries.iter().filter(|entry| entry.video).count();
+                let tags = catalog::tag_counts(&entries);
+                (
+                    entries,
+                    catalog::incoming_demo_entries(),
+                    None,
+                    None,
+                    total,
+                    [total, videos, total - videos],
+                    tags,
+                    false,
+                )
+            }
         };
         if demo_catalog {
             tracing::info!(records = entries.len(), "Demo gallery initialized");
         } else {
             tracing::info!(
                 library = entries.len(),
+                library_total,
                 incoming = incoming_entries.len(),
                 "Catalog initialized"
             );
         }
 
-        let tag_counts = catalog::tag_counts(&entries);
-        let videos = entries.iter().filter(|entry| entry.video).count();
-        let type_counts = [entries.len(), videos, entries.len() - videos];
+        let tag_counts = library_tags.clone();
+        let type_counts = library_type_counts;
         let visible_count = entries.len();
+        let mut toasts = toasts::Toasts::default();
+        if let Some(error) = catalog_error {
+            toasts.push(toasts::ToastKind::Error, error);
+        }
         let cache = Arc::new(crate::preview_cache::PreviewCache::new(
             store.paths().cache.clone(),
         ));
@@ -257,6 +317,18 @@ impl Gallery {
             collection_bounds: Default::default(),
             entries,
             tag_counts,
+            native_library,
+            library_dictionary,
+            library_total,
+            library_has_more,
+            library_type_counts: type_counts,
+            library_loading: false,
+            library_appending: false,
+            library_error: None,
+            library_generation: 0,
+            library_signature,
+            library_tags,
+            favorite_busy: std::collections::BTreeSet::new(),
             visible: (0..visible_count).collect(),
             scroll: UniformListScrollHandle::new(),
             details_scroll: gpui::ScrollHandle::new(),
@@ -299,7 +371,9 @@ impl Gallery {
             viewer_state: viewer::Viewer::new(window, cx),
             player: None,
             status: "Ready".into(),
-            notice: catalog_error,
+            toasts,
+            toast_timer_pending: false,
+            collection_focus: cx.focus_handle(),
             _search_subscription: subscription,
         }
     }
@@ -307,7 +381,13 @@ impl Gallery {
     fn refresh_search_catalog(&mut self) {
         self.search_suggestions.catalog = crate::taxonomy::Catalog::default();
         if !self.stage {
-            self.search_suggestions.catalog.refresh(self.entries.iter());
+            if let Some(dictionary) = &self.library_dictionary {
+                self.search_suggestions
+                    .catalog
+                    .seed(dictionary.suggestions());
+            } else {
+                self.search_suggestions.catalog.refresh(self.entries.iter());
+            }
             self.search_suggestions
                 .catalog
                 .records
@@ -335,6 +415,10 @@ impl Gallery {
         self.marquee = None;
         self.search_suggestions.active = None;
         self.refresh_search_catalog();
+        if !self.stage && self.native_library {
+            self.refilter_library_native(scroll, cx);
+            return;
+        }
         let layout = layout::CollectionLayout::new(self.collection_width, self.list_mode);
         let offset = f32::from(self.scroll.0.borrow().base_handle.offset().y);
         let previous = std::mem::take(&mut self.visible);
@@ -422,7 +506,8 @@ impl Gallery {
             tracing::error!("Prototype operation failed; details shown in UI");
         }
         self.status = message;
-        self.notice = Some(self.status.clone());
+        let status = self.status.clone();
+        self.toast_error(status);
     }
 
     fn release_previews(&mut self, cx: &mut App) {
@@ -453,7 +538,6 @@ impl Gallery {
         }
         self.loading = true;
         self.dialog_open = true;
-        self.notice = None;
         let prompt = crate::dialogs::open(
             window,
             cx,
@@ -512,12 +596,9 @@ impl Gallery {
                 if entries.is_empty() {
                     this.status =
                         "No supported media selected. The current library is unchanged.".into();
-                    this.notice = Some(
-                        crate::i18n::text(
-                            "Поддерживаемые файлы не выбраны. Текущая библиотека сохранена.",
-                        )
-                        .into(),
-                    );
+                    this.toast_error(crate::i18n::text(
+                        "Поддерживаемые файлы не выбраны. Текущая библиотека сохранена.",
+                    ));
                 } else {
                     this.player = None;
                     this.viewer = false;
@@ -631,6 +712,7 @@ impl Render for Gallery {
         if self.viewer || !window.is_window_active() {
             self.marquee = None;
         }
+        self.schedule_toasts(cx);
         let now = std::time::Instant::now();
         self.drawer_transition.retarget(
             if self.details_open && !self.viewer {
@@ -664,9 +746,6 @@ impl Render for Gallery {
                 .flex_1()
                 .min_h_0()
                 .child(self.collection(window, cx))
-                .when(self.visible.is_empty(), |this| {
-                    this.child(div().p_4().child("No matching files"))
-                })
                 .into_any_element()
         };
 
@@ -735,7 +814,6 @@ impl Render for Gallery {
                 }
                 this.marquee = None;
                 this.details_open = false;
-                this.notice = None;
                 cx.notify();
             }))
             .size_full()
@@ -853,36 +931,7 @@ impl Render for Gallery {
                     )
                 },
             )
-            .when_some(self.notice.clone(), |view, notice| {
-                view.child(
-                    div()
-                        .absolute()
-                        .bottom(px(20.0))
-                        .right(px(20.0))
-                        .w(px(360.0))
-                        .p_3()
-                        .rounded_lg()
-                        .border_1()
-                        .border_color(rgb(LINE))
-                        .bg(rgb(SURFACE))
-                        .occlude()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(div().flex_1().text_size(px(12.0)).child(notice))
-                        .child(
-                            shell::control("dismiss-notice", "", "close", false)
-                                .size(px(28.0))
-                                .px_1()
-                                .py_1()
-                                .border_0()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.notice = None;
-                                    cx.notify();
-                                })),
-                        ),
-                )
-            })
+            .child(self.toasts_layer(cx))
             .when(self.settings.workflow.modal, |view| {
                 view.child(self.settings_update_dialog(window, cx))
             })

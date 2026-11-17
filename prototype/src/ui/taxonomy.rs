@@ -143,7 +143,6 @@ impl Gallery {
         self.details_open = false;
         self.drawer_transition = super::motion::Transition::new(0.0, 220);
         self.sort_open = false;
-        self.notice = None;
         self.taxonomy_open = true;
         self.taxonomy.catalog.refresh(
             self.entries
@@ -230,7 +229,7 @@ impl Gallery {
                 self.tag_counts = crate::catalog::tag_counts(&self.entries);
                 self.refilter(false, cx);
                 self.reset_taxonomy(window, cx);
-                self.notice = Some(if queued > 0 {
+                self.toast_notice(if queued > 0 {
                     if crate::i18n::english() {
                         format!("Entry deleted. Files added to Incoming: {queued}.")
                     } else {
