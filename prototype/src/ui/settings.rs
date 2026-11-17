@@ -48,6 +48,7 @@ pub(super) struct Settings {
     pub(super) store: Store,
     cache: Arc<crate::preview_cache::PreviewCache>,
     cache_usage: Option<CacheUsage>,
+    cache_error: bool,
     cache_clearing: bool,
     toggles: [bool; 5],
     paths: [Option<String>; 2],
@@ -63,6 +64,8 @@ pub(super) struct Settings {
     message: Option<String>,
     scroll: ScrollHandle,
     positions: [Rc<Cell<f32>>; 9],
+    pending_section: Option<usize>,
+    pending_attempts: u8,
     scan: ScanStatus,
     _subscriptions: Vec<Subscription>,
 }
@@ -108,6 +111,7 @@ impl Settings {
             store,
             cache,
             cache_usage: None,
+            cache_error: false,
             cache_clearing: false,
             toggles,
             paths: paths.clone(),
@@ -123,6 +127,8 @@ impl Settings {
             message: None,
             scroll: ScrollHandle::new(),
             positions: std::array::from_fn(|_| Rc::new(Cell::new(f32::INFINITY))),
+            pending_section: None,
+            pending_attempts: 0,
             scan: ScanStatus::default(),
             _subscriptions: subscriptions,
         }
@@ -146,6 +152,12 @@ fn section_at_offset(offset: f32, maximum: f32, positions: &[f32; 9]) -> usize {
         .iter()
         .rposition(|position| *position <= offset + 80.0)
         .unwrap_or(0)
+}
+
+/// Scroll target matching the reference navigation offset; unmeasured sections
+/// report `None` until the first layout pass records their position.
+fn section_scroll_offset(position: f32) -> Option<f32> {
+    position.is_finite().then(|| (position - 24.0).max(0.0))
 }
 
 impl Gallery {
@@ -217,6 +229,9 @@ impl Gallery {
     }
 
     fn settings_reset_defaults(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.dialog_open {
+            return;
+        }
         let defaults = Config::default();
         self.settings.toggles = [
             defaults.copyright_directory,
@@ -241,6 +256,9 @@ impl Gallery {
     }
 
     fn settings_open_logs(&mut self, cx: &mut Context<Self>) {
+        if self.dialog_open {
+            return;
+        }
         let path = self.settings.store.paths().logs.clone();
         match crate::config::open_directory(&path) {
             Ok(()) => tracing::info!(
@@ -254,7 +272,7 @@ impl Gallery {
     }
 
     fn settings_clear_cache(&mut self, cx: &mut Context<Self>) {
-        if self.settings.cache_clearing {
+        if self.settings.cache_clearing || self.dialog_open {
             return;
         }
 
@@ -313,10 +331,12 @@ impl Gallery {
                 match result {
                     Ok(usage) => {
                         this.settings.cache_usage = Some(usage);
+                        this.settings.cache_error = false;
                     }
                     Err(error) => {
                         tracing::warn!(reason = %error, "Preview cache usage unavailable");
                         this.settings.cache_usage = None;
+                        this.settings.cache_error = true;
                     }
                 }
                 cx.notify();
@@ -326,13 +346,35 @@ impl Gallery {
     }
 
     pub(super) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_settings_section(None, window, cx);
+    }
+
+    /// Opens Settings at a specific section, matching the reference
+    /// `sectionRequest` navigation from other workspaces.
+    pub(super) fn open_settings_at(
+        &mut self,
+        section: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_settings_section(Some(section.min(SECTIONS.len() - 1)), window, cx);
+    }
+
+    fn open_settings_section(
+        &mut self,
+        section: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.loading || self.dialog_open {
             return;
         }
 
         self.switch_workspace(false, window, cx);
         self.settings_open = true;
-        [self.settings.language, self.settings.theme] = self.settings.saved_appearance;
+        self.settings_load_draft(window, cx);
+        self.settings.pending_section = section;
+        self.settings.pending_attempts = 0;
         self.player = None;
         self.viewer = false;
         self.marquee = None;
@@ -348,12 +390,70 @@ impl Gallery {
         tracing::info!(
             operation = "open_settings",
             storage = "gpui_settings",
+            section,
             "Settings opened"
         );
         cx.notify();
     }
 
+    /// Discards the previous draft the way the reference panel does on mount.
+    fn settings_load_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let config = self.settings.store.config().clone();
+        self.settings.paths = [config.library_path.clone(), config.staging_path.clone()];
+        self.settings.saved_paths = self.settings.paths.clone();
+        self.settings.toggles = [
+            config.copyright_directory,
+            config.artist_directory,
+            config.sync_structure,
+            config.auto_scan,
+            config.auto_update_check,
+        ];
+        let values = [
+            config.character_separator.clone(),
+            config.video_subfolder.clone(),
+            config.gif_subfolder.clone(),
+        ];
+        for (field, value) in self.settings.fields.iter().zip(values) {
+            field.update(cx, |field, cx| field.set_value(value, window, cx));
+        }
+        self.settings.language = config.locale.index();
+        self.settings.theme = config.theme.index();
+        self.settings.saved_appearance = [self.settings.language, self.settings.theme];
+    }
+
+    /// Applies a deferred section navigation once layout has measured it.
+    pub(super) fn settings_scroll_to_pending(&mut self, cx: &mut Context<Self>) {
+        let Some(section) = self.settings.pending_section else {
+            return;
+        };
+        let Some(top) = section_scroll_offset(self.settings.positions[section].get()) else {
+            if self.settings.pending_attempts >= 3 {
+                tracing::debug!(
+                    operation = "open_settings",
+                    section,
+                    "Section target still unmeasured; navigation request dropped"
+                );
+                self.settings.pending_section = None;
+
+                return;
+            }
+
+            self.settings.pending_attempts += 1;
+            let entity = cx.entity_id();
+            cx.defer(move |cx| cx.notify(entity));
+
+            return;
+        };
+
+        self.settings.scroll.set_offset(point(px(0.0), px(-top)));
+        self.settings.pending_section = None;
+        self.settings.pending_attempts = 0;
+    }
+
     pub(super) fn settings_scan(&mut self, kind: SourceKind, cx: &mut Context<Self>) {
+        if self.dialog_open {
+            return;
+        }
         self.run_media_scan(vec![kind], cx);
     }
 

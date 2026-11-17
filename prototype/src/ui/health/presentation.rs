@@ -66,9 +66,9 @@ impl Gallery {
                         .on_click(cx.listener(|this, _, _, cx| this.repair_health(cx))),
                 )
                 .child(
-                    button("health-indexing", crate::i18n::text("Настройки индексирования")).on_click(cx.listener(
-                        |this, _, _, cx| this.unavailable(crate::i18n::text("Настройки индексирования"), cx),
-                    )),
+                    button("health-indexing", crate::i18n::text("Настройки индексирования")).on_click(
+                        cx.listener(|this, _, window, cx| this.open_settings_at(3, window, cx)),
+                    ),
                 ),
             2 => actions.child(
                 primary("health-preview", crate::i18n::text("Повторить создание превью"))
