@@ -67,6 +67,7 @@ const MUTED: u32 = 0xa39bb5;
 const ACCENT: u32 = 0xa786ff;
 
 pub(super) struct Gallery {
+    mode: crate::config::Mode,
     context_menu: Option<context_menu::Menu>,
     file_operation: Option<file_operations::Draft>,
     file_action_busy: bool,
@@ -139,6 +140,7 @@ impl Gallery {
     pub(super) fn new(
         window: &mut Window,
         cx: &mut Context<Self>,
+        mode: crate::config::Mode,
         store: crate::config::Store,
         catalog_seed: Option<crate::catalog_db::Snapshot>,
     ) -> Self {
@@ -232,6 +234,7 @@ impl Gallery {
         .detach();
 
         Self {
+            mode,
             context_menu: None,
             file_operation: None,
             file_action_busy: false,
@@ -650,6 +653,9 @@ impl Render for Gallery {
 
         if self.viewer {
             return self.viewer_workspace(window, cx).into_any_element();
+        }
+        if self.settings_open {
+            self.settings_scroll_to_pending(cx);
         }
         let content = {
             div()

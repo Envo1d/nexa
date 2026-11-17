@@ -343,16 +343,6 @@ impl Gallery {
             .child(tabs)
     }
 
-    pub(super) fn unavailable(&mut self, feature: &'static str, cx: &mut Context<Self>) {
-        self.status = if crate::i18n::english() {
-            format!("{feature}: this section has not been ported yet.")
-        } else {
-            format!("{feature}: перенос этого раздела ещё не выполнен.")
-        };
-        self.notice = Some(self.status.clone());
-        cx.notify();
-    }
-
     pub(super) fn navigation(&self, cx: &mut Context<Self>) -> Div {
         let expanded = self.sidebar_expanded;
         let label = |text| if expanded { text } else { "" };

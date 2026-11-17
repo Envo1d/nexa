@@ -28,6 +28,9 @@ pub(super) fn text(key: &str) -> &'static str {
         "cacheDescription" => crate::i18n::text("Управляйте кэшем миниатюр и местом на диске."),
         "cacheLimit" => crate::i18n::text("Использование диска · Лимит 512 МБ"),
         "cacheUsage" => crate::i18n::text("Использование кэша миниатюр"),
+        "cacheUsageUnavailable" => {
+            crate::i18n::text("Не удалось измерить кэш миниатюр. Повторная попытка…")
+        }
         "cancel" => crate::i18n::text("Отмена"),
         "catalogBackup" => crate::i18n::text("Резервная копия каталога"),
         "catalogBackupDescription" => crate::i18n::text(

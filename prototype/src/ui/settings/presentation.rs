@@ -81,16 +81,21 @@ impl Gallery {
         title: &str,
         description: &str,
         last: bool,
+        locked: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         row(last)
             .id(("settings-toggle", index))
             .cursor_pointer()
+            .when(locked, |view| view.opacity(0.4).cursor_default())
             .child(label(title, description))
             .child(crate::ui::filters::Switch {
                 active: self.settings.toggles[index],
             })
             .on_click(cx.listener(move |this, _, _, cx| {
+                if this.dialog_open {
+                    return;
+                }
                 this.settings.toggles[index] = !this.settings.toggles[index];
                 cx.notify();
             }))
@@ -102,6 +107,7 @@ impl Gallery {
         title: &str,
         description: &str,
         width: f32,
+        locked: bool,
         cx: &Context<Self>,
     ) -> Div {
         row(false).child(label(title, description)).child(
@@ -116,9 +122,11 @@ impl Gallery {
                 .rounded(px(6.0))
                 .bg(rgb(0x10101a))
                 .focus(|style| style.border_color(rgb(ACCENT)))
+                .when(locked, |view| view.opacity(0.4))
                 .child(
                     Input::new(&self.settings.fields[index])
                         .appearance(false)
+                        .disabled(locked)
                         .h(px(34.0))
                         .text_size(px(12.0))
                         .line_height(px(15.0))
@@ -134,40 +142,52 @@ impl Gallery {
         title: &str,
         description: &str,
         button: &'static str,
-        last: bool,
         operation: SettingsAction,
+        locked: bool,
         cx: &mut Context<Self>,
     ) -> Div {
         let name = match operation {
             SettingsAction::OpenLogs => "folder",
             SettingsAction::ClearCache => "reset",
         };
-        row(last).child(label(title, description)).child(
-            action(button, button, Some(name)).on_click(cx.listener(move |this, _, _, cx| {
-                match operation {
-                    SettingsAction::OpenLogs => this.settings_open_logs(cx),
-                    SettingsAction::ClearCache => this.settings_clear_cache(cx),
-                }
-            })),
+        row(true).child(label(title, description)).child(
+            action(button, button, Some(name))
+                .when(locked, |view| view.opacity(0.4).cursor_default())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if this.dialog_open {
+                        return;
+                    }
+                    match operation {
+                        SettingsAction::OpenLogs => this.settings_open_logs(cx),
+                        SettingsAction::ClearCache => this.settings_clear_cache(cx),
+                    }
+                })),
         )
     }
 
-    fn settings_card(&self, section: usize, width: f32, cx: &mut Context<Self>) -> Div {
+    fn settings_card(
+        &self,
+        section: usize,
+        width: f32,
+        locked: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
         match section {
-            0 | 1 => self.settings_path_card(section, cx),
-            2 => self.settings_structure_card(width, cx),
-            3 => self.settings_indexing_card(cx),
-            4 => self.settings_cache_card(cx),
+            0 | 1 => self.settings_path_card(section, locked, cx),
+            2 => self.settings_structure_card(width, locked, cx),
+            3 => self.settings_indexing_card(locked, cx),
+            4 => self.settings_cache_card(locked, cx),
             5 => self.settings_catalog_card(cx),
-            6 => self.settings_logs_card(cx),
-            7 => self.settings_updates_card(cx),
-            _ => self.settings_appearance_card(cx),
+            6 => self.settings_logs_card(locked, cx),
+            7 => self.settings_updates_card(locked, cx),
+            _ => self.settings_appearance_card(locked, cx),
         }
     }
 
     pub(in crate::ui) fn settings_workspace(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let compact = f32::from(window.viewport_size().width) <= 1100.0;
         let active = self.settings.active_section();
+        let locked = self.dialog_open;
         let mut navigation = div().flex().flex_col().gap(px(4.0));
         let mut sections = div()
             .w_full()
@@ -259,7 +279,12 @@ impl Gallery {
                             )
                             .child(small(text(description)).mt(px(8.0))),
                     )
-                    .child(self.settings_card(index, if compact { 210.0 } else { 260.0 }, cx)),
+                    .child(self.settings_card(
+                        index,
+                        if compact { 210.0 } else { 260.0 },
+                        locked,
+                        cx,
+                    )),
             );
         }
         sections = sections.child(
@@ -278,7 +303,11 @@ impl Gallery {
                         .py_0()
                         .font_weight(FontWeight::NORMAL)
                         .hover_colors(None, None, None)
+                        .when(locked, |view| view.opacity(0.4).cursor_default())
                         .on_click(cx.listener(|this, _, window, cx| {
+                            if this.dialog_open {
+                                return;
+                            }
                             this.settings_reset_defaults(window, cx);
                         })),
                 )
@@ -288,18 +317,19 @@ impl Gallery {
                         .items_center()
                         .gap(px(8.0))
                         .child(
-                            action("settings-cancel", "cancel", None).on_click(cx.listener(
-                                |this, _, window, cx| {
+                            action("settings-cancel", "cancel", None)
+                                .when(locked, |view| view.opacity(0.4).cursor_default())
+                                .on_click(cx.listener(|this, _, window, cx| {
                                     if this.dialog_open {
                                         return;
                                     }
                                     this.settings.paths = this.settings.saved_paths.clone();
                                     this.switch_workspace(false, window, cx);
-                                },
-                            )),
+                                })),
                         )
                         .child(
                             action("settings-save", "saveChanges", Some("check"))
+                                .when(locked, |view| view.opacity(0.4).cursor_default())
                                 .bg(motion::Surface::gradient(
                                     120.0,
                                     rgb(0x7b43d9),
@@ -351,14 +381,16 @@ impl Gallery {
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(text("settings")),
                             )
-                            .child(
-                                div()
-                                    .mt(px(8.0))
-                                    .text_size(px(11.0))
-                                    .line_height(px(15.0))
-                                    .text_color(rgb(MUTED))
-                                    .child(text("preview")),
-                            ),
+                            .when(self.mode == crate::config::Mode::Dev, |view| {
+                                view.child(
+                                    div()
+                                        .mt(px(8.0))
+                                        .text_size(px(11.0))
+                                        .line_height(px(15.0))
+                                        .text_color(rgb(MUTED))
+                                        .child(text("preview")),
+                                )
+                            }),
                     )
                     .child(navigation),
             )

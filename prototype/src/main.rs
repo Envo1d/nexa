@@ -135,7 +135,8 @@ fn main() {
                 },
                 move |window, cx| {
                     let view = cx.new(|cx| {
-                        let mut gallery = ui::Gallery::new(window, cx, store, catalog_seed);
+                        let mut gallery =
+                            ui::Gallery::new(window, cx, launch.mode, store, catalog_seed);
                         gallery.preview_local_files(launch.preview_paths, window, cx);
                         gallery.auto_scan(cx);
                         gallery

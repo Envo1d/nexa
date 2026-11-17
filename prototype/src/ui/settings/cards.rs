@@ -28,7 +28,12 @@ fn scan_summary(status: &crate::indexing::ScanStatus) -> String {
 }
 
 impl Gallery {
-    pub(super) fn settings_path_card(&self, section: usize, cx: &mut Context<Self>) -> Div {
+    pub(super) fn settings_path_card(
+        &self,
+        section: usize,
+        locked: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let card = card();
 
         card.child(
@@ -54,41 +59,75 @@ impl Gallery {
                         ),
                 )
                 .child(
-                    action(("settings-browse", section), "browse", Some("folder")).on_click(
-                        cx.listener(move |this, _, window, cx| {
+                    action(("settings-browse", section), "browse", Some("folder"))
+                        .when(locked, |view| view.opacity(0.4).cursor_default())
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if this.dialog_open {
+                                return;
+                            }
                             this.settings_browse(section, window, cx)
-                        }),
-                    ),
+                        })),
                 ),
         )
     }
 
-    pub(super) fn settings_structure_card(&self, width: f32, cx: &mut Context<Self>) -> Div {
+    pub(super) fn settings_structure_card(
+        &self,
+        width: f32,
+        locked: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let card = card();
 
-        card.child(self.settings_toggle(0, "copyrightDirectory", "copyrightDescription", false, cx))
-            .child(self.settings_toggle(1, "artistDirectory", "artistDescription", false, cx))
-            .child(self.settings_field(0, "characterSeparator", "separatorDescription", width, cx))
-            .child(self.settings_field(1, "videoFolder", "videoFolderDescription", width, cx))
-            .child(self.settings_field(2, "gifFolder", "gifDescription", width, cx))
-            .child(self.settings_toggle(2, "sync", "syncDescription", true, cx))
+        card.child(self.settings_toggle(
+            0,
+            "copyrightDirectory",
+            "copyrightDescription",
+            false,
+            locked,
+            cx,
+        ))
+        .child(self.settings_toggle(1, "artistDirectory", "artistDescription", false, locked, cx))
+        .child(self.settings_field(
+            0,
+            "characterSeparator",
+            "separatorDescription",
+            width,
+            locked,
+            cx,
+        ))
+        .child(self.settings_field(
+            1,
+            "videoFolder",
+            "videoFolderDescription",
+            width,
+            locked,
+            cx,
+        ))
+        .child(self.settings_field(2, "gifFolder", "gifDescription", width, locked, cx))
+        .child(self.settings_toggle(2, "sync", "syncDescription", true, locked, cx))
     }
 
-    pub(super) fn settings_indexing_card(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn settings_indexing_card(&self, locked: bool, cx: &mut Context<Self>) -> Div {
         let status = &self.settings.scan;
+        let scan_locked = locked || status.running;
         let actions = row(false)
             .flex_wrap()
             .justify_start()
             .gap(px(8.0))
             .child(
-                action("settings-scan-library", "scanLibrary", Some("scan")).on_click(cx.listener(
-                    |this, _, _, cx| this.settings_scan(crate::indexing::SourceKind::Library, cx),
-                )),
+                action("settings-scan-library", "scanLibrary", Some("scan"))
+                    .when(scan_locked, |view| view.opacity(0.4).cursor_default())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.settings_scan(crate::indexing::SourceKind::Library, cx);
+                    })),
             )
             .child(
-                action("settings-scan-stage", "scanStage", Some("search")).on_click(cx.listener(
-                    |this, _, _, cx| this.settings_scan(crate::indexing::SourceKind::Stage, cx),
-                )),
+                action("settings-scan-stage", "scanStage", Some("search"))
+                    .when(scan_locked, |view| view.opacity(0.4).cursor_default())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.settings_scan(crate::indexing::SourceKind::Stage, cx);
+                    })),
             );
         let summary = div()
             .p(px(12.0))
@@ -122,11 +161,11 @@ impl Gallery {
 
         card()
             .child(actions)
-            .child(self.settings_toggle(3, "autoScan", "autoScanDescription", false, cx))
+            .child(self.settings_toggle(3, "autoScan", "autoScanDescription", false, locked, cx))
             .child(summary)
     }
 
-    pub(super) fn settings_cache_card(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn settings_cache_card(&self, locked: bool, cx: &mut Context<Self>) -> Div {
         let card = card();
         let max = crate::thumbnails::CACHE_MAX_BYTES;
         let usage = self.settings.cache_usage;
@@ -134,6 +173,11 @@ impl Gallery {
             || "… / 512 MB".to_owned(),
             |usage| format!("{:.2} / 512 MB", usage.bytes as f64 / 1_048_576.0),
         );
+        let hint = if self.settings.cache_error {
+            "cacheUsageUnavailable"
+        } else {
+            "cacheLimit"
+        };
         let fraction = usage
             .map(|usage| (usage.bytes as f32 / max as f32).clamp(0.0, 1.0))
             .unwrap_or(0.0);
@@ -156,7 +200,7 @@ impl Gallery {
                         .items_center()
                         .justify_between()
                         .gap(px(16.0))
-                        .child(label("thumbnailCache", "cacheLimit"))
+                        .child(label("thumbnailCache", hint))
                         .child(div().font_weight(FontWeight::SEMIBOLD).child(usage_label)),
                 )
                 .child(
@@ -179,8 +223,8 @@ impl Gallery {
                 "clearCache",
                 "clearDescription",
                 "clearCache",
-                true,
                 SettingsAction::ClearCache,
+                locked || self.settings.cache_clearing,
                 cx,
             )
             .when(self.settings.cache_clearing, |row| row.opacity(0.5)),
@@ -223,7 +267,7 @@ impl Gallery {
             crate::i18n::text("Резервная копия охватывает каталог Nexa: записи, словарь, пресеты и порядок файлов. Настройки, миниатюры и исходные файлы не включаются. Экспорт метаданных не подходит для восстановления.")
         ).py(px(16.)).px(px(20.)))
     }
-    pub(super) fn settings_logs_card(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn settings_logs_card(&self, locked: bool, cx: &mut Context<Self>) -> Div {
         let card = card();
         let path = self.settings.store.paths().logs.display().to_string();
 
@@ -231,13 +275,13 @@ impl Gallery {
             "applicationLogs",
             &path,
             "openLogs",
-            true,
             SettingsAction::OpenLogs,
+            locked,
             cx,
         ))
     }
 
-    pub(super) fn settings_updates_card(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn settings_updates_card(&self, locked: bool, cx: &mut Context<Self>) -> Div {
         use super::dialogs::Update;
         let status = match self.settings.workflow.update {
             Update::Unchecked => crate::i18n::text("Не проверено"),
@@ -256,15 +300,23 @@ impl Gallery {
                     )
                     .child(badge(status, false)),
             )
-            .child(self.settings_toggle(4, "autoUpdate", "autoUpdateDescription", false, cx))
+            .child(self.settings_toggle(
+                4,
+                "autoUpdate",
+                "autoUpdateDescription",
+                false,
+                locked,
+                cx,
+            ))
             .child(
                 row(true)
                     .child(label("checkNow", "checkDescription"))
                     .child(
                         action("settings-check-update", "checkNow", Some("reset"))
-                            .when(self.settings.workflow.update == Update::Checking, |d| {
-                                d.opacity(0.4).cursor_default()
-                            })
+                            .when(
+                                locked || self.settings.workflow.update == Update::Checking,
+                                |d| d.opacity(0.4).cursor_default(),
+                            )
                             .on_click(cx.listener(|this, _, _, cx| this.settings_check_update(cx))),
                     ),
             )
@@ -280,6 +332,7 @@ impl Gallery {
                         )
                         .child(
                             action("settings-install-update", "", Some("reset"))
+                                .when(locked, |view| view.opacity(0.4).cursor_default())
                                 .child(crate::i18n::text("Установить Nexa 2.16.3"))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.settings_confirm_update(window, cx)
@@ -288,18 +341,18 @@ impl Gallery {
                 )
             })
     }
-    pub(super) fn settings_appearance_card(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn settings_appearance_card(&self, locked: bool, cx: &mut Context<Self>) -> Div {
         let card = card();
 
         card.child(
             row(false)
                 .child(label("language", "languageDescription"))
-                .child(self.settings_selector(false, cx)),
+                .child(self.settings_selector(false, locked, cx)),
         )
         .child(
             row(true)
                 .child(label("theme", "themeDescription"))
-                .child(self.settings_selector(true, cx)),
+                .child(self.settings_selector(true, locked, cx)),
         )
     }
 }

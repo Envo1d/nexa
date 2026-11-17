@@ -11,6 +11,7 @@ impl Gallery {
     pub(super) fn settings_selector(
         &self,
         theme: bool,
+        locked: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let slot = usize::from(theme);
@@ -44,6 +45,12 @@ impl Gallery {
         .open(self.settings.select_open[slot])
         .on_open_change(move |opened, window, cx| {
             let _ = open.update(cx, |this, cx| {
+                if locked {
+                    this.settings.select_open[slot] = false;
+                    cx.notify();
+
+                    return;
+                }
                 this.settings.select_open[slot] = *opened;
                 this.settings.select_active[slot] = if theme {
                     this.settings.theme
@@ -62,6 +69,7 @@ impl Gallery {
             label: options[selected].clone(),
             open: self.settings.select_open[slot],
             focus: self.settings.select_focus[slot].clone(),
+            locked,
         })
         .when(theme, |view| view.pb(px(2.0)))
         .when(!theme, |view| view.pt(px(2.0)))
@@ -189,6 +197,7 @@ struct Trigger {
     label: String,
     open: bool,
     focus: gpui::FocusHandle,
+    locked: bool,
 }
 
 impl Selectable for Trigger {
@@ -225,6 +234,7 @@ impl RenderOnce for Trigger {
         .text_size(px(11.0))
         .line_height(px(13.75))
         .cursor_pointer()
+        .when(self.locked, |view| view.opacity(0.4).cursor_default())
         .focus(|style| style.border_color(rgb(ACCENT)))
         .hover_colors(
             Some(rgb(0x242034).into()),
@@ -247,6 +257,11 @@ impl RenderOnce for Trigger {
                 event.keystroke.key.as_str(),
                 "enter" | "space" | "up" | "down"
             ) {
+                if self.locked {
+                    cx.stop_propagation();
+
+                    return;
+                }
                 let _ = self.gallery.update(cx, |this, cx| {
                     let slot = usize::from(self.theme);
                     this.settings.select_active[slot] = if self.theme {
