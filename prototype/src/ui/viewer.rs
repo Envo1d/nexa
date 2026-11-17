@@ -187,7 +187,7 @@ impl Gallery {
 
         self.entries = entries;
         self.visible = (0..self.entries.len()).collect();
-        self.native_library = false;
+        self.native_catalog = false;
         self.library_dictionary = None;
         self.library_has_more = false;
         self.library_loading = false;
@@ -356,9 +356,13 @@ impl Gallery {
         self.restore_duplicate_viewer();
         self.restore_health_preview();
         self.restore_replacement_preview(window, cx);
-        if self.native_library && !self.stage {
+        if self.native_catalog {
             self.visible = (0..self.entries.len()).collect();
-            self.type_counts = self.library_type_counts;
+            self.type_counts = if self.stage {
+                self.stage_browse.type_counts
+            } else {
+                self.library_type_counts
+            };
         } else {
             (self.visible, self.type_counts) = crate::catalog::browse_with_counts(
                 &self.entries,
@@ -384,8 +388,12 @@ impl Gallery {
 
     fn move_viewer(&mut self, direction: isize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(next) = neighbor(&self.visible, self.selected, direction) else {
-            if direction > 0 && self.library_has_more && !self.stage {
-                self.load_more_library(cx);
+            if direction > 0 {
+                if self.stage {
+                    self.load_more_stage(cx);
+                } else if self.library_has_more {
+                    self.load_more_library(cx);
+                }
             }
             return;
         };
@@ -428,7 +436,7 @@ impl Gallery {
             .any(|tag| crate::naming::name_key(tag) == key)
         {
             self.entries[index].tags.push(tag);
-            if !self.native_library {
+            if !self.native_catalog {
                 self.tag_counts = crate::catalog::tag_counts(&self.entries);
             }
             tracing::info!(

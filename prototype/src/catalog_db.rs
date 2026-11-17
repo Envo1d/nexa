@@ -2,10 +2,11 @@
 //!
 //! Both modes open their isolated NexaNew SQLite catalog for reading; dev only
 //! opens its `data/dev/db/vault.db` and keeps the demo catalog when that database
-//! is missing or empty. Library browsing mirrors the reference page query:
-//! filters and ordering are applied in SQL, pages are bounded and totals are
-//! reported for the current filter. Explicit indexing scans and favorite
-//! toggles are the only writers.
+//! is missing or empty. Library and Stage browsing mirror the reference page
+//! queries: filters and ordering are applied in SQL, pages are bounded and
+//! totals are reported for the current filter. Explicit indexing scans,
+//! favorite toggles and the reference Stage search-key backfill are the only
+//! writers.
 
 use std::{
     collections::HashMap,
@@ -24,7 +25,6 @@ use crate::{
 
 /// Reference `get_library_files` page size.
 pub(crate) const PAGE_SIZE: usize = 500;
-const MAX_MEDIA_ROWS: usize = 100_000;
 
 const MEDIA_SELECT: &str = concat!(
     "SELECT m.id,s.root_path,m.relative_path,m.original_filename,m.kind,m.extension,",
@@ -78,6 +78,27 @@ impl BrowseQuery {
     }
 }
 
+/// Reference Stage page filter: normalized path search, kind and sorting.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct StageQuery {
+    pub search: String,
+    pub kind: Kind,
+    pub sort: SortMode,
+}
+
+impl StageQuery {
+    /// Stable signature used by the UI to skip redundant catalog requests.
+    pub(crate) fn signature(&self, config: &Config) -> String {
+        format!(
+            "{:?}\u{1f}{:?}\u{1f}{}\u{1f}{}",
+            self.kind,
+            self.sort,
+            self.search.trim(),
+            config.staging_path.as_deref().unwrap_or_default(),
+        )
+    }
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct Dictionary {
     pub copyrights: Vec<String>,
@@ -116,6 +137,14 @@ pub(crate) struct Page {
     pub(crate) has_more: bool,
 }
 
+pub(crate) struct StagePage {
+    pub(crate) entries: Vec<Entry>,
+    pub(crate) total: usize,
+    pub(crate) queue_total: usize,
+    pub(crate) type_counts: [usize; 3],
+    pub(crate) has_more: bool,
+}
+
 impl Page {
     fn empty() -> Self {
         Self {
@@ -134,6 +163,9 @@ pub(crate) struct Snapshot {
     pub(crate) library_total: usize,
     pub(crate) library_type_counts: [usize; 3],
     pub(crate) library_tags: Vec<(String, usize)>,
+    pub(crate) incoming_total: usize,
+    pub(crate) incoming_queue_total: usize,
+    pub(crate) incoming_type_counts: [usize; 3],
     pub(crate) dictionary: Dictionary,
     pub(crate) error: Option<String>,
 }
@@ -146,6 +178,9 @@ impl Snapshot {
             library_total: 0,
             library_type_counts: [0; 3],
             library_tags: Vec::new(),
+            incoming_total: 0,
+            incoming_queue_total: 0,
+            incoming_type_counts: [0; 3],
             dictionary: Dictionary::default(),
             error,
         }
@@ -228,25 +263,18 @@ pub(crate) fn reload(paths: &Paths, config: &Config) -> Snapshot {
 fn read(paths: &Paths, config: &Config) -> Result<Snapshot, String> {
     let connection = open_read(paths)?;
     let page = browse_with(&connection, config, &BrowseQuery::default(), 0, PAGE_SIZE)?;
-    let staging_root = root_key(config.staging_path.as_deref());
-    let incoming_rows = query_media(
-        &connection,
-        &incoming_sql(staging_root.is_some()),
-        &incoming_params(staging_root.as_deref()),
-    )?;
+    let stage = stage_page_with(&connection, config, &StageQuery::default(), 0, PAGE_SIZE)?;
     let dictionary = Dictionary::load(&connection)?;
-    let relations = Relations::for_rows(&connection, &incoming_rows)?;
-    let incoming = incoming_rows
-        .iter()
-        .map(|row| row.to_entry(&relations, true))
-        .collect();
 
     Ok(Snapshot {
         library: page.entries,
-        incoming,
+        incoming: stage.entries,
         library_total: page.total,
         library_type_counts: page.type_counts,
         library_tags: page.tags,
+        incoming_total: stage.total,
+        incoming_queue_total: stage.queue_total,
+        incoming_type_counts: stage.type_counts,
         dictionary,
         error: None,
     })
@@ -514,34 +542,6 @@ fn query_tags(connection: &Connection, base: &Base) -> Result<Vec<(String, usize
         .collect()
 }
 
-fn incoming_sql(has_staging_root: bool) -> String {
-    let filter = if has_staging_root {
-        concat!(
-            "WHERE ((s.kind='stage' AND s.path_key=?1 AND m.availability='present' ",
-            "AND m.library_assignment IS NULL) OR m.needs_distribution=1) ",
-            "ORDER BY m.file_modified_at DESC,m.id ASC LIMIT ?2",
-        )
-    } else {
-        concat!(
-            "WHERE m.needs_distribution=1 ",
-            "ORDER BY m.file_modified_at DESC,m.id ASC LIMIT ?1",
-        )
-    };
-
-    format!("{}{}{}", MEDIA_SELECT, MEDIA_FROM, filter)
-}
-
-fn incoming_params(staging_root: Option<&str>) -> Vec<Value> {
-    let mut values = Vec::new();
-
-    if let Some(root) = staging_root {
-        values.push(Value::Text(root.to_owned()));
-    }
-
-    values.push(Value::Integer(MAX_MEDIA_ROWS as i64));
-    values
-}
-
 fn root_key(path: Option<&str>) -> Option<String> {
     path.map(|value| {
         Path::new(value)
@@ -564,14 +564,6 @@ fn stage_prefix(path: &str) -> Option<String> {
     (!key.is_empty()).then(|| format!("{key}/"))
 }
 
-fn query_media(
-    connection: &Connection,
-    sql: &str,
-    values: &[Value],
-) -> Result<Vec<MediaRow>, String> {
-    query_rows(connection, sql, values)
-}
-
 fn query_rows(
     connection: &Connection,
     sql: &str,
@@ -587,19 +579,24 @@ fn query_rows(
         media.push(row.map_err(|error| error.to_string())?);
     }
 
-    if media.len() >= MAX_MEDIA_ROWS {
-        tracing::warn!(
-            operation = "load_catalog",
-            limit = MAX_MEDIA_ROWS,
-            "Catalog query reached the row cap; the collection is truncated"
-        );
-    }
-
     Ok(media)
 }
 
-/// Persists the reference favorite flag for one Library row.
-pub(crate) fn set_favorite(paths: &Paths, id: i64, favorite: bool) -> Result<(), String> {
+/// Reference Stage page size and eligibility.
+const STAGE_FROM: &str = concat!(
+    " FROM media m JOIN sources s ON s.id=m.source_id ",
+    "LEFT JOIN video_metadata v ON v.media_id=m.id ",
+    "LEFT JOIN artists a ON a.id=m.artist_id ",
+);
+
+const STAGE_ELIGIBLE: &str = concat!(
+    " WHERE ((s.kind='stage' AND s.path_key=?1 AND m.availability='present' ",
+    "AND m.library_assignment IS NULL) OR m.needs_distribution=1)",
+);
+
+const STAGE_NEEDS_DISTRIBUTION: &str = " WHERE m.needs_distribution=1";
+
+fn open_write(paths: &Paths) -> Result<Connection, String> {
     if !paths.database.is_file() {
         return Err(format!(
             "{}: {}",
@@ -614,6 +611,255 @@ pub(crate) fn set_favorite(paths: &Paths, id: i64, favorite: bool) -> Result<(),
     connection
         .busy_timeout(Duration::from_secs(3))
         .map_err(|error| error.to_string())?;
+
+    Ok(connection)
+}
+
+/// Loads one reference Stage page for the current queue filter.
+pub(crate) fn stage_browse(
+    paths: &Paths,
+    config: &Config,
+    query: &StageQuery,
+    offset: usize,
+    limit: usize,
+) -> Result<StagePage, String> {
+    maintain_stage_search_keys(paths)?;
+    let connection = open_read(paths)?;
+
+    stage_page_with(&connection, config, query, offset, limit)
+}
+
+/// Loads Stage pages until the requested target size is reached, mirroring the
+/// reference refresh that keeps the previously loaded prefix.
+pub(crate) fn stage_browse_until(
+    paths: &Paths,
+    config: &Config,
+    query: &StageQuery,
+    target: usize,
+) -> Result<StagePage, String> {
+    maintain_stage_search_keys(paths)?;
+    let connection = open_read(paths)?;
+    let mut result = stage_page_with(&connection, config, query, 0, PAGE_SIZE)?;
+    let target = target.max(1);
+
+    while result.has_more && result.entries.len() < target {
+        let next = stage_page_with(&connection, config, query, result.entries.len(), PAGE_SIZE)?;
+        if next.entries.is_empty() {
+            result.has_more = false;
+            break;
+        }
+
+        result.entries.extend(next.entries);
+        result.has_more = next.has_more;
+    }
+
+    Ok(result)
+}
+
+fn stage_page_with(
+    connection: &Connection,
+    config: &Config,
+    query: &StageQuery,
+    offset: usize,
+    limit: usize,
+) -> Result<StagePage, String> {
+    let root = root_key(config.staging_path.as_deref());
+    let search = naming::name_key(&query.search.trim().replace('\\', "/"));
+    let (base_sql, base_values) = if let Some(root) = root {
+        (
+            STAGE_ELIGIBLE.to_owned(),
+            vec![Value::Text(root.to_owned())],
+        )
+    } else {
+        (STAGE_NEEDS_DISTRIBUTION.to_owned(), Vec::new())
+    };
+    let search_index = base_values.len() + 1;
+    let mut count_values = base_values.clone();
+    count_values.push(Value::Text(search.clone()));
+    let (queue_total, all_count, video_count, image_count) =
+        query_stage_counts(connection, &base_sql, search_index, &count_values)?;
+    let type_counts = [all_count, video_count, image_count];
+    let total = match query.kind {
+        Kind::Video => video_count,
+        Kind::Image => image_count,
+        Kind::All => all_count,
+    };
+
+    // The reference backfills `stage_search_key` before matching; the empty
+    // predicate keeps a never-scanned imported row visible until that happens.
+    let mut values = base_values;
+    values.push(Value::Text(search.clone()));
+    let mut sql = format!(
+        concat!("{0}{1}{2} AND (?{3} = '' OR instr(m.stage_search_key,?{3})>0)",),
+        MEDIA_SELECT, STAGE_FROM, base_sql, search_index,
+    );
+    match query.kind {
+        Kind::All => {}
+        Kind::Video => {
+            values.push(Value::Text("video".into()));
+            sql.push_str(&format!(" AND m.kind=?{}", values.len()));
+        }
+        Kind::Image => {
+            values.push(Value::Text("image".into()));
+            sql.push_str(&format!(" AND m.kind=?{}", values.len()));
+        }
+    }
+    let limit_index = values.len() + 1;
+    let offset_index = values.len() + 2;
+    sql.push_str(&format!(
+        concat!(
+            " ORDER BY CASE WHEN instr(substr(m.stage_search_key,",
+            "length(rtrim(m.stage_search_key,replace(m.stage_search_key,'/','')))+1),",
+            "?{}) = 1 THEN 0 ELSE 1 END,{} LIMIT ?{} OFFSET ?{}",
+        ),
+        search_index,
+        order_by(query.sort),
+        limit_index,
+        offset_index,
+    ));
+    values.push(Value::Integer(limit.max(1) as i64));
+    values.push(Value::Integer(offset as i64));
+
+    let rows = query_rows(connection, &sql, &values)?;
+    let relations = Relations::for_rows(connection, &rows)?;
+    let entries = rows
+        .iter()
+        .map(|row| row.to_entry(&relations, true))
+        .collect::<Vec<_>>();
+    let has_more = offset.saturating_add(entries.len()) < total;
+
+    Ok(StagePage {
+        entries,
+        total,
+        queue_total,
+        type_counts,
+        has_more,
+    })
+}
+
+fn query_stage_counts(
+    connection: &Connection,
+    base_sql: &str,
+    search_index: usize,
+    values: &[Value],
+) -> Result<(usize, usize, usize, usize), String> {
+    let sql = format!(
+        concat!(
+            "SELECT count(*),coalesce(sum(?{0} = '' OR instr(m.stage_search_key,?{0})>0),0),",
+            "coalesce(sum((?{0} = '' OR instr(m.stage_search_key,?{0})>0) ",
+            "AND m.kind='video'),0),",
+            "coalesce(sum((?{0} = '' OR instr(m.stage_search_key,?{0})>0) ",
+            "AND m.kind='image'),0){1}{2}",
+        ),
+        search_index, STAGE_FROM, base_sql
+    );
+    connection
+        .query_row(&sql, params_from_iter(values.iter()), |row| {
+            Ok((
+                usize::try_from(row.get::<_, i64>(0)?).unwrap_or(0),
+                usize::try_from(row.get::<_, i64>(1)?).unwrap_or(0),
+                usize::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
+                usize::try_from(row.get::<_, i64>(3)?).unwrap_or(0),
+            ))
+        })
+        .map_err(|error| error.to_string())
+}
+
+/// Backfills the reference normalized search key for imported or externally
+/// changed rows without filesystem reads. Runs under the catalog operation lock
+/// and only touches rows whose key is NULL.
+fn maintain_stage_search_keys(paths: &Paths) -> Result<(), String> {
+    if !paths.database.is_file() {
+        return Err(format!(
+            "{}: {}",
+            crate::i18n::text("Файл каталога не найден"),
+            paths.database.display()
+        ));
+    }
+
+    let missing: i64 = {
+        let connection = open_read(paths)?;
+        connection
+            .query_row(
+                concat!(
+                    "SELECT count(*) FROM media m JOIN sources s ON s.id=m.source_id ",
+                    "WHERE m.stage_search_key IS NULL AND (s.kind IN ('stage','library') ",
+                    "OR m.needs_distribution=1)",
+                ),
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|error| error.to_string())?
+    };
+    if missing == 0 {
+        return Ok(());
+    }
+
+    let _guard = crate::operations::lock()?;
+    let mut connection = open_write(paths)?;
+    let mut updated = 0_usize;
+
+    loop {
+        let rows = {
+            let mut statement = connection
+                .prepare(concat!(
+                    "SELECT m.id,s.root_path,m.relative_path FROM media m ",
+                    "JOIN sources s ON s.id=m.source_id WHERE m.stage_search_key IS NULL ",
+                    "AND (s.kind IN ('stage','library') OR m.needs_distribution=1) LIMIT 500",
+                ))
+                .map_err(|error| error.to_string())?;
+            let rows = statement
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
+                })
+                .map_err(|error| error.to_string())?;
+            let mut values = Vec::new();
+            for row in rows {
+                values.push(row.map_err(|error| error.to_string())?);
+            }
+
+            values
+        };
+        if rows.is_empty() {
+            break;
+        }
+
+        let transaction = connection
+            .transaction()
+            .map_err(|error| error.to_string())?;
+        for (id, root, relative) in rows {
+            let path = Path::new(&root).join(&relative);
+            let key = naming::name_key(&path.to_string_lossy().replace('\\', "/"));
+            transaction
+                .execute(
+                    concat!(
+                        "UPDATE media SET stage_search_key=? ",
+                        "WHERE id=? AND stage_search_key IS NULL",
+                    ),
+                    params![key, id],
+                )
+                .map_err(|error| error.to_string())?;
+            updated += 1;
+        }
+        transaction.commit().map_err(|error| error.to_string())?;
+    }
+
+    tracing::info!(
+        operation = "stage_search_keys",
+        updated,
+        "Stage search keys backfilled"
+    );
+
+    Ok(())
+}
+
+/// Persists the reference favorite flag for one Library row.
+pub(crate) fn set_favorite(paths: &Paths, id: i64, favorite: bool) -> Result<(), String> {
+    let connection = open_write(paths)?;
     let updated = connection
         .execute(
             concat!(
@@ -942,7 +1188,7 @@ mod tests {
 
     use rusqlite::Connection;
 
-    use super::{BrowseQuery, Kind, Scope, format_duration};
+    use super::{BrowseQuery, Kind, Scope, StageQuery, format_duration};
     use crate::catalog::SortMode;
     use crate::config::{Config, Mode, Paths};
 
@@ -965,7 +1211,7 @@ mod tests {
                 "size_bytes INTEGER,width INTEGER,height INTEGER,file_modified_at INTEGER,",
                 "file_created_at INTEGER,favorite INTEGER,naming_order INTEGER,",
                 "library_assignment TEXT,availability TEXT,needs_distribution INTEGER,",
-                "updated_at INTEGER);",
+                "updated_at INTEGER,stage_search_key TEXT);",
                 "CREATE TABLE video_metadata(media_id INTEGER,title TEXT,duration_ms INTEGER);",
                 "CREATE TABLE artists(id INTEGER PRIMARY KEY,name TEXT,name_key TEXT);",
                 "CREATE TABLE copyrights(id INTEGER PRIMARY KEY,name TEXT,name_key TEXT);",
@@ -988,7 +1234,7 @@ mod tests {
                 .execute(
                     concat!(
                         "INSERT INTO media VALUES(?,1,1,?,?,?,'mp4',1024,1920,1080,?,",
-                        "1793900000000,0,3,'C:\\Library','present',0,0)",
+                        "1793900000000,0,3,'C:\\Library','present',0,0,NULL)",
                     ),
                     rusqlite::params![id, relative, relative, kind, date],
                 )
@@ -1011,6 +1257,211 @@ mod tests {
                 .execute("INSERT INTO media_characters VALUES(?,1,1)", [id])
                 .unwrap();
         }
+    }
+
+    fn stage_rows(database: &std::path::Path, rows: &[(&str, &str, Option<i64>, bool)]) {
+        let root = super::root_key(Some("C:/Stage")).unwrap();
+        let connection = Connection::open(database).unwrap();
+        connection
+            .execute("INSERT INTO sources VALUES(2,'stage','C:/Stage',?)", [root])
+            .unwrap();
+
+        for (index, (relative, kind, date, distribute)) in rows.iter().enumerate() {
+            let id = 100 + index as i64;
+            connection
+                .execute(
+                    concat!(
+                        "INSERT INTO media(id,source_id,artist_id,relative_path,original_filename,",
+                        "kind,extension,size_bytes,width,height,file_modified_at,file_created_at,",
+                        "favorite,naming_order,library_assignment,availability,needs_distribution,",
+                        "updated_at,stage_search_key) VALUES(?,2,NULL,?,?,?,'mp4',1024,1920,1080,?,",
+                        "1793900000000,0,NULL,NULL,'present',?,0,NULL)",
+                    ),
+                    rusqlite::params![
+                        id,
+                        relative,
+                        relative,
+                        kind,
+                        date,
+                        i64::from(*distribute)
+                    ],
+                )
+                .unwrap();
+        }
+    }
+
+    fn stage_fixture(database: &std::path::Path) {
+        fixture(database, &[("folder/clip.mp4", "video", Some(9))]);
+        stage_rows(
+            database,
+            &[
+                ("Shots\\alpha.mp4", "video", Some(300), false),
+                ("Shots\\beta.jpg", "image", Some(200), false),
+                ("Other\\gamma.mp4", "video", Some(100), false),
+                ("Elsewhere\\delta.mp4", "video", Some(400), true),
+            ],
+        );
+    }
+
+    #[test]
+    fn stage_pages_apply_search_rank_kind_counts_and_queue_total() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = directory.path().join("vault.db");
+        stage_fixture(&database);
+        let config = Config {
+            staging_path: Some("C:/Stage".into()),
+            ..Default::default()
+        };
+        let paths = paths(database);
+
+        let first = super::stage_browse(&paths, &config, &StageQuery::default(), 0, 3).unwrap();
+        assert_eq!(first.total, 4);
+        assert_eq!(first.queue_total, 4);
+        assert_eq!(first.type_counts, [4, 3, 1]);
+        assert!(first.has_more);
+        assert_eq!(
+            first
+                .entries
+                .iter()
+                .map(|entry| entry.details.filename.as_str())
+                .collect::<Vec<_>>(),
+            ["delta.mp4", "alpha.mp4", "beta.jpg"]
+        );
+
+        let second = super::stage_browse(&paths, &config, &StageQuery::default(), 3, 3).unwrap();
+        assert_eq!(second.entries.len(), 1);
+        assert!(!second.has_more);
+        assert_eq!(second.entries[0].details.filename, "gamma.mp4");
+
+        let searched = super::stage_browse(
+            &paths,
+            &config,
+            &StageQuery {
+                search: "shots".into(),
+                ..Default::default()
+            },
+            0,
+            10,
+        )
+        .unwrap();
+        assert_eq!(searched.total, 2);
+        assert_eq!(searched.queue_total, 4);
+        assert_eq!(searched.type_counts, [2, 1, 1]);
+        assert_eq!(searched.entries[0].details.filename, "alpha.mp4");
+        assert_eq!(searched.entries[1].details.filename, "beta.jpg");
+
+        let prefixed = super::stage_browse(
+            &paths,
+            &config,
+            &StageQuery {
+                search: "gamma".into(),
+                ..Default::default()
+            },
+            0,
+            10,
+        )
+        .unwrap();
+        assert_eq!(prefixed.total, 1);
+        assert_eq!(prefixed.entries[0].details.filename, "gamma.mp4");
+
+        let images = super::stage_browse(
+            &paths,
+            &config,
+            &StageQuery {
+                kind: Kind::Image,
+                ..Default::default()
+            },
+            0,
+            10,
+        )
+        .unwrap();
+        assert_eq!(images.total, 1);
+        assert_eq!(images.entries[0].details.filename, "beta.jpg");
+        assert_eq!(images.type_counts, [4, 3, 1]);
+
+        let names = super::stage_browse(
+            &paths,
+            &config,
+            &StageQuery {
+                sort: SortMode::NameAscending,
+                ..Default::default()
+            },
+            0,
+            10,
+        )
+        .unwrap();
+        assert_eq!(
+            names
+                .entries
+                .iter()
+                .map(|entry| entry.details.filename.as_str())
+                .collect::<Vec<_>>(),
+            ["alpha.mp4", "beta.jpg", "delta.mp4", "gamma.mp4"]
+        );
+
+        let staged = super::stage_browse(&paths, &config, &StageQuery::default(), 0, 10).unwrap();
+        assert!(
+            staged
+                .entries
+                .iter()
+                .all(|entry| entry.details.filename != "clip.mp4")
+        );
+    }
+
+    #[test]
+    fn stage_backfills_missing_search_keys_once() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = directory.path().join("vault.db");
+        stage_fixture(&database);
+        let config = Config {
+            staging_path: Some("C:/Stage".into()),
+            ..Default::default()
+        };
+        let paths = paths(database.clone());
+
+        super::stage_browse(
+            &paths,
+            &config,
+            &StageQuery {
+                search: "shots".into(),
+                ..Default::default()
+            },
+            0,
+            10,
+        )
+        .unwrap();
+
+        let connection = Connection::open(&database).unwrap();
+        let missing: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM media WHERE source_id=2 AND stage_search_key IS NULL",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(missing, 0);
+        let key: String = connection
+            .query_row(
+                "SELECT stage_search_key FROM media WHERE id=100",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(key.contains("shots/alpha.mp4"));
+    }
+
+    #[test]
+    fn stage_without_a_staging_root_uses_flagged_rows_only() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = directory.path().join("vault.db");
+        stage_fixture(&database);
+        let paths = paths(database);
+
+        let page =
+            super::stage_browse(&paths, &Config::default(), &StageQuery::default(), 0, 10).unwrap();
+        assert_eq!(page.queue_total, 1);
+        assert_eq!(page.total, 1);
+        assert_eq!(page.entries[0].details.filename, "delta.mp4");
     }
 
     #[test]

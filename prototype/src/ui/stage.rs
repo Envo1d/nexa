@@ -6,9 +6,10 @@ use std::{
 
 use gpui::{Context, Div, RenderImage, UniformListScrollHandle, Window, div, prelude::*, px};
 
-use super::{Gallery, LINE, MUTED, SURFACE, TEXT, shell::control};
+use super::{Gallery, LINE, MUTED, SURFACE, TEXT, collection, layout, shell::control};
 use crate::appearance::rgb;
 use crate::catalog::{self, Entry, SortMode};
+use crate::catalog_db::{Kind, PAGE_SIZE, StagePage, StageQuery};
 
 #[derive(Default)]
 pub(super) struct SearchState {
@@ -84,6 +85,21 @@ impl Workspace {
     }
 }
 
+/// Native Stage page binding. The reference loads 500-row pages and applies
+/// path search/kind/sort in SQL; the queue total excludes the current filter.
+#[derive(Default)]
+pub(super) struct Browse {
+    pub(super) total: usize,
+    pub(super) queue_total: usize,
+    pub(super) type_counts: [usize; 3],
+    pub(super) has_more: bool,
+    pub(super) loading: bool,
+    pub(super) appending: bool,
+    pub(super) error: Option<String>,
+    pub(super) generation: u64,
+    pub(super) signature: String,
+}
+
 impl Gallery {
     pub(super) fn switch_workspace(
         &mut self,
@@ -111,6 +127,9 @@ impl Gallery {
         self.library_generation = self.library_generation.wrapping_add(1);
         self.library_loading = false;
         self.library_appending = false;
+        self.stage_browse.generation = self.stage_browse.generation.wrapping_add(1);
+        self.stage_browse.loading = false;
+        self.stage_browse.appending = false;
         let saved = &mut self.inactive_workspace;
         std::mem::swap(&mut self.entries, &mut saved.entries);
         std::mem::swap(&mut self.previews, &mut saved.previews);
@@ -123,7 +142,14 @@ impl Gallery {
         std::mem::swap(&mut self.sort, &mut saved.sort);
         std::mem::swap(&mut self.scroll, &mut saved.scroll);
         self.stage = stage;
-        self.tag_counts = if self.stage || !self.native_library {
+        if self.native_catalog {
+            self.type_counts = if self.stage {
+                self.stage_browse.type_counts
+            } else {
+                self.library_type_counts
+            };
+        }
+        self.tag_counts = if self.stage || !self.native_catalog {
             catalog::tag_counts(&self.entries)
         } else {
             self.library_tags.clone()
@@ -142,6 +168,12 @@ impl Gallery {
             state.set_value(draft, window, cx);
         });
         self.focus.focus(window);
+        if stage && self.native_catalog {
+            // The reference reloads the current Stage page whenever the
+            // workspace opens; clearing the signature forces that refresh while
+            // the restored scroll anchor keeps the visible position.
+            self.stage_browse.signature.clear();
+        }
         self.refilter_keep_scroll(cx);
         tracing::info!(
             operation = "switch_workspace",
@@ -168,7 +200,7 @@ impl Gallery {
         let library_counts = snapshot.library_type_counts;
         self.library_tags = snapshot.library_tags;
         self.library_dictionary = Some(snapshot.dictionary);
-        self.native_library = true;
+        self.native_catalog = true;
         self.library_total = library_total;
         self.library_has_more = library_total > library.len();
         self.library_type_counts = library_counts;
@@ -177,6 +209,16 @@ impl Gallery {
         self.library_loading = false;
         self.library_appending = false;
         self.library_signature.clear();
+        self.stage_browse.total = snapshot.incoming_total;
+        self.stage_browse.queue_total = snapshot.incoming_queue_total;
+        self.stage_browse.type_counts = snapshot.incoming_type_counts;
+        self.stage_browse.has_more = snapshot.incoming_total > snapshot.incoming.len();
+        self.stage_browse.loading = false;
+        self.stage_browse.appending = false;
+        self.stage_browse.error = None;
+        self.stage_browse.generation = self.stage_browse.generation.wrapping_add(1);
+        self.stage_browse.signature =
+            crate::catalog_db::StageQuery::default().signature(self.settings.store.config());
 
         if self.stage {
             self.entries = snapshot.incoming;
@@ -200,16 +242,12 @@ impl Gallery {
         } else {
             self.library_tags.clone()
         };
-        self.type_counts = if self.stage {
-            let videos = self.entries.iter().filter(|entry| entry.video).count();
-            [self.entries.len(), videos, self.entries.len() - videos]
-        } else {
-            library_counts
-        };
 
         if self.stage {
-            self.refilter(true, cx);
+            self.type_counts = self.stage_browse.type_counts;
+            self.refilter_stage_native(Some(true), cx);
         } else {
+            self.type_counts = library_counts;
             let target = self.entries.len().max(crate::catalog_db::PAGE_SIZE);
             self.start_library_browse(target, true, cx);
         }
@@ -231,6 +269,252 @@ impl Gallery {
             &self.visible,
             modifiers,
         );
+    }
+
+    pub(super) fn stage_query(&self) -> StageQuery {
+        StageQuery {
+            search: self.stage_search.applied.clone(),
+            kind: if self.videos_only {
+                Kind::Video
+            } else if self.images_only {
+                Kind::Image
+            } else {
+                Kind::All
+            },
+            sort: self.sort,
+        }
+    }
+
+    /// Unfiltered queue total shown in the Stage sidebar.
+    pub(super) fn stage_queue_total(&self) -> usize {
+        if self.native_catalog {
+            self.stage_browse.queue_total
+        } else {
+            self.entries.len()
+        }
+    }
+
+    /// Applies a Stage filter change. Native catalogs query the database instead
+    /// of filtering a previously loaded collection.
+    pub(super) fn refilter_stage_native(&mut self, scroll: Option<bool>, cx: &mut Context<Self>) {
+        if !self.stage || !self.native_catalog {
+            return;
+        }
+        let config = self.settings.store.config().clone();
+        let signature = self.stage_query().signature(&config);
+
+        if signature == self.stage_browse.signature {
+            self.visible = (0..self.entries.len()).collect();
+            self.type_counts = self.stage_browse.type_counts;
+            if scroll == Some(true) {
+                self.scroll.scroll_to_item(0, gpui::ScrollStrategy::Top);
+            }
+            cx.notify();
+            return;
+        }
+
+        self.stage_browse.signature = signature;
+        let target = if scroll == Some(true) {
+            0
+        } else {
+            self.entries.len()
+        };
+        self.start_stage_browse(target, scroll == Some(true), cx);
+    }
+
+    pub(super) fn start_stage_browse(
+        &mut self,
+        target: usize,
+        reset_scroll: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.native_catalog || !self.stage {
+            return;
+        }
+
+        let query = self.stage_query();
+        let config = self.settings.store.config().clone();
+        let paths = self.settings.store.paths().clone();
+        let list_layout = layout::CollectionLayout::new(self.collection_width, self.list_mode);
+        let offset = f32::from(self.scroll.0.borrow().base_handle.offset().y);
+        let first =
+            collection::first_visible_position(offset, list_layout.columns, list_layout.row_height);
+        let anchor = self
+            .visible
+            .get(first)
+            .and_then(|&index| self.entries.get(index))
+            .map(|entry| entry.path.clone());
+
+        self.stage_browse.generation = self.stage_browse.generation.wrapping_add(1);
+        let generation = self.stage_browse.generation;
+        self.stage_browse.loading = true;
+        self.stage_browse.appending = false;
+        self.stage_browse.error = None;
+
+        let task = cx.background_executor().spawn(async move {
+            crate::catalog_db::stage_browse_until(&paths, &config, &query, target)
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                if generation != this.stage_browse.generation || !this.stage {
+                    return;
+                }
+
+                this.stage_browse.loading = false;
+                match result {
+                    Ok(page) => {
+                        this.apply_stage_page(page, anchor, reset_scroll, list_layout.columns, cx);
+                    }
+                    Err(error) => {
+                        tracing::error!(
+                            operation = "stage_browse",
+                            reason = %error,
+                            "Stage page could not be loaded"
+                        );
+                        this.stage_browse.error = Some(error.clone());
+                        let message = if crate::i18n::english() {
+                            format!("Could not load the Stage queue: {error}")
+                        } else {
+                            format!("Не удалось загрузить очередь: {error}")
+                        };
+                        this.toasts.push_action(
+                            super::toasts::ToastKind::Error,
+                            message,
+                            super::toasts::ToastAction::RetryStage,
+                        );
+                    }
+                }
+
+                cx.notify();
+            });
+        })
+        .detach();
+
+        cx.notify();
+    }
+
+    fn apply_stage_page(
+        &mut self,
+        page: StagePage,
+        anchor: Option<std::path::PathBuf>,
+        reset_scroll: bool,
+        columns: usize,
+        cx: &mut Context<Self>,
+    ) {
+        self.release_previews(cx);
+        self.entries = page.entries;
+        self.visible = (0..self.entries.len()).collect();
+        self.stage_browse.total = page.total;
+        self.stage_browse.queue_total = page.queue_total;
+        self.stage_browse.has_more = page.has_more;
+        self.stage_browse.type_counts = page.type_counts;
+        self.stage_browse.error = None;
+        self.type_counts = page.type_counts;
+        self.tag_counts = catalog::tag_counts(&self.entries);
+        super::selection::prune(
+            &mut self.selection,
+            &mut self.selected,
+            &mut self.selection_anchor,
+            &self.visible,
+        );
+
+        if reset_scroll {
+            self.scroll.scroll_to_item(0, gpui::ScrollStrategy::Top);
+        } else if let Some(path) = anchor
+            && let Some(position) = self.entries.iter().position(|entry| entry.path == path)
+        {
+            self.scroll
+                .scroll_to_item(position / columns.max(1), gpui::ScrollStrategy::Top);
+        }
+
+        tracing::debug!(
+            operation = "stage_browse",
+            loaded = self.entries.len(),
+            total = self.stage_browse.total,
+            queue_total = self.stage_browse.queue_total,
+            has_more = self.stage_browse.has_more,
+            "Stage page applied"
+        );
+    }
+
+    /// Appends the next database page when the rendered range reaches the end.
+    pub(super) fn load_more_stage(&mut self, cx: &mut Context<Self>) {
+        if !self.native_catalog
+            || !self.stage
+            || self.stage_browse.loading
+            || self.stage_browse.appending
+            || !self.stage_browse.has_more
+            || self.entries.is_empty()
+        {
+            return;
+        }
+
+        let query = self.stage_query();
+        let config = self.settings.store.config().clone();
+        let paths = self.settings.store.paths().clone();
+        let generation = self.stage_browse.generation;
+        let offset = self.entries.len();
+        self.stage_browse.appending = true;
+
+        let task = cx.background_executor().spawn(async move {
+            crate::catalog_db::stage_browse(&paths, &config, &query, offset, PAGE_SIZE)
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                if generation != this.stage_browse.generation || !this.stage {
+                    return;
+                }
+
+                this.stage_browse.appending = false;
+                match result {
+                    Ok(page) => {
+                        let start = this.entries.len();
+                        this.entries.extend(page.entries);
+                        this.visible.extend(start..this.entries.len());
+                        this.stage_browse.total = page.total;
+                        this.stage_browse.queue_total = page.queue_total;
+                        this.stage_browse.has_more = page.has_more;
+                        this.stage_browse.type_counts = page.type_counts;
+                        this.type_counts = page.type_counts;
+                        this.tag_counts = catalog::tag_counts(&this.entries);
+                        tracing::debug!(
+                            operation = "stage_browse",
+                            loaded = this.entries.len(),
+                            total = this.stage_browse.total,
+                            has_more = this.stage_browse.has_more,
+                            "Stage page appended"
+                        );
+                    }
+                    Err(error) => {
+                        tracing::error!(
+                            operation = "stage_browse",
+                            reason = %error,
+                            "Next Stage page could not be loaded"
+                        );
+                        let message = if crate::i18n::english() {
+                            format!("Could not load more Stage files: {error}")
+                        } else {
+                            format!("Не удалось загрузить следующие файлы: {error}")
+                        };
+                        this.toasts.push_action(
+                            super::toasts::ToastKind::Error,
+                            message,
+                            super::toasts::ToastAction::RetryStage,
+                        );
+                    }
+                }
+
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn retry_stage(&mut self, cx: &mut Context<Self>) {
+        let target = self.entries.len().max(PAGE_SIZE);
+        self.start_stage_browse(target, false, cx);
     }
 
     pub(super) fn schedule_stage_search(
@@ -274,7 +558,7 @@ impl Gallery {
                     .text_size(px(32.5))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(rgb(TEXT))
-                    .child(self.entries.len().to_string()),
+                    .child(self.stage_queue_total().to_string()),
             )
             .child(
                 div()
