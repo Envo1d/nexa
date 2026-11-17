@@ -6,7 +6,9 @@ mod dialogs;
 mod disk_sync;
 mod i18n;
 mod indexing;
+mod library_metadata;
 mod logging;
+mod metadata_presets;
 mod operations;
 #[allow(dead_code)]
 mod preview_cache;

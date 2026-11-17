@@ -5,8 +5,8 @@
 //! is missing or empty. Library and Stage browsing mirror the reference page
 //! queries: filters and ordering are applied in SQL, pages are bounded and
 //! totals are reported for the current filter. Explicit indexing scans,
-//! favorite toggles and the reference Stage search-key backfill are the only
-//! writers.
+//! favorite toggles, metadata/distribution saves, preset writes and the
+//! reference Stage search-key backfill are the writers.
 
 use std::{
     collections::HashMap,
@@ -596,7 +596,7 @@ const STAGE_ELIGIBLE: &str = concat!(
 
 const STAGE_NEEDS_DISTRIBUTION: &str = " WHERE m.needs_distribution=1";
 
-fn open_write(paths: &Paths) -> Result<Connection, String> {
+pub(crate) fn open_write(paths: &Paths) -> Result<Connection, String> {
     if !paths.database.is_file() {
         return Err(format!(
             "{}: {}",
