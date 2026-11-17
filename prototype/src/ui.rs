@@ -1,4 +1,7 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::HashMap,
+    sync::{Arc, atomic::AtomicBool},
+};
 
 use gpui::{
     App, Context, Div, Entity, FocusHandle, ObjectFit, PathPromptOptions, Render, RenderImage,
@@ -11,6 +14,7 @@ mod background;
 mod collection;
 mod context_menu;
 mod details;
+mod disk_sync;
 mod distribution;
 mod duplicates;
 mod file_operations;
@@ -94,6 +98,10 @@ pub(super) struct Gallery {
     collection_width: f32,
     previews: HashMap<usize, Arc<RenderImage>>,
     thumbnails: crate::thumbnails::Thumbnails,
+    disk_sync_running: bool,
+    disk_sync_pending: bool,
+    disk_sync_allowed: Arc<AtomicBool>,
+    disk_sync_config: Option<crate::config::Config>,
     shell_background: Arc<RenderImage>,
     search: Entity<InputState>,
     stage_search: stage::SearchState,
@@ -255,6 +263,10 @@ impl Gallery {
             collection_width: 0.0,
             previews: HashMap::new(),
             thumbnails,
+            disk_sync_running: false,
+            disk_sync_pending: false,
+            disk_sync_allowed: Arc::new(AtomicBool::new(false)),
+            disk_sync_config: None,
             shell_background: background::shell_image(),
             search,
             stage_search: Default::default(),

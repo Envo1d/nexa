@@ -240,6 +240,14 @@ fn checked_root(root: &Path, kind: SourceKind, config: &Config) -> Result<PathBu
     Ok(root.components().collect())
 }
 
+/// Activates the Library source used by disk synchronization.
+pub(crate) fn activate_library_source(
+    connection: &mut Connection,
+    root: &Path,
+) -> Result<i64, String> {
+    activate_source(connection, root, now(), SourceKind::Library)
+}
+
 fn activate_source(
     connection: &mut Connection,
     root: &Path,

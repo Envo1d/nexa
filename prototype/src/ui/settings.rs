@@ -45,7 +45,7 @@ pub(super) enum SettingsAction {
 }
 
 pub(super) struct Settings {
-    store: Store,
+    pub(super) store: Store,
     cache: Arc<crate::preview_cache::PreviewCache>,
     cache_usage: Option<CacheUsage>,
     cache_clearing: bool,
@@ -209,6 +209,7 @@ impl Gallery {
                     storage = "gpui_settings",
                     "Settings saved to the active configuration"
                 );
+                self.request_disk_sync(cx);
             }
             Err(error) => self.settings_result(Err(error), "save_settings"),
         }
@@ -396,6 +397,7 @@ impl Gallery {
 
         let (sender, receiver) = async_channel::unbounded();
         let task = cx.background_executor().spawn(async move {
+            let _guard = crate::operations::lock()?;
             let mut last = ScanStatus::default();
             let mut failure = None;
 
@@ -449,6 +451,7 @@ impl Gallery {
                 self.settings.scan = status;
                 self.settings.message = None;
                 self.reload_catalog(cx);
+                self.request_disk_sync(cx);
             }
             Err(error) => {
                 self.settings.scan = ScanStatus {
@@ -463,7 +466,7 @@ impl Gallery {
         cx.notify();
     }
 
-    fn reload_catalog(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn reload_catalog(&mut self, cx: &mut Context<Self>) {
         let paths = self.settings.store.paths().clone();
         let config = self.settings.store.config().clone();
         let snapshot = crate::catalog_db::reload(&paths, &config);

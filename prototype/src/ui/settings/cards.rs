@@ -220,15 +220,16 @@ impl Gallery {
             );
         }
         content.child(self.settings_restore_preview(cx)).child(small(
-            crate::i18n::text("Копии сеанса GPUI: Библиотека и Входящие. Производственные JSON-копии Tauri, словарь, настройки и исходные файлы не включены. Экспорт метаданных не подходит для восстановления.")
+            crate::i18n::text("Резервная копия охватывает каталог Nexa: записи, словарь, пресеты и порядок файлов. Настройки, миниатюры и исходные файлы не включаются. Экспорт метаданных не подходит для восстановления.")
         ).py(px(16.)).px(px(20.)))
     }
     pub(super) fn settings_logs_card(&self, cx: &mut Context<Self>) -> Div {
         let card = card();
+        let path = self.settings.store.paths().logs.display().to_string();
 
         card.child(self.settings_action_row(
             "applicationLogs",
-            "logsMissing",
+            &path,
             "openLogs",
             true,
             SettingsAction::OpenLogs,
