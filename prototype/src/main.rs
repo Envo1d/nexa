@@ -3,9 +3,11 @@ mod catalog;
 mod catalog_db;
 mod config;
 mod dialogs;
+mod disk_sync;
 mod i18n;
 mod indexing;
 mod logging;
+mod operations;
 #[allow(dead_code)]
 mod preview_cache;
 mod previews;
@@ -138,6 +140,7 @@ fn main() {
                         gallery.auto_scan(cx);
                         gallery
                     });
+                    view.update(cx, |gallery, cx| gallery.request_disk_sync(cx));
                     cx.new(|cx| Root::new(view, window, cx))
                 },
             );

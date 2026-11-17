@@ -160,7 +160,7 @@ pub(super) fn save(
                     Ok(false) if Instant::now() < deadline => continue,
                     Ok(false) => {
                         tracing::warn!(
-                            operation = "session_backup_export",
+                            operation = "dialog_fullscreen_restore",
                             "Fullscreen restoration timed out; retaining save result"
                         );
                         break;

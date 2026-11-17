@@ -828,6 +828,8 @@
   "Восстановить каталог": "Restore catalog",
   "Замена текущего каталога резервной копией Nexa. Перед заменой автоматически сохраняется страховочная копия. Оригиналы файлов не изменяются.": "Replace the current catalog from a Nexa catalog backup. A safety copy is saved automatically before replacement. Original files are not changed.",
   "Выбрать копию…": "Choose backup…",
+  "Выбрать резервную копию каталога Nexa": "Choose a Nexa catalog backup",
+  "Резервная копия охватывает каталог Nexa: записи, словарь, пресеты и порядок файлов. Настройки, миниатюры и исходные файлы не включаются. Экспорт метаданных не подходит для восстановления.": "The backup covers the Nexa catalog: records, taxonomy, presets and file order. Settings, thumbnails and original files are excluded. Metadata export cannot be restored.",
   "В копии файлов: {count}": "Backup contains {count} files",
   "Сначала отключите и сохраните синхронизацию с диском и автоматическое сканирование. Укажите и сохраните исходные активные папки библиотеки и Stage из списка выше. Версия базы должна быть совместима. Восстанавливается весь каталог: более новая разметка будет заменена.": "Disable and save Sync with disk and automatic scanning first. Set and save the original active Library/Stage folders shown above. Backups require a compatible database version. This restores the entire catalog; newer annotations will be replaced.",
   "Я понимаю, что текущий каталог будет полностью заменён этой резервной копией.": "I understand that this will replace the entire current catalog with this backup.",

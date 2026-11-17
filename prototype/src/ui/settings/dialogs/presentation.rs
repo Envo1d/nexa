@@ -175,8 +175,8 @@ impl Gallery {
         let Some(preview) = &self.settings.workflow.preview else {
             return div();
         };
-        let count = preview.snapshot.library.len() + preview.snapshot.incoming.len();
-        let stamp = chrono::DateTime::from_timestamp_millis(preview.snapshot.created_at)
+        let count = preview.media_count;
+        let stamp = chrono::DateTime::from_timestamp_millis(preview.created_at as i64)
             .map(|stamp| {
                 stamp
                     .with_timezone(&chrono::Local)
@@ -200,7 +200,7 @@ impl Gallery {
             .child(small(stamp).my(px(12.)))
             .child(small(preview.path.display().to_string()).my(px(12.)));
 
-        for root in preview.snapshot.roots.iter().flatten() {
+        for root in &preview.roots {
             panel = panel.child(small(format!("• {root}")).my(px(6.)));
         }
 
@@ -223,7 +223,7 @@ impl Gallery {
                     }),
             )
             .child(crate::i18n::text(
-                "Я понимаю, что текущие записи сеанса будут заменены.",
+                "Я понимаю, что текущий каталог будет полностью заменён этой резервной копией.",
             ))
             .on_click(cx.listener(|this, _, _, cx| {
                 if !this.dialog_open {
@@ -256,7 +256,7 @@ impl Gallery {
                     .on_click(cx.listener(|this, _, _, cx| this.settings_restore(cx))),
             );
 
-        panel.child(small(crate::i18n::text("Восстановление заменяет записи Библиотеки и Входящих только в текущем сеансе GPUI. Настройки, словарь и исходные файлы не восстанавливаются. Перед заменой создаётся защитная копия.")).my(px(12.)))
+        panel.child(small(crate::i18n::text("Сначала отключите и сохраните синхронизацию с диском и автоматическое сканирование. Укажите и сохраните исходные активные папки библиотеки и Stage из списка выше. Версия базы должна быть совместима. Восстанавливается весь каталог: более новая разметка будет заменена.")).my(px(12.)))
             .child(confirmation)
             .child(footer)
     }

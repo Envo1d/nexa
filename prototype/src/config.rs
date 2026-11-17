@@ -150,6 +150,18 @@ impl Default for Config {
     }
 }
 
+impl Config {
+    pub(crate) fn same_disk_structure(&self, other: &Self) -> bool {
+        self.sync_structure == other.sync_structure
+            && self.library_path == other.library_path
+            && self.copyright_directory == other.copyright_directory
+            && self.artist_directory == other.artist_directory
+            && self.character_separator == other.character_separator
+            && self.video_subfolder == other.video_subfolder
+            && self.gif_subfolder == other.gif_subfolder
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct Paths {
     pub(crate) config: PathBuf,

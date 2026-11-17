@@ -42,14 +42,6 @@ impl Workflow {
 }
 
 impl Gallery {
-    fn settings_snapshot(&self) -> backup::Snapshot {
-        backup::Snapshot::new(
-            self.settings.paths.clone(),
-            self.entries.clone(),
-            self.inactive_workspace.entries.clone(),
-        )
-    }
-
     pub(in crate::ui) fn settings_browse(
         &mut self,
         section: usize,
@@ -102,29 +94,30 @@ impl Gallery {
         }
         self.dialog_open = true;
         self.settings.message = None;
-        let snapshot = self.settings_snapshot();
+        let paths = self.settings.store.paths().clone();
         let directory = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
             .unwrap_or_default();
         let name = format!(
-            "nexa-gpui-{}-{}.json",
-            if portable { "metadata" } else { "session" },
+            "nexa-{}-{}.json",
+            if portable { "metadata" } else { "catalog" },
             chrono::Utc::now().format("%Y-%m-%d-%H-%M-%S")
         );
         let prompt = crate::dialogs::save(window, cx, directory, name);
         tracing::info!(
-            operation = "session_backup_export",
+            operation = "catalog_export",
             portable,
-            "Export destination requested"
+            "Catalog export destination requested"
         );
         cx.spawn(async move |this, cx| {
             let result = match prompt.await {
                 Ok(Some(path)) => {
                     cx.background_executor()
                         .spawn(async move {
-                            backup::write(&path, &snapshot, portable).map(|_| {
-                                crate::i18n::text("Копия сеанса GPUI сохранена. Производственный каталог не затронут.")
-                                    .to_owned()
+                            let _guard = crate::operations::lock()?;
+                            backup::export(&paths, &path, portable).map(|_| {
+                                crate::i18n::text("Сохранено: {path}")
+                                    .replace("{path}", &path.to_string_lossy())
                             })
                         })
                         .await
@@ -134,7 +127,7 @@ impl Gallery {
             };
             let _ = this.update(cx, |this, cx| {
                 this.dialog_open = false;
-                this.settings_result(result, "session_backup_export");
+                this.settings_result(result, "catalog_export");
                 cx.notify();
             });
         })
@@ -160,9 +153,9 @@ impl Gallery {
                 files: true,
                 directories: false,
                 multiple: false,
-                prompt: Some(crate::i18n::text("Выбрать JSON-копию сеанса GPUI").into()),
+                prompt: Some(crate::i18n::text("Выбрать резервную копию каталога Nexa").into()),
             },
-            "session_backup_inspect",
+            "catalog_backup_inspect",
         );
         cx.spawn(async move |this, cx| {
             let result = match prompt.await {
@@ -183,12 +176,12 @@ impl Gallery {
                     Ok(preview) => {
                         this.settings.workflow.preview = preview;
                         tracing::info!(
-                            operation = "session_backup_inspect",
+                            operation = "catalog_backup_inspect",
                             selected = this.settings.workflow.preview.is_some(),
-                            "Backup inspection completed"
+                            "Catalog backup inspection completed"
                         );
                     }
-                    Err(error) => this.settings_result(Err(error), "session_backup_inspect"),
+                    Err(error) => this.settings_result(Err(error), "catalog_backup_inspect"),
                 }
                 cx.notify();
             });
@@ -204,17 +197,17 @@ impl Gallery {
             return;
         };
         self.dialog_open = true;
-        let current = self.settings_snapshot();
-        let backups = self.settings.store.paths().backups();
-        tracing::info!(
-            operation = "session_backup_restore",
-            "Session restore started"
-        );
+        let paths = self.settings.store.paths().clone();
+        let config = self.settings.store.config().clone();
+        tracing::info!(operation = "catalog_restore", "Catalog restore started");
         cx.spawn(async move |this, cx| {
             let (preview, result) = cx
                 .background_executor()
                 .spawn(async move {
-                    let result = backup::prepare_restore(&preview, &current, &backups);
+                    let result = match crate::operations::lock() {
+                        Ok(_guard) => backup::restore(&paths, &config, &preview),
+                        Err(error) => Err(error),
+                    };
                     (preview, result)
                 })
                 .await;
@@ -222,37 +215,16 @@ impl Gallery {
                 this.dialog_open = false;
                 match result {
                     Ok(path) => {
-                        this.release_previews(cx);
-                        this.entries = preview.snapshot.library;
-                        this.inactive_workspace.entries = preview.snapshot.incoming;
-                        this.inactive_workspace.previews.clear();
-                        this.inactive_workspace.selected = None;
-                        this.inactive_workspace.selection.clear();
-                        this.inactive_workspace.selection_anchor = None;
-                        this.selected = None;
-                        this.selection.clear();
-                        this.selection_anchor = None;
-                        this.tag_counts = crate::catalog::tag_counts(&this.entries);
-                        this.refilter(true, cx);
                         this.settings.workflow.confirmed = false;
-                        this.settings_result(
-                            Ok(if crate::i18n::english() {
-                                format!(
-                                    "Session catalog restored. Safety backup: {}",
-                                    path.display()
-                                )
-                            } else {
-                                format!(
-                                    "Каталог сеанса восстановлен. Защитная копия: {}",
-                                    path.display()
-                                )
-                            }),
-                            "session_backup_restore",
-                        );
+                        this.reload_catalog(cx);
+                        let message =
+                            crate::i18n::text("Каталог восстановлен. Страховочная копия: {path}")
+                                .replace("{path}", &path.to_string_lossy());
+                        this.settings_result(Ok(message), "catalog_restore");
                     }
                     Err(error) => {
                         this.settings.workflow.preview = Some(preview);
-                        this.settings_result(Err(error), "session_backup_restore");
+                        this.settings_result(Err(error), "catalog_restore");
                     }
                 }
                 cx.notify();
