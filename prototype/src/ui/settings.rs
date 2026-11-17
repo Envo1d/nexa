@@ -230,8 +230,13 @@ impl Gallery {
                 self.apply_interface_preferences(window, cx);
                 self.settings.message = None;
                 self.library_signature.clear();
-                if self.native_library && !self.stage {
-                    self.retry_library(cx);
+                self.stage_browse.signature.clear();
+                if self.native_catalog {
+                    if self.stage {
+                        self.retry_stage(cx);
+                    } else {
+                        self.retry_library(cx);
+                    }
                 }
                 tracing::info!(
                     operation = "save_settings",

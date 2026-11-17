@@ -36,7 +36,7 @@ impl Gallery {
     /// Applies a Library filter change. Native catalogs query the database
     /// instead of filtering a previously loaded collection.
     pub(super) fn refilter_library_native(&mut self, scroll: Option<bool>, cx: &mut Context<Self>) {
-        if self.stage || !self.native_library {
+        if self.stage || !self.native_catalog {
             return;
         }
         let config = self.settings.store.config().clone();
@@ -67,7 +67,7 @@ impl Gallery {
         reset_scroll: bool,
         cx: &mut Context<Self>,
     ) {
-        if !self.native_library || self.stage {
+        if !self.native_catalog || self.stage {
             return;
         }
 
@@ -178,7 +178,7 @@ impl Gallery {
 
     /// Appends the next database page when the rendered range reaches the end.
     pub(super) fn load_more_library(&mut self, cx: &mut Context<Self>) {
-        if !self.native_library
+        if !self.native_catalog
             || self.stage
             || self.library_loading
             || self.library_appending
@@ -256,7 +256,7 @@ impl Gallery {
     }
 
     fn refresh_library_after_write(&mut self, cx: &mut Context<Self>) {
-        if self.stage || !self.native_library {
+        if self.stage || !self.native_catalog {
             return;
         }
         let target = self.entries.len().max(PAGE_SIZE);
@@ -346,7 +346,9 @@ impl Gallery {
         self.images_only = false;
         self.tagged_only = false;
         self.hide_untagged = false;
-        self.sort = SortMode::Newest;
+        if !self.stage {
+            self.sort = SortMode::Newest;
+        }
 
         if self.stage {
             self.stage_search.clear();

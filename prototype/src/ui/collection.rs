@@ -71,8 +71,16 @@ impl Gallery {
             || self.images_only
             || self.tagged_only
             || self.hide_untagged;
-        let library_loading = self.library_loading && !self.stage;
-        let library_error = (!self.stage).then(|| self.library_error.clone()).flatten();
+        let collection_loading = if self.stage {
+            self.stage_browse.loading
+        } else {
+            self.library_loading
+        };
+        let collection_error = if self.stage {
+            self.stage_browse.error.clone()
+        } else {
+            self.library_error.clone()
+        };
         let offset = f32::from(self.scroll.0.borrow().base_handle.offset().y);
         let viewport_height = f32::from(self.collection_bounds.size.height);
         let show_back_to_top =
@@ -89,9 +97,13 @@ impl Gallery {
             "media-grid",
             rows,
             cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-                if this.library_has_more
-                    && !this.stage
-                    && range.end + layout.columns >= this.visible.len()
+                if this.stage {
+                    if this.stage_browse.has_more
+                        && range.end + layout.columns >= this.visible.len()
+                    {
+                        this.load_more_stage(cx);
+                    }
+                } else if this.library_has_more && range.end + layout.columns >= this.visible.len()
                 {
                     this.load_more_library(cx);
                 }
@@ -169,19 +181,27 @@ impl Gallery {
             }))
             .child(list)
             .when(rows == 0, |view| {
-                let heading = if library_loading {
+                let heading = if collection_loading {
                     crate::i18n::text("Чтение файлов…")
-                } else if library_error.is_some() {
-                    crate::i18n::text("Не удалось загрузить библиотеку")
+                } else if collection_error.is_some() {
+                    if self.stage {
+                        crate::i18n::text("Не удалось загрузить очередь")
+                    } else {
+                        crate::i18n::text("Не удалось загрузить библиотеку")
+                    }
                 } else if self.stage {
                     crate::i18n::text("Входящие файлы не найдены")
                 } else {
                     crate::i18n::text("Файлы не найдены")
                 };
-                let body = if let Some(error) = library_error.clone() {
+                let body = if let Some(error) = collection_error.clone() {
                     error
-                } else if library_loading {
-                    crate::i18n::text("Подождите, библиотека загружается.").to_owned()
+                } else if collection_loading {
+                    if self.stage {
+                        crate::i18n::text("Подождите, очередь загружается.").to_owned()
+                    } else {
+                        crate::i18n::text("Подождите, библиотека загружается.").to_owned()
+                    }
                 } else if filtered {
                     crate::i18n::text("Попробуйте изменить поиск или сбросить фильтры.").to_owned()
                 } else if self.stage {
@@ -210,10 +230,10 @@ impl Gallery {
                                 .child(heading),
                         )
                         .child(div().max_w(px(360.0)).text_size(px(12.0)).child(body))
-                        .when(library_error.is_some(), |view| {
+                        .when(collection_error.is_some(), |view| {
                             view.child(
                                 control(
-                                    "retry-library",
+                                    "retry-collection",
                                     crate::i18n::text("Повторить"),
                                     "reset",
                                     false,
@@ -222,13 +242,17 @@ impl Gallery {
                                 .justify_center()
                                 .on_click(cx.listener(
                                     |this, _, _, cx| {
-                                        this.retry_library(cx);
+                                        if this.stage {
+                                            this.retry_stage(cx);
+                                        } else {
+                                            this.retry_library(cx);
+                                        }
                                     },
                                 )),
                             )
                         })
                         .when(
-                            filtered && library_error.is_none() && !library_loading,
+                            filtered && collection_error.is_none() && !collection_loading,
                             |view| {
                                 view.child(
                                     control(

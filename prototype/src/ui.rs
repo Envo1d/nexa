@@ -84,6 +84,7 @@ pub(super) struct Gallery {
     taxonomy_open: bool,
     taxonomy: taxonomy::Editor,
     stage: bool,
+    stage_browse: stage::Browse,
     inactive_workspace: stage::Workspace,
     selection: std::collections::BTreeSet<usize>,
     selection_anchor: Option<usize>,
@@ -92,7 +93,7 @@ pub(super) struct Gallery {
     collection_bounds: gpui::Bounds<gpui::Pixels>,
     entries: Vec<Entry>,
     tag_counts: Vec<(String, usize)>,
-    native_library: bool,
+    native_catalog: bool,
     library_dictionary: Option<crate::catalog_db::Dictionary>,
     library_total: usize,
     library_has_more: bool,
@@ -212,10 +213,15 @@ impl Gallery {
             }
         });
         let demo_catalog = catalog_seed.is_none();
-        let native_library = !demo_catalog;
+        let native_catalog = !demo_catalog;
         let initial_config = store.config().clone();
-        let library_signature = if native_library {
+        let library_signature = if native_catalog {
             crate::catalog_db::BrowseQuery::default().signature(&initial_config)
+        } else {
+            String::new()
+        };
+        let stage_signature = if native_catalog {
+            crate::catalog_db::StageQuery::default().signature(&initial_config)
         } else {
             String::new()
         };
@@ -228,10 +234,15 @@ impl Gallery {
             library_type_counts,
             library_tags,
             library_has_more,
+            stage_total,
+            stage_queue_total,
+            stage_type_counts,
+            stage_has_more,
         ) = match catalog_seed {
             Some(snapshot) => {
                 let total = snapshot.library_total;
                 let has_more = total > snapshot.library.len();
+                let stage_has_more = snapshot.incoming_total > snapshot.incoming.len();
                 (
                     snapshot.library,
                     snapshot.incoming,
@@ -241,6 +252,10 @@ impl Gallery {
                     snapshot.library_type_counts,
                     snapshot.library_tags,
                     has_more,
+                    snapshot.incoming_total,
+                    snapshot.incoming_queue_total,
+                    snapshot.incoming_type_counts,
+                    stage_has_more,
                 )
             }
             None => {
@@ -248,14 +263,25 @@ impl Gallery {
                 let total = entries.len();
                 let videos = entries.iter().filter(|entry| entry.video).count();
                 let tags = catalog::tag_counts(&entries);
+                let incoming = catalog::incoming_demo_entries();
+                let incoming_total = incoming.len();
+                let incoming_videos = incoming.iter().filter(|entry| entry.video).count();
                 (
                     entries,
-                    catalog::incoming_demo_entries(),
+                    incoming,
                     None,
                     None,
                     total,
                     [total, videos, total - videos],
                     tags,
+                    false,
+                    incoming_total,
+                    incoming_total,
+                    [
+                        incoming_total,
+                        incoming_videos,
+                        incoming_total - incoming_videos,
+                    ],
                     false,
                 )
             }
@@ -309,6 +335,14 @@ impl Gallery {
             taxonomy_open: false,
             taxonomy: taxonomy::Editor::new(window, cx),
             stage: false,
+            stage_browse: stage::Browse {
+                total: stage_total,
+                queue_total: stage_queue_total,
+                type_counts: stage_type_counts,
+                has_more: stage_has_more,
+                signature: stage_signature,
+                ..Default::default()
+            },
             inactive_workspace: stage::Workspace::incoming(incoming_entries),
             selection: Default::default(),
             selection_anchor: None,
@@ -317,7 +351,7 @@ impl Gallery {
             collection_bounds: Default::default(),
             entries,
             tag_counts,
-            native_library,
+            native_catalog,
             library_dictionary,
             library_total,
             library_has_more,
@@ -415,8 +449,12 @@ impl Gallery {
         self.marquee = None;
         self.search_suggestions.active = None;
         self.refresh_search_catalog();
-        if !self.stage && self.native_library {
+        if !self.stage && self.native_catalog {
             self.refilter_library_native(scroll, cx);
+            return;
+        }
+        if self.stage && self.native_catalog {
+            self.refilter_stage_native(scroll, cx);
             return;
         }
         let layout = layout::CollectionLayout::new(self.collection_width, self.list_mode);

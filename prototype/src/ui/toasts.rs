@@ -25,6 +25,7 @@ pub(super) enum ToastKind {
 pub(super) enum ToastAction {
     RetryDiskSync,
     RetryLibrary,
+    RetryStage,
     OpenIndexing,
 }
 
@@ -230,9 +231,9 @@ impl Gallery {
 
                 if let Some(action) = action {
                     let label = match action {
-                        ToastAction::RetryDiskSync | ToastAction::RetryLibrary => {
-                            crate::i18n::text("Повторить")
-                        }
+                        ToastAction::RetryDiskSync
+                        | ToastAction::RetryLibrary
+                        | ToastAction::RetryStage => crate::i18n::text("Повторить"),
                         ToastAction::OpenIndexing => crate::i18n::text("Открыть"),
                     };
                     card = card.child(
@@ -254,6 +255,7 @@ impl Gallery {
                                 match action {
                                     ToastAction::RetryDiskSync => this.request_disk_sync(cx),
                                     ToastAction::RetryLibrary => this.retry_library(cx),
+                                    ToastAction::RetryStage => this.retry_stage(cx),
                                     ToastAction::OpenIndexing => {
                                         this.open_settings_at(3, window, cx)
                                     }
