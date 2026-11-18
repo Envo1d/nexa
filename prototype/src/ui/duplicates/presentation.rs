@@ -7,8 +7,6 @@ use crate::ui::{
 };
 
 const EXPLANATION: &str = "Поиск среди проиндексированных файлов Main и Stage. Точные совпадения проверяются по SHA-256, похожие изображения — по превью. Файлы и метаданные сохраняются независимо до выбранного вами действия.";
-const DEMO: &str =
-    "Демонстрационные данные · поиск, отметки и действия действуют только в этом сеансе.";
 
 fn muted(text: impl Into<String>) -> Div {
     div()
@@ -92,16 +90,9 @@ impl Gallery {
 
     pub(super) fn duplicates_controls(&self, cx: &mut Context<Self>) -> Div {
         let state = &self.duplicates;
-        let progress = state.processed * 100 / state.pairs.len();
-        let status = if state.running {
-            crate::i18n::text("Поиск…")
-        } else if state.stopped {
-            crate::i18n::text("Остановлено · неполные результаты")
-        } else if state.saved_at.is_some() {
-            crate::i18n::text("Поиск завершён")
-        } else {
-            crate::i18n::text("Готово к поиску")
-        };
+        let progress = state.progress();
+        let status = state.status_text();
+        let busy = state.busy();
         let actions = div()
             .flex()
             .flex_wrap()
@@ -109,13 +100,13 @@ impl Gallery {
             .child(
                 action(
                     "duplicate-scan",
-                    if state.saved_at.is_some() {
+                    if state.has_results() {
                         crate::i18n::text("Обновить результаты")
                     } else {
                         crate::i18n::text("Проверить Main и Stage")
                     },
                     "search",
-                    !state.running,
+                    !busy,
                     true,
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.scan_duplicates(cx))),
@@ -134,7 +125,7 @@ impl Gallery {
                             this.duplicates.stopped = true;
                             tracing::info!(
                                 operation = "duplicate_scan",
-                                "Demo search stop requested"
+                                "Duplicate search stop requested"
                             );
                             cx.notify();
                         }
@@ -142,7 +133,7 @@ impl Gallery {
                 )
             });
 
-        let status_icon = if state.saved_at.is_some() && !state.stopped {
+        let status_icon = if state.has_results() && !state.stopped {
             "circle-check"
         } else {
             "info"
@@ -201,23 +192,19 @@ impl Gallery {
                     .justify_between()
                     .text_size(px(11.0))
                     .text_color(rgb(MUTED))
-                    .child(if crate::i18n::english() {
-                        format!(
-                            "Processed {} of {} files",
-                            state.processed * 2,
-                            state.pairs.len() * 2
-                        )
-                    } else {
-                        format!(
-                            "Обработано {} из {} файлов",
-                            state.processed * 2,
-                            state.pairs.len() * 2
-                        )
+                    .child({
+                        let (processed, total) = state.scanned();
+
+                        if crate::i18n::english() {
+                            format!("Processed {processed} of {total} files")
+                        } else {
+                            format!("Обработано {processed} из {total} файлов")
+                        }
                     })
                     .child(if crate::i18n::english() {
-                        format!("Reviewed: {}", state.processed * 2)
+                        format!("Reviewed: {}", state.reviewed())
                     } else {
-                        format!("Проверено: {}", state.processed * 2)
+                        format!("Проверено: {}", state.reviewed())
                     }),
             );
 
@@ -232,30 +219,34 @@ impl Gallery {
             .border_b_1()
             .border_color(rgb(LINE))
             .child(muted(crate::i18n::text(EXPLANATION)).max_w(px(950.0)))
-            .child(muted(crate::i18n::text(DEMO)).text_size(px(11.0)).text_color(rgb(ACCENT)))
+            .child(
+                muted(state.storage_note())
+                    .text_size(px(11.0))
+                    .text_color(rgb(ACCENT)),
+            )
             .child(actions)
             .when_some(state.saved_at.clone().filter(|_| !state.running), |view, date| {
                 view.child(muted(if crate::i18n::english() { format!("Saved search: {date}. Refresh to check new or changed indexed files.") } else { format!("Сохранённый поиск: {date}. Обновите для проверки новых или изменённых проиндексированных файлов.") }))
             })
             .child(scan_card)
-            .when(!state.rejected.is_empty() || state.last_rejected.is_some(), |view| {
+            .when(!state.rejected.is_empty() || state.has_last_rejected() || state.rejected_count() > 0, |view| {
                 view.child(
                     div()
                         .flex()
                         .items_center()
                         .gap_2()
                         .child(icon("check").size(px(15.0)))
-                        .child(muted(if crate::i18n::english() { format!("Content pairs excluded: {}", state.rejected.len()) } else { format!("Исключено пар по содержимому: {}", state.rejected.len()) }))
+                        .child(muted(if crate::i18n::english() { format!("Content pairs excluded: {}", state.rejected_count()) } else { format!("Исключено пар по содержимому: {}", state.rejected_count()) }))
                         .child(div().flex_1())
-                        .when(state.last_rejected.is_some(), |view| {
+                        .when(state.has_last_rejected(), |view| {
                             view.child(
-                                action("duplicate-undo", crate::i18n::text("Отменить последнее исключение"), "reset", !state.running, false)
+                                action("duplicate-undo", crate::i18n::text("Отменить последнее исключение"), "reset", !state.busy(), false)
                                     .on_click(cx.listener(|this, _, _, cx| this.review_duplicate(true, cx))),
                             )
                         }),
                 )
             })
-            .when_some(state.message.clone(), |view, message| {
+            .when_some(state.feedback(), |view, message| {
                 view.child(muted(message).text_color(rgb(ACCENT)))
             });
 
@@ -310,6 +301,12 @@ impl Gallery {
         let state = &self.duplicates;
         let compact = f32::from(window.viewport_size().width) < 950.0;
         let count = state.count(state.exact);
+        let mut mode_pairs = state
+            .pairs
+            .iter()
+            .filter(|pair| pair.exact == state.exact && state.available(pair))
+            .collect::<Vec<_>>();
+        mode_pairs.sort_by_key(|pair| pair.distance);
         let results = div()
             .id("duplicate-results")
             .w(px(if compact { 190.0 } else { 280.0 }))
@@ -359,83 +356,71 @@ impl Gallery {
                         }),
                 )
             })
-            .children(
-                state
-                    .pairs
-                    .iter()
-                    .filter(|pair| pair.exact == state.exact && state.available(pair))
-                    .map(|pair| {
-                        let id = pair.id;
-                        let active = state.selected == Some(id);
-                        button(("duplicate-pair", id), "")
-                            .w_full()
+            .children(mode_pairs.into_iter().map(|pair| {
+                let id = pair.id;
+                let active = state.selected == Some(id);
+                button(("duplicate-pair", id), "")
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap(px(6.0))
+                    .p(px(12.0))
+                    .mb(px(8.0))
+                    .rounded(px(10.0))
+                    .text_size(px(12.0))
+                    .keyboard_focus(true)
+                    .when(active, |view| {
+                        view.bg(rgb(0x2a203d)).border_color(rgb(0x60477e))
+                    })
+                    .child(
+                        div()
                             .flex()
-                            .flex_col()
-                            .items_start()
+                            .items_center()
                             .gap(px(6.0))
-                            .p(px(12.0))
-                            .mb(px(8.0))
-                            .rounded(px(10.0))
-                            .text_size(px(12.0))
-                            .keyboard_focus(true)
-                            .when(active, |view| {
-                                view.bg(rgb(0x2a203d)).border_color(rgb(0x60477e))
-                            })
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(6.0))
-                                    .text_size(px(10.0))
-                                    .text_color(rgb(ACCENT))
-                                    .child(
-                                        icon(if pair.exact { "copy" } else { "image" })
-                                            .size(px(14.0)),
+                            .text_size(px(10.0))
+                            .text_color(rgb(ACCENT))
+                            .child(icon(if pair.exact { "copy" } else { "image" }).size(px(14.0)))
+                            .child(crate::i18n::text("Библиотека"))
+                            .child(icon("arrow").size(px(12.0)))
+                            .child(crate::i18n::text("Входящие")),
+                    )
+                    .child(
+                        div()
+                            .font_weight(FontWeight::BOLD)
+                            .child(pair.versions[0].entry.details.filename.clone()),
+                    )
+                    .child(muted(pair.versions[1].entry.details.filename.clone()))
+                    .child(
+                        div()
+                            .w_full()
+                            .border_t_1()
+                            .border_color(rgb(LINE))
+                            .pt(px(8.0))
+                            .text_size(px(10.0))
+                            .text_color(rgb(MUTED))
+                            .child(if pair.exact {
+                                crate::i18n::text("Точные совпадения").into()
+                            } else {
+                                if crate::i18n::english() {
+                                    format!("Similar images · Hash distance: {}/63", pair.distance)
+                                } else {
+                                    format!(
+                                        "Похожие изображения · Расстояние хешей: {}/63",
+                                        pair.distance
                                     )
-                                    .child(crate::i18n::text("Библиотека"))
-                                    .child(icon("arrow").size(px(12.0)))
-                                    .child(crate::i18n::text("Входящие")),
-                            )
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::BOLD)
-                                    .child(pair.versions[0].entry.details.filename.clone()),
-                            )
-                            .child(muted(pair.versions[1].entry.details.filename.clone()))
-                            .child(
-                                div()
-                                    .w_full()
-                                    .border_t_1()
-                                    .border_color(rgb(LINE))
-                                    .pt(px(8.0))
-                                    .text_size(px(10.0))
-                                    .text_color(rgb(MUTED))
-                                    .child(if pair.exact {
-                                        crate::i18n::text("Точные совпадения").into()
-                                    } else {
-                                        if crate::i18n::english() {
-                                            format!(
-                                                "Similar images · Hash distance: {}/63",
-                                                pair.distance
-                                            )
-                                        } else {
-                                            format!(
-                                                "Похожие изображения · Расстояние хешей: {}/63",
-                                                pair.distance
-                                            )
-                                        }
-                                    }),
-                            )
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.duplicates.selected = Some(id);
-                                this.duplicates.confirmation = None;
-                                this.duplicates
-                                    .comparison_scroll
-                                    .set_offset(gpui::point(px(0.0), px(0.0)));
-                                cx.notify();
-                            }))
-                    }),
-            );
+                                }
+                            }),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.duplicates.selected = Some(id);
+                        this.duplicates.confirmation = None;
+                        this.duplicates
+                            .comparison_scroll
+                            .set_offset(gpui::point(px(0.0), px(0.0)));
+                        cx.notify();
+                    }))
+            }));
         let comparison = div()
             .id("duplicate-comparison")
             .flex_1()
@@ -459,15 +444,15 @@ impl Gallery {
                 .child(div().flex().gap(px(20.0)).mb(px(20.0)).when(compact, |view| view.flex_col())
                     .children(pair.versions.iter().enumerate().map(|(side, version)| self.duplicate_version(version, side, compact, window, cx))))
                 .child(div().flex().flex_wrap().justify_between().gap_3()
-                    .when(!pair.exact, |view| view.child(action("duplicate-reject", crate::i18n::text("Не похоже"), "close", !state.running, false)
+                    .when(!pair.exact, |view| view.child(action("duplicate-reject", crate::i18n::text("Не похоже"), "close", !state.busy(), false)
                         .on_click(cx.listener(|this, _, _, cx| this.review_duplicate(false, cx)))))
-                    .child(action("duplicate-replace", crate::i18n::text("Заменить Main этой версией из Stage…"), "copy", !state.running, true)
+                    .when(state.can_replace(), |view| view.child(action("duplicate-replace", crate::i18n::text("Заменить Main этой версией из Stage…"), "copy", !state.busy(), true)
                         .on_click(cx.listener(|this, _, _, cx| {
                             if !this.duplicates.running {
                                 this.duplicates.confirmation = Some(Action::Replace);
                                 cx.notify();
                             }
-                        }))))
+                        })))))
                 .when_some(state.confirmation, |view, action_kind| view.child(self.duplicate_confirmation(action_kind, cx)))
         } else {
             comparison.child(
@@ -711,38 +696,103 @@ impl Gallery {
     }
 
     fn duplicate_confirmation(&self, action_kind: Action, cx: &mut Context<Self>) -> Div {
-        let label = match action_kind {
-            Action::Delete(side) => {
-                if crate::i18n::english() {
-                    format!(
-                        "Remove demo version {} from the results?",
-                        if side == 0 { "Main" } else { "Stage" }
-                    )
-                } else {
-                    format!(
-                        "Удалить демонстрационную версию {} из результатов?",
-                        if side == 0 { "Main" } else { "Stage" }
-                    )
+        let demo = self.duplicates.demo;
+        let label = if demo {
+            match action_kind {
+                Action::Delete(side) => {
+                    if crate::i18n::english() {
+                        format!(
+                            "Remove demo version {} from the results?",
+                            if side == 0 { "Main" } else { "Stage" }
+                        )
+                    } else {
+                        format!(
+                            "Удалить демонстрационную версию {} из результатов?",
+                            if side == 0 { "Main" } else { "Stage" }
+                        )
+                    }
+                }
+                Action::Replace => {
+                    crate::i18n::text("Заменить демонстрационную версию Main версией Stage?").into()
                 }
             }
-            Action::Replace => {
-                crate::i18n::text("Заменить демонстрационную версию Main версией Stage?").into()
+        } else {
+            match action_kind {
+                Action::Delete(side) => {
+                    if crate::i18n::english() {
+                        format!(
+                            "Remove {} from the duplicate results?",
+                            if side == 0 {
+                                "the Library version"
+                            } else {
+                                "the Incoming version"
+                            }
+                        )
+                    } else {
+                        format!(
+                            "Убрать {} из результатов поиска дублей?",
+                            if side == 0 {
+                                "версию библиотеки"
+                            } else {
+                                "версию входящих"
+                            }
+                        )
+                    }
+                }
+                Action::Replace => crate::i18n::text(
+                    "Заменить версию Main версией Stage? Файл Main будет заменён на диске.",
+                )
+                .into(),
             }
         };
-        div().flex().flex_col().gap_3().p_4().mt_4().rounded_lg().border_1().border_color(rgb(0x60477e)).bg(rgb(SURFACE))
-            .child(label).child(muted(crate::i18n::text("Действие применяется только к демонстрационным результатам. Реальные файлы и каталог не изменяются.")))
-            .child(div().flex().gap_2()
-                .child(action("duplicate-confirm", crate::i18n::text("Подтвердить"), "check", !self.duplicates.running, true)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        if this.duplicates.confirm() {
-                            tracing::info!(operation = "duplicate_action", storage = "demo_session", "Confirmed demo duplicate action completed");
+        let detail = if demo {
+            crate::i18n::text(
+                "Действие применяется только к демонстрационным результатам. Реальные файлы и каталог не изменяются.",
+            )
+        } else {
+            crate::i18n::text(
+                "Замена использует журналируемый процесс и резервную копию. Удаление из результатов не удаляет оригинал.",
+            )
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .p_4()
+            .mt_4()
+            .rounded_lg()
+            .border_1()
+            .border_color(rgb(0x60477e))
+            .bg(rgb(SURFACE))
+            .child(label)
+            .child(muted(detail))
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(
+                        action(
+                            "duplicate-confirm",
+                            crate::i18n::text("Подтвердить"),
+                            "check",
+                            !self.duplicates.busy(),
+                            true,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.confirm_duplicate(cx))),
+                    )
+                    .child(
+                        action(
+                            "duplicate-cancel",
+                            crate::i18n::text("Отмена"),
+                            "close",
+                            true,
+                            false,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.duplicates.confirmation = None;
                             cx.notify();
-                        }
-                    })))
-                .child(action("duplicate-cancel", crate::i18n::text("Отмена"), "close", true, false)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.duplicates.confirmation = None;
-                        cx.notify();
-                    }))))
+                        })),
+                    ),
+            )
     }
 }

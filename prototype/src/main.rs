@@ -4,6 +4,7 @@ mod catalog_db;
 mod config;
 mod dialogs;
 mod disk_sync;
+mod duplicates;
 mod health;
 mod i18n;
 mod indexing;

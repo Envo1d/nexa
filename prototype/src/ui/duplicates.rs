@@ -6,6 +6,7 @@ use super::{Gallery, LINE, SURFACE, TEXT, motion};
 use crate::appearance::rgb;
 use crate::catalog::Entry;
 
+mod native;
 mod presentation;
 
 #[cfg(test)]
@@ -23,12 +24,77 @@ struct Pair {
     versions: [Version; 2],
     exact: bool,
     distance: u8,
+    hashes: Option<(String, String)>,
 }
 
 #[derive(Clone, Copy)]
 enum Action {
     Delete(usize),
     Replace,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NativeStatus {
+    Ready,
+    Preparing,
+    Searching,
+    Complete,
+    Stopped,
+    Limited,
+    Failed,
+    SavedComplete,
+    SavedPartial,
+}
+
+struct Native {
+    total: Option<usize>,
+    report: crate::duplicates::Report,
+    status: NativeStatus,
+    rejections: BTreeSet<String>,
+    matcher: crate::duplicates::Matcher,
+    inventory: Option<crate::duplicates::Inventory>,
+    stale: usize,
+    error: Option<String>,
+    loading: bool,
+    review_busy: bool,
+    busy: bool,
+    generation: u64,
+    review_generation: u64,
+    last_rejected: Option<Pair>,
+    next_id: usize,
+}
+
+impl Native {
+    fn new() -> Self {
+        Self {
+            total: None,
+            report: crate::duplicates::Report::default(),
+            status: NativeStatus::Ready,
+            rejections: BTreeSet::new(),
+            matcher: crate::duplicates::Matcher::new(
+                crate::duplicates::PAIR_LIMIT,
+                Default::default(),
+            ),
+            inventory: None,
+            stale: 0,
+            error: None,
+            loading: false,
+            review_busy: false,
+            busy: false,
+            generation: 0,
+            review_generation: 0,
+            last_rejected: None,
+            next_id: 0,
+        }
+    }
+
+    fn reset_scan(&mut self) {
+        let generation = self.generation.wrapping_add(1);
+        let review_generation = self.review_generation;
+        *self = Self::new();
+        self.generation = generation;
+        self.review_generation = review_generation;
+    }
 }
 
 struct ViewerReturn {
@@ -40,6 +106,7 @@ struct ViewerReturn {
 }
 
 pub(super) struct Duplicates {
+    demo: bool,
     pairs: Vec<Pair>,
     selected: Option<usize>,
     exact: bool,
@@ -55,12 +122,14 @@ pub(super) struct Duplicates {
     results_scroll: gpui::ScrollHandle,
     comparison_scroll: gpui::ScrollHandle,
     viewer_return: Option<ViewerReturn>,
+    native: Option<Native>,
 }
 
 impl Duplicates {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(demo: bool) -> Self {
         Self {
-            pairs: demo_pairs(),
+            demo,
+            pairs: if demo { demo_pairs() } else { Vec::new() },
             selected: None,
             exact: true,
             rejected: BTreeSet::new(),
@@ -75,13 +144,18 @@ impl Duplicates {
             results_scroll: gpui::ScrollHandle::new(),
             comparison_scroll: gpui::ScrollHandle::new(),
             viewer_return: None,
+            native: (!demo).then(Native::new),
         }
     }
 
     fn available(&self, pair: &Pair) -> bool {
-        pair.id < self.processed
-            && !self.rejected.contains(&pair.id)
-            && !self.removed.contains(&pair.id)
+        if self.demo {
+            pair.id < self.processed
+                && !self.rejected.contains(&pair.id)
+                && !self.removed.contains(&pair.id)
+        } else {
+            !self.removed.contains(&pair.id)
+        }
     }
 
     fn count(&self, exact: bool) -> usize {
@@ -95,6 +169,150 @@ impl Duplicates {
         self.pairs
             .iter()
             .find(|pair| Some(pair.id) == self.selected && self.available(pair))
+    }
+
+    /// Replacement needs one Main and one Stage version of the same media kind.
+    fn can_replace(&self) -> bool {
+        self.selected_pair().is_some_and(|pair| {
+            let main = pair.versions.iter().filter(|version| version.main).count();
+
+            main == 1 && pair.versions[0].entry.video == pair.versions[1].entry.video
+        })
+    }
+
+    fn progress(&self) -> usize {
+        let Some(native) = &self.native else {
+            return if self.pairs.is_empty() {
+                0
+            } else {
+                self.processed * 100 / self.pairs.len()
+            };
+        };
+
+        match native.total {
+            Some(total) if total > 0 => {
+                (native.report.processed.saturating_mul(100) / total).min(100)
+            }
+            Some(0)
+                if matches!(
+                    native.status,
+                    NativeStatus::Complete | NativeStatus::SavedComplete
+                ) =>
+            {
+                100
+            }
+            _ => 0,
+        }
+    }
+
+    fn status_text(&self) -> &'static str {
+        let Some(native) = &self.native else {
+            return if self.running {
+                crate::i18n::text("Поиск…")
+            } else if self.stopped {
+                crate::i18n::text("Остановлено · неполные результаты")
+            } else if self.saved_at.is_some() {
+                crate::i18n::text("Поиск завершён")
+            } else {
+                crate::i18n::text("Готово к поиску")
+            };
+        };
+
+        match native.status {
+            NativeStatus::Preparing => crate::i18n::text("Подготовка…"),
+            NativeStatus::Searching => crate::i18n::text("Поиск…"),
+            NativeStatus::Complete => crate::i18n::text("Поиск завершён"),
+            NativeStatus::Stopped => crate::i18n::text("Остановлено · неполные результаты"),
+            NativeStatus::Limited => crate::i18n::text("Достигнут предел · результаты неполны"),
+            NativeStatus::Failed => crate::i18n::text("Поиск не выполнен"),
+            NativeStatus::SavedComplete => crate::i18n::text("Сохранённый поиск завершён"),
+            NativeStatus::SavedPartial => crate::i18n::text("Сохранённый поиск неполон"),
+            NativeStatus::Ready => crate::i18n::text("Готово к поиску"),
+        }
+    }
+
+    fn scanned(&self) -> (usize, usize) {
+        match &self.native {
+            Some(native) => (
+                native.report.processed,
+                native.total.unwrap_or(native.report.total),
+            ),
+            None => (self.processed * 2, self.pairs.len() * 2),
+        }
+    }
+
+    fn reviewed(&self) -> usize {
+        self.native
+            .as_ref()
+            .map_or(self.processed * 2, |native| native.report.checked)
+    }
+
+    fn rejected_count(&self) -> usize {
+        self.native
+            .as_ref()
+            .map_or(self.rejected.len(), |native| native.rejections.len())
+    }
+
+    fn has_results(&self) -> bool {
+        self.saved_at.is_some()
+            || self
+                .native
+                .as_ref()
+                .is_some_and(|native| native.status != NativeStatus::Ready)
+    }
+
+    fn has_last_rejected(&self) -> bool {
+        if self.demo {
+            self.last_rejected.is_some()
+        } else {
+            self.native
+                .as_ref()
+                .is_some_and(|native| native.last_rejected.is_some())
+        }
+    }
+
+    fn busy(&self) -> bool {
+        self.running
+            || self
+                .native
+                .as_ref()
+                .is_some_and(|native| native.loading || native.busy || native.review_busy)
+    }
+
+    fn storage_note(&self) -> &'static str {
+        if self.demo {
+            crate::i18n::text(
+                "Демонстрационные данные · поиск, отметки и действия действуют только в этом сеансе.",
+            )
+        } else {
+            crate::i18n::text(
+                "Каталог Main и Stage · найденные пары и отметки сохраняются между запусками.",
+            )
+        }
+    }
+
+    fn feedback(&self) -> Option<String> {
+        self.native
+            .as_ref()
+            .and_then(|native| native.error.clone())
+            .or_else(|| self.message.clone())
+            .or_else(|| {
+                self.native.as_ref().and_then(|native| {
+                    (native.stale > 0).then(|| {
+                        if crate::i18n::english() {
+                            format!(
+                                "{} saved pair(s) were hidden because files changed or were removed.",
+                                native.stale
+                            )
+                        } else {
+                            format!(
+                                "Скрыто сохранённых пар: {} — файлы изменились или были удалены.",
+                                native.stale
+                            )
+                        }
+                    })
+                })
+            })
     }
 
     fn select_mode(&mut self, exact: bool) {
@@ -158,6 +376,56 @@ impl Duplicates {
 
         true
     }
+
+    fn pair_view(pair: &crate::duplicates::MatchPair, id: usize) -> Pair {
+        let hashes = Some((pair.left.sha256.clone(), pair.right.sha256.clone()));
+
+        Pair {
+            id,
+            versions: [
+                Version {
+                    entry: pair.left.entry.clone(),
+                    main: pair.left.main,
+                },
+                Version {
+                    entry: pair.right.entry.clone(),
+                    main: pair.right.main,
+                },
+            ],
+            exact: pair.exact,
+            distance: u8::try_from(pair.distance).unwrap_or(u8::MAX),
+            hashes,
+        }
+    }
+
+    fn checkpoint(&self, status: &str) -> Option<crate::duplicates::Checkpoint> {
+        let native = self.native.as_ref()?;
+        let inventory = native.inventory.as_ref()?;
+
+        Some(crate::duplicates::Checkpoint {
+            scope: inventory.scope.clone(),
+            generation: inventory.generation,
+            status: status.to_owned(),
+            report: native.report.clone(),
+            pairs: self
+                .pairs
+                .iter()
+                .filter(|pair| self.available(pair))
+                .filter_map(|pair| {
+                    let (left_hash, right_hash) = pair.hashes.clone()?;
+
+                    Some(crate::duplicates::Pair {
+                        left_id: pair.versions[0].entry.native_id?.to_string(),
+                        right_id: pair.versions[1].entry.native_id?.to_string(),
+                        left_hash,
+                        right_hash,
+                        exact: pair.exact,
+                        distance: u32::from(pair.distance),
+                    })
+                })
+                .collect(),
+        })
+    }
 }
 
 fn demo_pairs() -> Vec<Pair> {
@@ -194,6 +462,7 @@ fn demo_pairs() -> Vec<Pair> {
             versions: versions.try_into().ok().expect("two versions"),
             exact,
             distance,
+            hashes: None,
         }
     })
     .collect()
@@ -202,6 +471,10 @@ fn demo_pairs() -> Vec<Pair> {
 impl Gallery {
     pub(super) fn refresh_duplicates_locale(&mut self) {
         self.duplicates.message = None;
+
+        if let Some(native) = self.duplicates.native.as_mut() {
+            native.error = None;
+        }
     }
 
     pub(super) fn cancel_duplicate_confirmation(&mut self) {
@@ -224,14 +497,27 @@ impl Gallery {
         self.focus.focus(window);
         tracing::info!(
             operation = "open_duplicates",
-            storage = "demo_session",
+            storage = if self.native_catalog {
+                "catalog"
+            } else {
+                "demo_session"
+            },
             "Duplicate search workspace opened"
         );
+        if self.native_catalog {
+            self.load_saved_duplicates(cx);
+        }
         cx.notify();
     }
 
     fn scan_duplicates(&mut self, cx: &mut Context<Self>) {
         if self.duplicates.running {
+            return;
+        }
+
+        if !self.duplicates.demo {
+            self.scan_native_duplicates(cx);
+
             return;
         }
 
@@ -282,6 +568,12 @@ impl Gallery {
     }
 
     fn review_duplicate(&mut self, undo: bool, cx: &mut Context<Self>) {
+        if !self.duplicates.demo {
+            self.review_native_duplicate(undo, cx);
+
+            return;
+        }
+
         let changed = if undo {
             self.duplicates.undo()
         } else {

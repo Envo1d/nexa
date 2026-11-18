@@ -330,7 +330,7 @@ impl Gallery {
             tag_editor: None,
             distribution: None,
             duplicates_open: false,
-            duplicates: duplicates::Duplicates::new(),
+            duplicates: duplicates::Duplicates::new(demo_catalog),
             settings_open: false,
             settings: settings::Settings::new(window, cx, store, cache),
             health_open: false,

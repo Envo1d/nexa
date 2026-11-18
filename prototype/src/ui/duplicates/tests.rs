@@ -1,14 +1,14 @@
 use super::{Action, Duplicates};
 
 fn completed() -> Duplicates {
-    let mut state = Duplicates::new();
+    let mut state = Duplicates::new(true);
     state.processed = state.pairs.len();
     state
 }
 
 #[test]
 fn results_are_unavailable_before_their_batch_completes() {
-    let mut state = Duplicates::new();
+    let mut state = Duplicates::new(true);
     assert_eq!(state.count(true), 0);
     assert_eq!(state.count(false), 0);
     state.processed = 1;

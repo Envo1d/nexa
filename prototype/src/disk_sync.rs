@@ -114,6 +114,24 @@ pub(crate) fn run(
     Ok(status)
 }
 
+/// Resumes interrupted moves and replacement cleanup without planning new work.
+pub(crate) fn recover_catalog(paths: &Paths) -> Result<(), String> {
+    let mut connection = Connection::open_with_flags(
+        &paths.database,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|error| format!("Cannot open the catalog database: {error}"))?;
+    connection
+        .busy_timeout(BUSY_TIMEOUT)
+        .map_err(|error| error.to_string())?;
+    connection
+        .execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;")
+        .map_err(|error| error.to_string())?;
+
+    recover(&mut connection)?;
+    crate::replacement::recover(&mut connection)
+}
+
 fn recover(connection: &mut Connection) -> Result<(), String> {
     let mut statement = connection
         .prepare(concat!(
