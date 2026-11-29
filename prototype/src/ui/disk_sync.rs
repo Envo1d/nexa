@@ -24,6 +24,12 @@ impl Gallery {
 
         self.disk_sync_allowed.store(enabled, Ordering::Release);
         self.disk_sync_running = true;
+        self.disk_sync_error = None;
+        self.disk_sync_status = crate::disk_sync::Status {
+            running: true,
+            ..Default::default()
+        };
+        let (sender, receiver) = async_channel::unbounded();
         self.disk_sync_config = Some(config.clone());
         let paths = self.settings.store.paths().clone();
         let allowed = self.disk_sync_allowed.clone();
@@ -41,10 +47,20 @@ impl Gallery {
                             "Disk synchronization progress"
                         );
                     }
+                    let _ = sender.try_send(status.clone());
                 },
             )
         });
         cx.spawn(async move |this, cx| {
+            while let Ok(status) = receiver.recv().await {
+                let _ = this.update(cx, |this, cx| {
+                    if this.disk_sync_running {
+                        this.disk_sync_status = status;
+                        cx.notify();
+                    }
+                });
+            }
+
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
                 this.disk_sync_running = false;
@@ -53,6 +69,7 @@ impl Gallery {
                 match result {
                     Ok(status) => {
                         this.health.native.diagnostics.set_sync_error(None);
+                        this.disk_sync_status = status.clone();
 
                         if status.completed > 0 {
                             tracing::info!(
@@ -69,16 +86,10 @@ impl Gallery {
                             .native
                             .diagnostics
                             .set_sync_error(Some(error.clone()));
-                        let message = if crate::i18n::english() {
-                            format!("Disk synchronization failed: {error}")
-                        } else {
-                            format!("Ошибка синхронизации с диском: {error}")
-                        };
-                        this.toasts.push_action(
-                            super::toasts::ToastKind::Error,
-                            message,
-                            super::toasts::ToastAction::RetryDiskSync,
-                        );
+                        // `disk-sync-status` carries the error; the
+                        // synchronization toast offers Retry.
+                        this.disk_sync_status.running = false;
+                        this.disk_sync_error = Some(error);
                         this.reload_catalog(cx);
                     }
                 }

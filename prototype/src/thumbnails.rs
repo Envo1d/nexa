@@ -23,6 +23,10 @@ use crate::{
 };
 
 pub(crate) const CACHE_MAX_BYTES: u64 = 512 * 1024 * 1024;
+
+/// Set when budget maintenance finds the cache full (`cache-limit-reached`).
+pub(crate) static LIMIT_REACHED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 pub(crate) const PREVIEW_EDGE: u32 = 512;
 
 const MAX_IN_MEMORY: usize = 256;
@@ -227,13 +231,26 @@ fn generate(
 
         if count.is_multiple_of(PRUNE_INTERVAL) {
             match cache.prune(CACHE_MAX_BYTES) {
-                Ok(report) => tracing::info!(
-                    operation = "preview_cache_prune",
-                    removed = report.removed.entries,
-                    remaining_bytes = report.remaining.bytes,
-                    max_bytes = CACHE_MAX_BYTES,
-                    "Preview cache budget enforced"
-                ),
+                Ok(report) => {
+                    tracing::info!(
+                        operation = "preview_cache_prune",
+                        removed = report.removed.entries,
+                        remaining_bytes = report.remaining.bytes,
+                        max_bytes = CACHE_MAX_BYTES,
+                        "Preview cache budget enforced"
+                    );
+
+                    let bytes = report.remaining.bytes.saturating_add(report.removed.bytes);
+
+                    if bytes >= CACHE_MAX_BYTES {
+                        tracing::info!(
+                            bytes,
+                            max_bytes = CACHE_MAX_BYTES,
+                            "Preview cache budget reached"
+                        );
+                        LIMIT_REACHED.store(true, Ordering::Relaxed);
+                    }
+                }
                 Err(error) => tracing::warn!(
                     reason = %error,
                     "Preview cache budget maintenance unavailable"

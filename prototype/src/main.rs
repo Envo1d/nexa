@@ -1,3 +1,6 @@
+// Prevents an additional console window on Windows in release, like the reference.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod appearance;
 mod catalog;
 mod catalog_db;
@@ -10,15 +13,16 @@ mod i18n;
 mod indexing;
 mod library_metadata;
 mod logging;
+mod media_files;
 mod metadata_presets;
 mod operations;
 #[allow(dead_code)]
 mod preview_cache;
-mod previews;
 mod replacement;
 mod taxonomy;
 mod thumbnails;
 mod ui;
+mod updater;
 
 #[path = "../../src-tauri/src/naming.rs"]
 mod naming;
@@ -76,6 +80,23 @@ fn parse_launch() -> Result<Launch, String> {
 }
 
 fn main() {
+    if !cfg!(debug_assertions) {
+        let mut arguments = std::env::args_os().skip(1);
+
+        if arguments.next().as_deref() == Some(std::ffi::OsStr::new("--nexa-update-ui")) {
+            if let Some(session) = arguments.next() {
+                updater::run_helper(session.into());
+            }
+
+            return;
+        }
+
+        // Activation hooks must run before the window, configuration or SQLite.
+        velopack::VelopackApp::build()
+            .set_auto_apply_on_startup(false)
+            .run();
+    }
+
     let launch = match parse_launch() {
         Ok(launch) => launch,
         Err(error) => {
@@ -144,6 +165,8 @@ fn main() {
                             ui::Gallery::new(window, cx, launch.mode, store, catalog_seed);
                         gallery.preview_local_files(launch.preview_paths, window, cx);
                         gallery.auto_scan(cx);
+                        gallery.start_cache_monitor(cx);
+                        gallery.check_updates_on_startup(cx);
                         gallery
                     });
                     view.update(cx, |gallery, cx| gallery.request_disk_sync(cx));

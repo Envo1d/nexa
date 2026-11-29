@@ -29,7 +29,8 @@ pub(crate) const PAGE_SIZE: usize = 500;
 const MEDIA_SELECT: &str = concat!(
     "SELECT m.id,s.root_path,m.relative_path,m.original_filename,m.kind,m.extension,",
     "m.size_bytes,m.width,m.height,m.file_modified_at,m.file_created_at,m.favorite,",
-    "m.naming_order,a.name artist_name,v.title video_title,v.duration_ms ",
+    "m.naming_order,m.needs_distribution,a.name artist_name,v.title video_title,v.duration_ms,",
+    "v.fps_num,v.fps_den,v.codec,v.bitrate_bps ",
 );
 
 const MEDIA_FROM: &str = concat!(
@@ -940,6 +941,13 @@ fn map_media_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<MediaRow> {
         artist_name: row.get("artist_name")?,
         video_title: row.get("video_title")?,
         duration_ms: row.get("duration_ms")?,
+        fps_num: row.get("fps_num")?,
+        fps_den: row.get("fps_den")?,
+        codec: row.get("codec")?,
+        bitrate_bps: row.get("bitrate_bps")?,
+        needs_distribution: row
+            .get::<_, Option<i64>>("needs_distribution")?
+            .is_some_and(|value| value != 0),
     })
 }
 
@@ -959,6 +967,11 @@ struct MediaRow {
     artist_name: Option<String>,
     video_title: Option<String>,
     duration_ms: Option<i64>,
+    fps_num: Option<i64>,
+    fps_den: Option<i64>,
+    codec: Option<String>,
+    bitrate_bps: Option<i64>,
+    needs_distribution: bool,
 }
 
 #[derive(Default)]
@@ -1189,6 +1202,15 @@ impl MediaRow {
                     Some((u32::try_from(width).ok()?, u32::try_from(height).ok()?))
                 }),
                 created_label: self.file_created_at.and_then(format_timestamp),
+                // Reference `stage_file`/library DTO conversions.
+                fps: self
+                    .fps_num
+                    .zip(self.fps_den)
+                    .filter(|&(_, den)| den != 0)
+                    .map(|(num, den)| num as f64 / den as f64),
+                codec: self.codec.clone(),
+                bitrate_mbps: self.bitrate_bps.map(|value| value as f64 / 1_000_000.0),
+                needs_distribution: self.needs_distribution,
             },
         }
     }
@@ -1252,7 +1274,8 @@ mod tests {
                 "file_created_at INTEGER,favorite INTEGER,naming_order INTEGER,",
                 "library_assignment TEXT,availability TEXT,needs_distribution INTEGER,",
                 "updated_at INTEGER,stage_search_key TEXT);",
-                "CREATE TABLE video_metadata(media_id INTEGER,title TEXT,duration_ms INTEGER);",
+                "CREATE TABLE video_metadata(media_id INTEGER,title TEXT,duration_ms INTEGER,",
+                "fps_num INTEGER,fps_den INTEGER,codec TEXT,bitrate_bps INTEGER);",
                 "CREATE TABLE artists(id INTEGER PRIMARY KEY,name TEXT,name_key TEXT);",
                 "CREATE TABLE copyrights(id INTEGER PRIMARY KEY,name TEXT,name_key TEXT);",
                 "CREATE TABLE tags(id INTEGER PRIMARY KEY,name TEXT,name_key TEXT);",
@@ -1282,7 +1305,7 @@ mod tests {
             if *kind == "video" {
                 connection
                     .execute(
-                        "INSERT INTO video_metadata VALUES(?,?,65000)",
+                        "INSERT INTO video_metadata(media_id,title,duration_ms) VALUES(?,?,65000)",
                         rusqlite::params![id, format!("Clip {id}")],
                     )
                     .unwrap();

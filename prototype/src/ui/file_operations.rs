@@ -1,6 +1,6 @@
-//! File-action adapters. Replacement writes the active-mode catalog and media
-//! bytes through the journaled reference workflow; other destructive drafts
-//! still mutate isolated session records only.
+//! File-action adapters. Replacement, deletion and file order write the
+//! active-mode catalog through the reference workflows; the demo catalog keeps
+//! session-only changes.
 
 use std::{collections::BTreeSet, path::PathBuf};
 
@@ -46,6 +46,19 @@ impl Choice {
     }
 }
 
+/// Full managed naming group loaded from the catalog for the order editor.
+pub(super) struct NativeOrder {
+    key: String,
+    ids: Vec<i64>,
+    files: Vec<OrderFile>,
+}
+
+pub(super) struct OrderFile {
+    filename: String,
+    video: bool,
+    entry: Option<usize>,
+}
+
 pub(super) struct Draft {
     action: Action,
     indices: Vec<usize>,
@@ -77,6 +90,21 @@ pub(super) struct Draft {
     return_focus: Option<FocusHandle>,
     dragging: Option<usize>,
     candidate_limit: usize,
+    native_order: Option<NativeOrder>,
+}
+
+impl Draft {
+    /// Whether the edited order differs from the loaded one.
+    fn order_changed(&self) -> bool {
+        if self.native_order.is_some() {
+            self.order
+                .iter()
+                .enumerate()
+                .any(|(position, &index)| position != index)
+        } else {
+            self.indices != self.order
+        }
+    }
 }
 
 fn selection(index: usize, selected: &BTreeSet<usize>, count: usize) -> Vec<usize> {
@@ -136,7 +164,11 @@ impl Gallery {
             if action == Action::Replace && (!self.stage || indices.len() != 1) {
                 return;
             }
-            let indices = if action == Action::Order {
+            let native_order = action == Action::Order
+                && self.native_catalog
+                && !self.stage
+                && self.entries[index].native_id.is_some();
+            let indices = if action == Action::Order && !native_order {
                 order_group(&self.entries, index)
             } else {
                 indices
@@ -212,7 +244,11 @@ impl Gallery {
                     .iter()
                     .map(|&i| self.entries[i].path.clone())
                     .collect(),
-                order: indices.clone(),
+                order: if native_order {
+                    Vec::new()
+                } else {
+                    indices.clone()
+                },
                 indices,
                 stage: self.stage,
                 source,
@@ -240,11 +276,16 @@ impl Gallery {
                 return_focus: window.focused(cx),
                 dragging: None,
                 candidate_limit: 100,
+                native_order: native_order.then(|| NativeOrder {
+                    key: String::new(),
+                    ids: Vec::new(),
+                    files: Vec::new(),
+                }),
             });
             focus.focus(window);
             tracing::info!(
                 ?action,
-                storage = if action == Action::Replace {
+                storage = if action == Action::Replace || native_order {
                     "catalog_and_filesystem"
                 } else {
                     "isolated_session"
@@ -253,6 +294,9 @@ impl Gallery {
             );
             if action == Action::Replace {
                 self.load_replacement_source(cx);
+            }
+            if native_order {
+                self.load_duplicate_order(cx);
             }
             cx.notify();
             return;
@@ -308,19 +352,12 @@ impl Gallery {
                         if failures.is_empty() {
                             Ok(None)
                         } else {
-                            Err(if crate::i18n::english() {
-                                format!(
-                                    "{succeeded} completed; {} failed. {}",
-                                    failures.len(),
-                                    failures[0]
-                                )
-                            } else {
-                                format!(
-                                    "{succeeded} выполнено; {} не удалось. {}",
-                                    failures.len(),
-                                    failures[0]
-                                )
-                            })
+                            Err(crate::i18n::text(
+                                "Выполнено: {completed}; ошибок: {failed}. {error}",
+                            )
+                            .replace("{completed}", &succeeded.to_string())
+                            .replace("{failed}", &failures.len().to_string())
+                            .replace("{error}", &failures[0]))
                         }
                     }
                 })
@@ -612,41 +649,73 @@ impl Gallery {
         }
         match draft.action {
             Action::Delete => {
-                let removed: BTreeSet<_> = draft.indices.iter().copied().collect();
-                let mut i = 0;
-                self.entries.retain(|_| {
-                    let keep = !removed.contains(&i);
-                    i += 1;
-                    keep
+                let ids = draft
+                    .indices
+                    .iter()
+                    .filter_map(|&i| self.entries[i].native_id)
+                    .collect::<Vec<_>>();
+                if !self.native_catalog || ids.len() != draft.indices.len() {
+                    let count = draft.indices.len();
+                    self.close_file_operation(window, cx);
+                    self.toast_notice(
+                        crate::i18n::text(
+                            "Удаление файлов ({count}) работает в режиме предпросмотра. Файлы не удалены.",
+                        )
+                        .replace("{count}", &count.to_string()),
+                    );
+                    cx.notify();
+                    return;
+                }
+                let library = !draft.stage;
+                let paths = self.settings.store.paths().clone();
+                let config = self.settings.store.config().clone();
+                self.close_file_operation(window, cx);
+                self.file_action_busy = true;
+                let task = cx.background_executor().spawn(async move {
+                    let _guard = crate::operations::lock()?;
+                    crate::media_files::delete(&paths, &config, library, &ids)
                 });
-                self.previews = std::mem::take(&mut self.previews)
-                    .into_iter()
-                    .filter_map(|(i, image)| {
-                        if removed.contains(&i) {
-                            None
-                        } else {
-                            Some((i - removed.range(..i).count(), image))
-                        }
-                    })
-                    .collect();
-                self.selected = None;
-                self.selection.clear();
-                self.selection_anchor = None;
-                self.details_open = false;
-                self.toasts.push(
-                    super::toasts::ToastKind::Info,
-                    if crate::i18n::english() {
-                        format!(
-                            "{} file(s) removed from this session. Originals remain on disk.",
-                            removed.len()
-                        )
-                    } else {
-                        format!(
-                            "{} файл(ов) удалено из сессии. Оригиналы на диске сохранены.",
-                            removed.len()
-                        )
-                    },
-                );
+                cx.spawn_in(window, async move |this, cx| {
+                    let result = task.await;
+                    let _ = this.update_in(cx, |this, _, cx| {
+                        this.file_action_busy = false;
+                        this.selected = None;
+                        this.selection.clear();
+                        this.selection_anchor = None;
+                        this.details_open = false;
+                        let message = match result {
+                            Ok(report) => {
+                                if !report.succeeded.is_empty() {
+                                    this.reload_catalog(cx);
+                                    if library {
+                                        this.request_disk_sync(cx);
+                                    }
+                                }
+                                if let Some(error) = report.failed.first() {
+                                    crate::i18n::text(
+                                        "Выполнено: {completed}; ошибок: {failed}. {error}",
+                                    )
+                                    .replace("{completed}", &report.succeeded.len().to_string())
+                                    .replace("{failed}", &report.failed.len().to_string())
+                                    .replace("{error}", error)
+                                } else {
+                                    crate::i18n::text("Удалено файлов: {count}.")
+                                        .replace("{count}", &report.succeeded.len().to_string())
+                                }
+                            }
+                            Err(error) => {
+                                tracing::error!(reason = %error, "File deletion failed");
+                                crate::i18n::text("Не удалось выполнить действие с файлом: {error}")
+                                    .replace("{error}", &error)
+                            }
+                        };
+                        this.toast_notice(message);
+                        cx.notify();
+                    });
+                })
+                .detach();
+                cx.notify();
+                return;
             }
             Action::Replace => {
                 let Some(main) = draft.main.clone().filter(|_| draft.acknowledged) else {
@@ -778,6 +847,10 @@ impl Gallery {
                     ),
                 );
             }
+            Action::Order if draft.native_order.is_some() => {
+                self.save_duplicate_order(window, cx);
+                return;
+            }
             Action::Order => {
                 if draft.indices == draft.order {
                     return;
@@ -798,6 +871,140 @@ impl Gallery {
         self.tag_counts = crate::catalog::tag_counts(&self.entries);
         self.close_file_operation(window, cx);
         self.refilter(false, cx);
+    }
+}
+
+impl Gallery {
+    /// Loads the full managed group for the order editor, like `get_duplicate_order`.
+    pub(super) fn load_duplicate_order(&mut self, cx: &mut Context<Self>) {
+        let Some(draft) = self.file_operation.as_mut() else {
+            return;
+        };
+        let Some(id) = draft
+            .indices
+            .first()
+            .and_then(|&index| self.entries.get(index))
+            .and_then(|entry| entry.native_id)
+        else {
+            return;
+        };
+
+        draft.loading = true;
+        draft.error = None;
+        draft.dragging = None;
+        draft.generation = draft.generation.wrapping_add(1);
+        let generation = draft.generation;
+        let paths = self.settings.store.paths().clone();
+        let config = self.settings.store.config().clone();
+        let task = cx.background_executor().spawn(async move {
+            let _guard = crate::operations::lock()?;
+            crate::disk_sync::duplicate_order(&paths, &config, id)
+        });
+
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                let entries = &this.entries;
+                let Some(draft) = this.file_operation.as_mut() else {
+                    return;
+                };
+
+                if draft.generation != generation || draft.native_order.is_none() {
+                    return;
+                }
+
+                draft.loading = false;
+
+                match result {
+                    Ok(group) => {
+                        let files = group
+                            .files
+                            .iter()
+                            .map(|file| OrderFile {
+                                filename: file.filename.clone(),
+                                video: file.kind == "video",
+                                entry: entries
+                                    .iter()
+                                    .position(|entry| entry.native_id == Some(file.id)),
+                            })
+                            .collect::<Vec<_>>();
+                        draft.order = (0..files.len()).collect();
+                        draft.native_order = Some(NativeOrder {
+                            key: group.key,
+                            ids: group.files.iter().map(|file| file.id).collect(),
+                            files,
+                        });
+                    }
+                    Err(error) => {
+                        tracing::error!(reason = %error, "Duplicate order load failed");
+                        draft.error = Some(error);
+                    }
+                }
+
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Persists the edited order, like `save_duplicate_order`.
+    fn save_duplicate_order(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(draft) = self.file_operation.as_mut() else {
+            return;
+        };
+        let Some(native) = draft.native_order.as_ref() else {
+            return;
+        };
+
+        if draft.loading || draft.saving || draft.error.is_some() || !draft.order_changed() {
+            return;
+        }
+
+        let key = native.key.clone();
+        let expected = native.ids.clone();
+        let ids = draft
+            .order
+            .iter()
+            .map(|&index| native.ids[index])
+            .collect::<Vec<_>>();
+        draft.saving = true;
+        let paths = self.settings.store.paths().clone();
+        let config = self.settings.store.config().clone();
+        let task = cx.background_executor().spawn(async move {
+            let _guard = crate::operations::lock()?;
+            crate::disk_sync::save_duplicate_order(&paths, &config, &key, &expected, &ids)
+        });
+
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let Some(draft) = this.file_operation.as_mut() else {
+                    return;
+                };
+
+                draft.saving = false;
+
+                match result {
+                    Ok(changed) => {
+                        this.close_file_operation(window, cx);
+                        this.toast_notice(crate::i18n::text("Порядок файлов сохранён."));
+                        this.reload_catalog(cx);
+                        if changed {
+                            this.request_disk_sync(cx);
+                        }
+                    }
+                    Err(error) => {
+                        tracing::error!(reason = %error, "Duplicate order save failed");
+                        draft.error = Some(error);
+                    }
+                }
+
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
 }
 
@@ -862,23 +1069,6 @@ impl Gallery {
             draft.focus.focus(window);
         }
     }
-}
-
-pub(super) fn menu_action(
-    label: &str,
-    action: Action,
-    index: usize,
-    stage: bool,
-    source: PathBuf,
-    gallery: gpui::WeakEntity<Gallery>,
-) -> gpui_component::menu::PopupMenuItem {
-    gpui_component::menu::PopupMenuItem::new(label.to_owned()).on_click(move |_, window, cx| {
-        let _ = gallery.update(cx, |this, cx| {
-            if this.stage == stage && this.entries.get(index).is_some_and(|e| e.path == source) {
-                this.run_file_action(index, action, window, cx);
-            }
-        });
-    })
 }
 
 #[cfg(test)]

@@ -126,11 +126,14 @@ impl Gallery {
                     .gap(px(5.))
                     .text_color(rgb(0xd0b4fa))
                     .child(if w.batch_expanded { "▾" } else { "▸" })
-                    .child(if crate::i18n::english() {
-                        format!("Files to distribute ({remaining})")
-                    } else {
-                        format!("Файлы для распределения ({remaining})")
-                    })
+                    .child(format!(
+                        "{} ({remaining})",
+                        crate::i18n::text(if w.editing {
+                            "Файлы для обновления"
+                        } else {
+                            "Файлы для распределения"
+                        })
+                    ))
                     .on_click(cx.listener(|this, _, _, cx| {
                         let w = this.distribution.as_mut().unwrap();
                         w.batch_expanded = !w.batch_expanded;

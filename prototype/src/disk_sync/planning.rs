@@ -18,6 +18,7 @@ pub(super) struct Target {
     pub(super) current_root: String,
     pub(super) current_relative: String,
     pub(super) position: Option<i64>,
+    pub(super) kind: String,
     incoming_position: Option<i64>,
 }
 
@@ -51,7 +52,7 @@ impl RowData {
     }
 }
 
-fn grouped_targets(
+pub(super) fn grouped_targets(
     connection: &Connection,
     root: &str,
     settings: &Config,
@@ -181,6 +182,7 @@ fn grouped_targets(
                 current_root: row.root_path,
                 current_relative: row.relative_path,
                 position,
+                kind: row.kind,
                 incoming_position,
             };
 

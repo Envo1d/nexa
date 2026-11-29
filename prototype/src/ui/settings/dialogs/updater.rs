@@ -1,109 +1,135 @@
-use std::{path::PathBuf, time::Duration};
+//! Independent update window, matching `UpdaterWindow.vue`. It runs in the
+//! helper process started by `crate::updater` and polls the shared snapshot.
+
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use gpui::{
-    App, AppContext, Bounds, Context, FontWeight, Render, Window, WindowBounds, WindowOptions, div,
-    img, prelude::*, px, size,
+    Animation, AnimationExt, AppContext, Application, Bounds, Context, FontWeight, Render, Window,
+    WindowBounds, WindowOptions, div, img, prelude::*, px, relative, size,
 };
 
-use super::super::super::{ACCENT, LINE, MUTED, TEXT, motion};
-use crate::appearance::rgb;
+use super::super::super::{LINE, MUTED, TEXT, motion, shell::icon};
+use crate::appearance::{rgb, rgba};
+use crate::updater::{HelperState, Phase};
 
-struct Updater {
-    tick: usize,
+struct UpdateWindow {
+    state: Arc<HelperState>,
 }
 
-pub(super) fn open(cx: &mut App) -> Result<(), String> {
-    cx.open_window(
-        WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                None,
-                size(px(460.), px(440.)),
-                cx,
-            ))),
-            window_min_size: Some(size(px(400.), px(440.))),
-            titlebar: None,
-            ..Default::default()
-        },
-        |_, cx| {
-            cx.new(|cx: &mut Context<Updater>| {
-                cx.spawn(async |this, cx| {
-                    for tick in 1..=100 {
-                        cx.background_executor()
-                            .timer(Duration::from_millis(80))
-                            .await;
-                        if this
-                            .update(cx, |this, cx| {
-                                this.tick = tick;
-                                cx.notify();
-                            })
-                            .is_err()
-                        {
-                            break;
+/// Runs the update window until it closes. Errors when the window cannot open.
+pub(crate) fn run(state: Arc<HelperState>, theme: crate::config::Theme) -> Result<(), String> {
+    let (sender, receiver) = std::sync::mpsc::channel::<Result<(), String>>();
+
+    Application::new()
+        .with_assets(super::super::super::Assets)
+        .run(move |cx| {
+            gpui_component::init(cx);
+            crate::appearance::apply(theme.index(), cx);
+
+            let window_state = state.clone();
+            let result = cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                        None,
+                        size(px(420.), px(440.)),
+                        cx,
+                    ))),
+                    titlebar: Some(gpui::TitlebarOptions {
+                        title: Some(crate::i18n::text("Обновление Nexa").into()),
+                        appears_transparent: true,
+                        ..Default::default()
+                    }),
+                    is_resizable: false,
+                    ..Default::default()
+                },
+                move |window, cx| {
+                    let closing = window_state.clone();
+                    window.on_window_should_close(cx, move |_, _| closing.finished());
+
+                    cx.new(|cx: &mut Context<UpdateWindow>| {
+                        cx.spawn(async |this, cx| {
+                            loop {
+                                cx.background_executor()
+                                    .timer(Duration::from_millis(300))
+                                    .await;
+
+                                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                                    break;
+                                }
+                            }
+                        })
+                        .detach();
+
+                        // `update_ui_ready`: the window is visible, start installing.
+                        window_state.ready();
+
+                        UpdateWindow {
+                            state: window_state,
                         }
-                    }
-                    tracing::info!(
-                        operation = "update_preview",
-                        mode = "simulation",
-                        "Updater presentation completed without installation"
-                    );
-                })
-                .detach();
-                Updater { tick: 0 }
-            })
-        },
-    )
-    .map_err(|_| {
-        crate::i18n::text("Не удалось открыть окно предпросмотра обновления.").to_owned()
-    })?;
-    tracing::info!(
-        operation = "update_preview",
-        mode = "simulation",
-        "Updater preview window opened"
-    );
+                    })
+                },
+            );
 
-    Ok(())
+            match result {
+                Ok(_) => {
+                    tracing::info!("Independent update window created");
+                    let _ = sender.send(Ok(()));
+                    cx.on_window_closed(|cx| {
+                        if cx.windows().is_empty() {
+                            cx.quit();
+                        }
+                    })
+                    .detach();
+                    cx.activate(true);
+                }
+                Err(error) => {
+                    let _ = sender.send(Err(error.to_string()));
+                    cx.quit();
+                }
+            }
+        });
+
+    receiver
+        .try_recv()
+        .unwrap_or_else(|_| Err("The update window did not start".into()))
 }
 
-impl Render for Updater {
+impl Render for UpdateWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let phase = match self.tick {
-            0..=14 => 0,
-            15..=39 => 1,
-            40..=79 => 2,
-            _ => 3,
+        let snapshot = self.state.snapshot();
+        let failed = snapshot.phase == Phase::Error;
+        let title = match snapshot.phase {
+            Phase::Preparing => "Подготовка",
+            Phase::Verifying => "Проверка обновления",
+            Phase::Installing => "Обновление Nexa",
+            Phase::Restarting => "Всё готово",
+            Phase::Error => "Обновлению требуется внимание",
         };
-        let title = [
-            crate::i18n::text("Подготовка"),
-            crate::i18n::text("Проверка обновления"),
-            crate::i18n::text("Обновление Nexa"),
-            crate::i18n::text("Всё готово"),
-        ][phase];
-        let message = [
-            crate::i18n::text("Подготовка обновления…"),
-            crate::i18n::text("Проверка пакета обновления…"),
-            crate::i18n::text("Установка обновления…"),
-            crate::i18n::text("Предпросмотр завершён. Приложение не изменялось."),
-        ][phase];
-        let step = match phase {
-            0 | 1 => 0,
-            2 => 1,
-            _ => 2,
+        let step = match snapshot.phase {
+            Phase::Restarting => 2,
+            Phase::Installing => 1,
+            _ => 0,
         };
-        let mut steps = div().flex().justify_between().text_size(px(11.));
-        for (index, label) in [
-            crate::i18n::text("Проверка"),
-            crate::i18n::text("Установка"),
-            crate::i18n::text("Открыть Nexa"),
-        ]
-        .iter()
-        .enumerate()
+        let version = if snapshot.version.is_empty() {
+            crate::i18n::text("Обновление").to_owned()
+        } else {
+            crate::i18n::text("Версия {version}").replace("{version}", &snapshot.version)
+        };
+
+        let mut steps = div()
+            .flex()
+            .justify_between()
+            .text_size(px(11.))
+            .text_color(rgb(0x928aa3));
+        for (index, label) in ["Проверка", "Установка", "Открыть Nexa"].iter().enumerate()
         {
+            let lit = index <= step;
             steps = steps.child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .text_color(rgb(if index <= step { ACCENT } else { MUTED }))
+                    .when(lit, |item| item.text_color(rgb(0xd0b4fa)))
                     .child(
                         div()
                             .size(px(20.))
@@ -112,16 +138,18 @@ impl Render for Updater {
                             .justify_center()
                             .rounded_full()
                             .border_1()
-                            .border_color(rgb(if index <= step { ACCENT } else { MUTED }))
+                            .border_color(rgb(if lit { 0xd0b4fa } else { 0x928aa3 }))
+                            .text_size(px(11.))
                             .child(if index < step {
-                                "✓".to_owned()
+                                icon("check").size(px(12.)).into_any_element()
                             } else {
-                                (index + 1).to_string()
+                                (index + 1).to_string().into_any_element()
                             }),
                     )
-                    .child(*label),
+                    .child(crate::i18n::text(label)),
             );
         }
+
         div()
             .id("updater-window")
             .size_full()
@@ -130,9 +158,10 @@ impl Render for Updater {
             .pb(px(24.))
             .border_1()
             .border_color(rgb(LINE))
-            .bg(rgb(0x15131f))
+            .bg(rgb(0x0b0b13))
             .text_color(rgb(TEXT))
             .font_family("Segoe UI")
+            .text_center()
             .child(
                 div()
                     .h(px(44.))
@@ -141,25 +170,31 @@ impl Render for Updater {
                     .items_center()
                     .justify_between()
                     .text_size(px(12.))
+                    .font_weight(FontWeight::MEDIUM)
                     .text_color(rgb(MUTED))
                     .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
                         window.start_window_move()
                     })
-                    .child(crate::i18n::text("Nexa · Предпросмотр обновления"))
-                    .child(
-                        motion::button("close-updater")
-                            .keyboard_focus(true)
-                            .size(px(28.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .cursor_pointer()
-                            .child("×")
-                            .on_click(cx.listener(|_, _, window, _| window.remove_window())),
-                    ),
+                    .child("Nexa")
+                    .when(failed, |header| {
+                        header.child(
+                            motion::button("close-updater")
+                                .keyboard_focus(true)
+                                .size(px(28.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(6.))
+                                .bg(rgba(0xffffff0f))
+                                .cursor_pointer()
+                                .child(icon("close").size(px(16.)))
+                                .on_click(cx.listener(close_window)),
+                        )
+                    }),
             )
             .child(
                 div()
+                    .relative()
                     .size(px(132.))
                     .mx_auto()
                     .mt(px(16.))
@@ -170,59 +205,118 @@ impl Render for Updater {
                     .child(
                         img(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../public/icon.png"))
                             .size(px(68.)),
-                    ),
+                    )
+                    .when(failed, |emblem| {
+                        emblem.child(
+                            div()
+                                .absolute()
+                                .right(px(24.))
+                                .bottom(px(24.))
+                                .size(px(24.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded_full()
+                                .bg(rgb(0xefbc79))
+                                .text_color(rgb(0x33291c))
+                                .child(icon("warning").size(px(16.))),
+                        )
+                    }),
             )
             .child(
                 div()
-                    .text_center()
                     .text_size(px(12.))
                     .text_color(rgb(MUTED))
                     .mb(px(8.))
-                    .child(crate::i18n::text("Версия 2.16.3 · демонстрация")),
+                    .child(version),
             )
             .child(
                 div()
-                    .text_center()
                     .text_size(px(24.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .mb(px(8.))
-                    .child(title),
+                    .child(crate::i18n::text(title)),
             )
             .child(
                 div()
-                    .text_center()
                     .min_h(px(38.))
                     .text_size(px(12.))
-                    .line_height(px(19.2))
+                    .line_height(relative(1.6))
                     .text_color(rgb(MUTED))
-                    .child(message),
+                    .child(snapshot.message),
             )
-            .child(
-                div()
-                    .h(px(4.))
-                    .mt(px(24.))
-                    .mb(px(16.))
-                    .rounded(px(4.))
-                    .overflow_hidden()
-                    .bg(rgb(0x242034))
-                    .child(
-                        div()
-                            .h_full()
-                            .w(px(150.))
-                            .ml(px(((self.tick % 25) as f32 / 25.) * 300. - 100.))
-                            .bg(rgb(ACCENT)),
+            .when(!failed, |view| {
+                view.child(
+                    div()
+                        .h(px(4.))
+                        .mt(px(24.))
+                        .mb(px(16.))
+                        .rounded(px(4.))
+                        .overflow_hidden()
+                        .bg(rgb(0x30263e))
+                        .child(
+                            div()
+                                .h_full()
+                                .w(relative(0.38))
+                                .rounded(px(4.))
+                                .bg(gpui::linear_gradient(
+                                    90.,
+                                    gpui::linear_color_stop(rgba(0xa786ff00), 0.),
+                                    gpui::linear_color_stop(rgb(0xa786ff), 0.5),
+                                ))
+                                .with_animation(
+                                    "update-sweep",
+                                    Animation::new(Duration::from_secs(2)).repeat(),
+                                    |bar, delta| bar.ml(relative(-0.38 + delta * 1.76)),
+                                ),
+                        ),
+                )
+                .child(steps)
+                .child(
+                    div()
+                        .mt(px(20.))
+                        .text_size(px(12.))
+                        .text_color(rgb(0x928aa3))
+                        .child(crate::i18n::text("Nexa откроется автоматически.")),
+                )
+            })
+            .when(failed, |view| {
+                view.child(
+                    div().flex().justify_center().child(
+                        motion::button("close-updater-button")
+                            .keyboard_focus(true)
+                            .min_w(px(112.))
+                            .min_h(px(36.))
+                            .mt(px(24.))
+                            .px(px(16.))
+                            .py(px(8.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .border_1()
+                            .border_color(rgb(0x514361))
+                            .rounded(px(8.))
+                            .bg(rgb(0x20202d))
+                            .hover_colors(Some(rgb(0x242034).into()), None, None)
+                            .text_size(px(12.))
+                            .cursor_pointer()
+                            .child(crate::i18n::text("Закрыть"))
+                            .on_click(cx.listener(close_window)),
                     ),
-            )
-            .child(steps)
-            .child(
-                div()
-                    .text_center()
-                    .mt(px(20.))
-                    .text_size(px(12.))
-                    .text_color(rgb(MUTED))
-                    .child(crate::i18n::text(
-                        "Симуляция: загрузка и перезапуск не выполняются.",
-                    )),
-            )
+                )
+            })
+    }
+}
+
+/// `close_update_window`: closes only once the update has finished.
+fn close_window(
+    this: &mut UpdateWindow,
+    _: &gpui::ClickEvent,
+    window: &mut Window,
+    cx: &mut Context<UpdateWindow>,
+) {
+    if this.state.finished() {
+        window.remove_window();
+        cx.quit();
     }
 }

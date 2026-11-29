@@ -1,15 +1,6 @@
 use gpui::{Context, Div, IntoElement, Stateful, Window, div, prelude::*, px, uniform_list};
 
-use gpui_component::{
-    IconName, Sizable,
-    button::{Button, ButtonVariants},
-    menu::{DropdownMenu, PopupMenuItem},
-};
-
-use super::{
-    ACCENT, Gallery, LINE, MUTED, TEXT,
-    shell::{control, icon},
-};
+use super::{ACCENT, Gallery, LINE, MUTED, TEXT, shell::icon};
 use crate::appearance::rgb;
 
 pub(super) fn first_visible_position(offset_y: f32, columns: usize, row_height: f32) -> usize {
@@ -181,65 +172,81 @@ impl Gallery {
             }))
             .child(list)
             .when(rows == 0, |view| {
+                // `.empty-state` in MediaCollection.vue, including its copy.
                 let heading = if collection_loading {
-                    crate::i18n::text("Чтение файлов…")
+                    crate::i18n::text("Загрузка входящих…")
                 } else if collection_error.is_some() {
-                    if self.stage {
-                        crate::i18n::text("Не удалось загрузить очередь")
-                    } else {
-                        crate::i18n::text("Не удалось загрузить библиотеку")
-                    }
+                    crate::i18n::text("Не удалось загрузить входящие")
+                } else if filtered {
+                    crate::i18n::text("Подходящих файлов нет")
                 } else if self.stage {
-                    crate::i18n::text("Входящие файлы не найдены")
+                    crate::i18n::text("Входящих файлов нет")
                 } else {
-                    crate::i18n::text("Файлы не найдены")
+                    crate::i18n::text("В избранном пока пусто")
                 };
                 let body = if let Some(error) = collection_error.clone() {
                     error
                 } else if collection_loading {
-                    if self.stage {
-                        crate::i18n::text("Подождите, очередь загружается.").to_owned()
-                    } else {
-                        crate::i18n::text("Подождите, библиотека загружается.").to_owned()
-                    }
+                    crate::i18n::text("Чтение сохранённой информации о файлах…").to_owned()
                 } else if filtered {
-                    crate::i18n::text("Попробуйте изменить поиск или сбросить фильтры.").to_owned()
+                    crate::i18n::text("Измените запрос или настройки фильтров.").to_owned()
                 } else if self.stage {
-                    crate::i18n::text("Очередь входящих пуста.").to_owned()
+                    crate::i18n::text("Здесь появятся ваши входящие файлы.").to_owned()
                 } else {
-                    crate::i18n::text("В этой коллекции пока нет файлов.").to_owned()
+                    crate::i18n::text("Нажмите на сердечко у файла, чтобы добавить его сюда.")
+                        .to_owned()
                 };
 
                 view.child(
                     div()
                         .absolute()
                         .inset_0()
+                        .p(px(30.0))
                         .flex()
                         .flex_col()
                         .items_center()
                         .justify_center()
-                        .gap_3()
                         .text_center()
-                        .text_color(rgb(MUTED))
-                        .child(icon("search").size(px(32.0)))
                         .child(
                             div()
-                                .text_size(px(14.0))
+                                .size(px(72.0))
+                                .mb(px(24.0))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(20.0))
+                                .border_1()
+                                .border_color(rgb(LINE))
+                                .bg(gpui::linear_gradient(
+                                    160.0,
+                                    gpui::linear_color_stop(rgb(0x372f56), 0.0),
+                                    gpui::linear_color_stop(rgb(0x2c2644), 1.0),
+                                ))
+                                .text_color(rgb(0xd0b4fa))
+                                .child(icon("search").size(px(32.0))),
+                        )
+                        .child(
+                            div()
+                                .mb(px(10.0))
+                                .text_size(px(18.0))
                                 .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .text_color(rgb(TEXT))
                                 .child(heading),
                         )
-                        .child(div().max_w(px(360.0)).text_size(px(12.0)).child(body))
+                        .child(
+                            div()
+                                .mb(px(20.0))
+                                .text_size(px(12.0))
+                                .line_height(px(20.4))
+                                .text_color(rgb(MUTED))
+                                .child(body),
+                        )
                         .when(collection_error.is_some(), |view| {
                             view.child(
-                                control(
+                                super::secondary_button(
                                     "retry-collection",
                                     crate::i18n::text("Повторить"),
-                                    "reset",
-                                    false,
                                 )
-                                .h(px(34.0))
-                                .justify_center()
                                 .on_click(cx.listener(
                                     |this, _, _, cx| {
                                         if this.stage {
@@ -251,26 +258,19 @@ impl Gallery {
                                 )),
                             )
                         })
-                        .when(
-                            filtered && collection_error.is_none() && !collection_loading,
-                            |view| {
-                                view.child(
-                                    control(
-                                        "empty-reset",
-                                        crate::i18n::text("Сбросить фильтры"),
-                                        "reset",
-                                        false,
-                                    )
-                                    .h(px(34.0))
-                                    .justify_center()
-                                    .on_click(cx.listener(
-                                        |this, _, window, cx| {
-                                            this.reset_filters(window, cx);
-                                        },
-                                    )),
+                        .when(filtered, |view| {
+                            view.child(
+                                super::secondary_button(
+                                    "empty-reset",
+                                    crate::i18n::text("Сбросить фильтры"),
                                 )
-                            },
-                        ),
+                                .on_click(cx.listener(
+                                    |this, _, window, cx| {
+                                        this.reset_filters(window, cx);
+                                    },
+                                )),
+                            )
+                        }),
                 )
             })
             .child(
@@ -372,21 +372,28 @@ impl Gallery {
             .child(gpui_component::scroll::Scrollbar::vertical(&self.scroll))
             .when(show_back_to_top, |view| {
                 view.child(
+                    // `.back-to-top`: 40px circle on the accent wash.
                     super::motion::button("back-to-top")
                         .absolute()
-                        .bottom(px(18.0))
-                        .right(px(18.0))
-                        .size(px(38.0))
+                        .bottom(px(14.0))
+                        .right(px(22.0))
+                        .size(px(40.0))
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(px(8.0))
+                        .rounded_full()
                         .border_1()
-                        .border_color(rgb(LINE))
-                        .bg(rgb(0x1a1827))
+                        .border_color(rgb(0x6d5aa4))
+                        .bg(rgb(0x2c2644))
                         .text_color(rgb(TEXT))
+                        .shadow(vec![gpui::BoxShadow {
+                            color: crate::appearance::rgba(0x00000080).into(),
+                            offset: gpui::point(px(0.0), px(4.0)),
+                            blur_radius: px(16.0),
+                            spread_radius: px(0.0),
+                        }])
                         .cursor_pointer()
-                        .hover_colors(Some(rgb(0x242034).into()), None, None)
+                        .hover_colors(Some(rgb(0x372f56).into()), None, Some(rgb(ACCENT).into()))
                         .child(icon("up").size(px(20.0)))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.collection_focus.focus(window);
@@ -395,6 +402,49 @@ impl Gallery {
                         })),
                 )
             })
+    }
+
+    /// `.collection-status` below the collection while loading or failed.
+    pub(super) fn collection_status(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let (loading, error) = if self.stage {
+            (self.stage_browse.loading, self.stage_browse.error.clone())
+        } else {
+            (self.library_loading, self.library_error.clone())
+        };
+        if !loading && error.is_none() {
+            return None;
+        }
+        let failed = error.is_some();
+
+        Some(
+            div()
+                .flex()
+                .flex_shrink_0()
+                .justify_center()
+                .gap(px(10.0))
+                .p(px(10.0))
+                .text_size(px(11.0))
+                .text_color(rgb(MUTED))
+                .child(error.unwrap_or_else(|| {
+                    crate::i18n::text("Чтение сохранённой информации о файлах…").to_owned()
+                }))
+                .when(failed, |view| {
+                    view.child(
+                        div()
+                            .id("collection-status-retry")
+                            .text_color(rgb(ACCENT))
+                            .cursor_pointer()
+                            .child(crate::i18n::text("Повторить"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if this.stage {
+                                    this.retry_stage(cx);
+                                } else {
+                                    this.retry_library(cx);
+                                }
+                            })),
+                    )
+                }),
+        )
     }
 
     fn card(
@@ -620,6 +670,14 @@ impl Gallery {
             .border_1()
             .border_color(rgb(if selected { ACCENT } else { LINE }))
             .bg(rgb(0x10101a))
+            .when(selected, |view| {
+                view.shadow(vec![gpui::BoxShadow {
+                    color: crate::appearance::rgba(0xa786ff3b).into(),
+                    offset: gpui::point(px(0.0), px(0.0)),
+                    blur_radius: px(0.0),
+                    spread_radius: px(1.0),
+                }])
+            })
             .when(list, |view| view.flex_row())
             .cursor_pointer()
             .hover(move |view| {
@@ -654,7 +712,28 @@ impl Gallery {
                         .justify_center()
                         .rounded(px(5.0))
                         .cursor_pointer()
-                        .child(icon("heart").size(px(17.0)))
+                        .child(
+                            // `.is-favorite svg` keeps the outline and fills it
+                            // with the accent at 26%.
+                            div()
+                                .relative()
+                                .size(px(17.0))
+                                .when(entry.favorite, |view| {
+                                    view.child(
+                                        div().absolute().inset_0().child(
+                                            icon("viewer-heart-filled")
+                                                .size(px(17.0))
+                                                .text_color(crate::appearance::rgba(0xa786ff42)),
+                                        ),
+                                    )
+                                })
+                                .child(
+                                    div()
+                                        .absolute()
+                                        .inset_0()
+                                        .child(icon("heart").size(px(17.0))),
+                                ),
+                        )
                         .absolute()
                         .top(px(if list { 10.0 } else { 4.0 }))
                         .right(px(if list { 8.0 } else { 4.0 }))
@@ -685,199 +764,48 @@ impl Gallery {
             )
     }
 
+    /// The card "…" button and the details-panel "more" button both open the
+    /// card context menu, like `CardContextMenu` in the reference.
     pub(super) fn file_actions(
         &self,
         index: usize,
         wide: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let gallery = cx.weak_entity();
-        let source = self.entries[index].path.clone();
-        let stage = self.stage;
-        let video = self.entries[index].video;
-        let selected_count = if self.selection.contains(&index) {
-            self.selection.len()
-        } else {
-            1
-        };
-        let build_menu =
-            move |menu: gpui_component::menu::PopupMenu,
-                  _: &mut Window,
-                  _: &mut Context<gpui_component::menu::PopupMenu>| {
-                let open = gallery.clone();
-                let details = gallery.clone();
-                let open_source = source.clone();
-                let details_source = source.clone();
-
-                menu.item(PopupMenuItem::new(crate::i18n::text("Открыть")).on_click(
-                    move |_, window, cx| {
-                        let _ = open.update(cx, |this, cx| {
-                            if this.stage == stage
-                                && this
-                                    .entries
-                                    .get(index)
-                                    .is_some_and(|entry| entry.path == open_source)
-                            {
-                                this.run_file_action(
-                                    index,
-                                    super::file_operations::Action::Open,
-                                    window,
-                                    cx,
-                                );
-                            }
-                        });
-                    },
-                ))
-                .item(
-                    PopupMenuItem::new(crate::i18n::text("Информация о файле")).on_click(
-                        move |_, _, cx| {
-                            let _ = details.update(cx, |this, cx| {
-                                if this.stage == stage
-                                    && this
-                                        .entries
-                                        .get(index)
-                                        .is_some_and(|entry| entry.path == details_source)
-                                {
-                                    this.select_card(index, gpui::Modifiers::default());
-                                    this.details_open = true;
-                                    cx.notify();
-                                }
-                            });
-                        },
-                    ),
-                )
-                .item(super::file_operations::menu_action(
-                    crate::i18n::text("Показать в Проводнике"),
-                    super::file_operations::Action::Reveal,
-                    index,
-                    stage,
-                    source.clone(),
-                    gallery.clone(),
-                ))
-                .when(!stage, |menu| {
-                    menu.item(super::file_operations::menu_action(
-                        crate::i18n::text("Изменить порядок файлов"),
-                        super::file_operations::Action::Order,
-                        index,
-                        stage,
-                        source.clone(),
-                        gallery.clone(),
-                    ))
-                })
-                .when(!stage, |menu| {
-                    let edit = gallery.clone();
-                    let source = source.clone();
-                    menu.item(
-                        PopupMenuItem::new(crate::i18n::text("Редактировать метаданные")).on_click(
-                            move |_, window, cx| {
-                                let _ = edit.update(cx, |this, cx| {
-                                    let target_matches = !this.stage
-                                        && this
-                                            .entries
-                                            .get(index)
-                                            .is_some_and(|entry| entry.path == source);
-                                    if target_matches {
-                                        this.edit_file_metadata(index, window, cx);
-                                    }
-                                });
-                            },
-                        ),
-                    )
-                })
-                .when(stage, |menu| {
-                    let distribute = gallery.clone();
-                    let source = source.clone();
-                    menu.item(
-                        PopupMenuItem::new(crate::i18n::text("Распределить")).on_click(
-                            move |_, window, cx| {
-                                let _ = distribute.update(cx, |this, cx| {
-                                    if this.stage
-                                        && this
-                                            .entries
-                                            .get(index)
-                                            .is_some_and(|entry| entry.path == source)
-                                    {
-                                        if !this.selection.contains(&index) {
-                                            this.select_card(index, gpui::Modifiers::default());
-                                        }
-                                        this.open_distribution(window, cx);
-                                    }
-                                });
-                            },
-                        ),
-                    )
-                })
-                .when(stage && selected_count == 1, |menu| {
-                    menu.item(super::file_operations::menu_action(
-                        crate::i18n::text("Заменить в Main Library…"),
-                        super::file_operations::Action::Replace,
-                        index,
-                        stage,
-                        source.clone(),
-                        gallery.clone(),
-                    ))
-                })
-                .when(!stage && video, |menu| {
-                    menu.item(super::file_operations::menu_action(
-                        crate::i18n::text("Копировать имя файла"),
-                        super::file_operations::Action::CopyName,
-                        index,
-                        stage,
-                        source.clone(),
-                        gallery.clone(),
-                    ))
-                })
-                .item(super::file_operations::menu_action(
-                    &if selected_count > 1 {
-                        if crate::i18n::english() {
-                            format!("Delete {selected_count} files")
-                        } else {
-                            format!("Удалить {selected_count} файлов")
-                        }
-                    } else {
-                        crate::i18n::text("Удалить файл").into()
-                    },
-                    super::file_operations::Action::Delete,
-                    index,
-                    stage,
-                    source.clone(),
-                    gallery.clone(),
-                ))
-            };
-
         if wide {
-            super::details::detail_button("detail-more", "", "more", false)
+            return super::details::detail_button("detail-more", "", "more", false)
                 .w_full()
-                .dropdown_menu(build_menu)
-                .into_any_element()
-        } else {
-            Button::new("card-actions")
-                .child(
-                    super::motion::button("card-actions-content")
-                        .size(px(28.6))
-                        .flex_shrink_0()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(5.0))
-                        .text_color(rgb(MUTED))
-                        .hover_colors(
-                            Some(rgb(0x242034).into()),
-                            Some(rgb(super::TEXT).into()),
-                            None,
-                        )
-                        .child(gpui_component::Icon::new(IconName::Ellipsis).size(px(17.0))),
-                )
-                .text()
-                .with_size(gpui_component::Size::Size(px(28.6)))
-                .w(px(28.6))
-                .h(px(28.6))
-                .p_0()
-                .rounded(px(5.0))
-                .text_color(rgb(MUTED))
-                .dropdown_menu(build_menu)
-                .into_any_element()
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    // `File options` anchors the menu near the bottom-right corner.
+                    let viewport = window.viewport_size();
+                    let position =
+                        gpui::point(viewport.width - px(320.0), viewport.height - px(250.0));
+                    this.open_card_context_menu(index, position, window, cx);
+                }))
+                .into_any_element();
         }
+
+        super::motion::button(("card-actions", index))
+            .size(px(28.6))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(5.0))
+            .text_color(rgb(MUTED))
+            .cursor_pointer()
+            .hover_colors(
+                Some(rgb(0x242034).into()),
+                Some(rgb(super::TEXT).into()),
+                None,
+            )
+            .child(icon("more").size(px(17.0)))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                let position = window.mouse_position();
+                this.open_card_context_menu(index, position, window, cx);
+            }))
+            .into_any_element()
     }
 }
 

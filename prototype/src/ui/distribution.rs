@@ -552,7 +552,7 @@ impl Gallery {
         if w.done {
             let mut summary = div()
                 .w_full()
-                .mt(px(14.))
+                .mt(px(24.))
                 .px(px(14.))
                 .py_2()
                 .rounded_lg()
@@ -588,7 +588,9 @@ impl Gallery {
                     ))
                     .child(row(
                         crate::i18n::text("Введённые сведения"),
-                        if w.retain {
+                        if w.editing {
+                            crate::i18n::text("Загрузить метаданные следующего файла")
+                        } else if w.retain {
                             crate::i18n::text("Сохранить для следующего файла")
                         } else {
                             crate::i18n::text("Очистить для следующего файла")
@@ -637,32 +639,22 @@ impl Gallery {
                             .line_height(px(27.))
                             .mb_2(),
                     )
-                    .child(note(&if persisted {
-                        if w.completed == 1 {
-                            if w.editing {
-                                crate::i18n::text("Метаданные файла обновлены в каталоге.")
-                            } else {
-                                crate::i18n::text("Файл распределён в библиотеку.")
+                    .child(note(&{
+                        let template = match (w.completed == 1, persisted, w.editing) {
+                            (true, true, true) => "Файл обновлён в Nexa.",
+                            (true, true, false) => "Файл распределён в библиотеку.",
+                            (true, false, true) => "Файл обновлён на время демосеанса.",
+                            (true, false, false) => "Файл распределён на время демосеанса.",
+                            (false, true, true) => "Файлы ({count}) обновлены в Nexa.",
+                            (false, true, false) => "Файлы ({count}) распределены в библиотеку.",
+                            (false, false, true) => {
+                                "Файлы ({count}) обновлены на время демосеанса."
                             }
-                            .into()
-                        } else if crate::i18n::english() {
-                            format!("Files ({}) distributed into the library.", w.completed)
-                        } else {
-                            format!("Файлы ({}) распределены в библиотеку.", w.completed)
-                        }
-                    } else if w.completed == 1 {
-                        if w.editing {
-                            crate::i18n::text("Метаданные файла обновлены на время демосеанса.")
-                        } else {
-                            crate::i18n::text("Файл распределён на время демосеанса.")
-                        }
-                        .into()
-                    } else {
-                        if crate::i18n::english() {
-                            format!("Files ({}) distributed for this demo session.", w.completed)
-                        } else {
-                            format!("Файлы ({}) распределены на время демосеанса.", w.completed)
-                        }
+                            (false, false, false) => {
+                                "Файлы ({count}) распределены на время демосеанса."
+                            }
+                        };
+                        crate::i18n::text(template).replace("{count}", &w.completed.to_string())
                     }))
                     .child(summary),
             );
@@ -825,27 +817,24 @@ impl Gallery {
                                 .child(technical(
                                     compact,
                                     crate::i18n::text("Изменён"),
-                                    entry.date_label.clone().unwrap_or("—".into()),
+                                    entry
+                                        .date_label
+                                        .clone()
+                                        .unwrap_or_else(|| crate::i18n::text("Недоступно").into()),
                                 )),
                         )
                         .child(
                             div()
                                 .flex()
-                                .gap(px(if compact { 6. } else { 8. }))
+                                .gap(px(10.))
                                 .child(technical(
                                     compact,
                                     crate::i18n::text("Размер"),
                                     entry
                                         .details
                                         .size
-                                        .map(|v| {
-                                            if crate::i18n::english() {
-                                                format!("{:.2} MB", v as f64 / 1048576.)
-                                            } else {
-                                                format!("{:.2} МБ", v as f64 / 1048576.)
-                                            }
-                                        })
-                                        .unwrap_or("—".into()),
+                                        .map(super::details::format_size)
+                                        .unwrap_or_else(|| crate::i18n::text("Недоступно").into()),
                                 ))
                                 .child(technical(
                                     compact,
@@ -854,14 +843,14 @@ impl Gallery {
                                         .details
                                         .resolution
                                         .map(|(x, y)| format!("{x} × {y}"))
-                                        .unwrap_or("—".into()),
+                                        .unwrap_or_else(|| crate::i18n::text("Недоступно").into()),
                                 )),
                         )
                         .when(entry.video, |d| {
                             d.child(
                                 div()
                                     .flex()
-                                    .gap(px(if compact { 6. } else { 8. }))
+                                    .gap(px(10.))
                                     .child(technical(
                                         compact,
                                         crate::i18n::text("Длительность"),
@@ -875,9 +864,19 @@ impl Gallery {
                                                     v.clone()
                                                 }
                                             })
-                                            .unwrap_or("—".into()),
+                                            .unwrap_or_else(|| {
+                                                crate::i18n::text("Недоступно").into()
+                                            }),
                                     ))
-                                    .child(technical(compact, "FPS", "29.97".into())),
+                                    .child(technical(
+                                        compact,
+                                        "FPS",
+                                        entry
+                                            .details
+                                            .fps
+                                            .map(|fps| fps.to_string())
+                                            .unwrap_or("—".into()),
+                                    )),
                             )
                         });
                     body = body.child(div().flex().gap(px(22.)).child(preview).child(data));
@@ -970,10 +969,15 @@ impl Gallery {
                             .any(|&i| self.wizard_entry(w.health_target, i).video)
                     {
                         body = body
-                            .child(note(crate::i18n::text("Название видео")))
+                            .child(note(crate::i18n::text(if entry.video {
+                                "Название видео"
+                            } else {
+                                "Название видео в очереди"
+                            })))
                             .child(div().h_2())
                             .child(
                                 input_surface("wizard-title-input", &w.title, false, cx)
+                                    .bg(rgb(SURFACE))
                                     .child(input(&w.title).flex_1()),
                             );
                     }
@@ -1023,19 +1027,19 @@ impl Gallery {
                                     .child(note(&if w.all {
                                         crate::i18n::text("Одинаковые метаданные и название видео будут применены ко всем перечисленным файлам.").into()
                                     } else {
-                                        entry
-                                            .details
-                                            .resolution
-                                            .map(|(x, y)| {
-                                                if crate::i18n::english() { format!("{:.2} MB · {x} × {y}",
-                                                    entry.details.size.unwrap_or(0) as f64
-                                                        / 1048576.
-                                                ) } else { format!("{:.2} МБ · {x} × {y}",
-                                                    entry.details.size.unwrap_or(0) as f64
-                                                        / 1048576.
-                                                ) }
-                                            })
-                                            .unwrap_or("—".into())
+                                        format!(
+                                            "{} · {}",
+                                            entry
+                                                .details
+                                                .size
+                                                .map(super::details::format_size)
+                                                .unwrap_or_else(|| crate::i18n::text("Недоступно").into()),
+                                            entry
+                                                .details
+                                                .resolution
+                                                .map(|(x, y)| format!("{x} × {y}"))
+                                                .unwrap_or_else(|| crate::i18n::text("Недоступно").into())
+                                        )
                                     })),
                             ),
                     );
@@ -1108,7 +1112,13 @@ impl Gallery {
             }
         }
         if let Some(error) = &w.error {
-            body = body.child(div().text_color(rgb(0xff8899)).child(error.clone()));
+            body = body.child(
+                div()
+                    .mt(px(7.))
+                    .text_size(px(11.))
+                    .text_color(rgb(0xf292a7))
+                    .child(error.clone()),
+            );
         }
         body = body.child(
             div()
@@ -1124,7 +1134,7 @@ impl Gallery {
                 .child(
                     note(if persisted {
                         crate::i18n::text(
-                            "Изменения сохраняются в каталог; синхронизация выполняется после закрытия.",
+                            "Метаданные сохраняются в Nexa. При включённой синхронизации с диском файлы перемещаются и переименовываются в фоне.",
                         )
                     } else {
                         crate::i18n::text("Демосеанс · Изменения не сохраняются на диск.")
@@ -1165,18 +1175,26 @@ impl Gallery {
                                 .mr(px(17.))
                                 .w(px((width - 32.) / 6. - 34.))
                                 .h(px(1.))
-                                .bg(rgb(LINE)),
+                                .bg(rgb(if i <= w.step || w.done {
+                                    0x372f56
+                                } else {
+                                    LINE
+                                })),
                         )
                     })
                     .child(
                         div()
                             .size(px(29.))
                             .border_1()
-                            .border_color(rgb(if i <= w.step || w.done {
+                            .border_color(rgb(if i == w.step && !w.done {
+                                super::ACCENT
+                            } else if i < w.step || w.done {
                                 0x6d568f
                             } else {
                                 LINE
                             }))
+                            .when(i < w.step || w.done, |d| d.text_color(rgb(0xd0b4fa)))
+                            .when(i == w.step && !w.done, |d| d.text_color(rgb(0xffffff)))
                             .rounded_full()
                             .bg(rgb(0x10101a))
                             .when(i == w.step && !w.done, |d| {
@@ -1384,7 +1402,7 @@ impl Gallery {
                                     )
                                     .child(div().mt(px(5.)).child(note(
                                         &(if w.done {
-                                            if crate::i18n::english() { format!("Files completed: {} · Remaining: {}", w.completed, remaining - w.completed) } else { format!("Завершено файлов: {} · Осталось: {}", w.completed, remaining - w.completed) }
+                                            crate::i18n::text("Обработано файлов: {count} · Осталось: {remaining}").replace("{count}", &w.completed.to_string()).replace("{remaining}", &(remaining - w.completed).to_string())
                                         } else if w.queue.len() == 1 {
                                             entry.details.filename.clone()
                                         } else {
@@ -1426,7 +1444,7 @@ impl Gallery {
                             .track_scroll(&w.scroll)
                             .child(body.flex_shrink_0())
                     })
-                    .when(remaining > 1 && !w.done, |d| {
+                    .when(w.queue.len() > 1 && !w.done && !w.editing, |d| {
                         d.child(
                             motion::button("wizard-retain").keyboard_focus(true).focus_ring(rgb(SURFACE)).cursor_pointer()
                             .mx(px(22.)).py_3().border_t_1().border_color(rgb(LINE)).flex().items_center().justify_between().gap_4().flex_shrink_0()

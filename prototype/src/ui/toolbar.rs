@@ -1,4 +1,4 @@
-use gpui::{BoxShadow, Context, Div, Focusable, div, point, prelude::*, px};
+use gpui::{BoxShadow, Context, Div, Focusable, Window, div, point, prelude::*, px};
 use gpui_component::input::Input;
 
 use super::{
@@ -8,8 +8,10 @@ use super::{
 use crate::appearance::{rgb, rgba};
 
 impl Gallery {
-    pub(super) fn toolbar(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn toolbar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let search_empty = self.search.read(cx).value().is_empty();
+        // `@media (max-width: 1100px)` compacts the type filters.
+        let narrow = f32::from(window.viewport_size().width) <= 1100.0;
 
         div()
             .flex()
@@ -111,6 +113,7 @@ impl Gallery {
                                     "all",
                                     crate::i18n::text("Все файлы"),
                                     "files",
+                                    narrow,
                                     self.type_counts[0],
                                     !self.videos_only && !self.images_only,
                                 )
@@ -127,6 +130,7 @@ impl Gallery {
                                     "videos",
                                     crate::i18n::text("Видео"),
                                     "video",
+                                    narrow,
                                     self.type_counts[1],
                                     self.videos_only,
                                 )
@@ -143,6 +147,7 @@ impl Gallery {
                                     "images",
                                     crate::i18n::text("Изображения"),
                                     "image",
+                                    narrow,
                                     self.type_counts[2],
                                     self.images_only,
                                 )
@@ -210,8 +215,18 @@ impl Gallery {
                             ),
                     )
                     .child(
-                        control("details", "", "info", self.details_open)
+                        // `.details-toggle`: transparent icon button; the open
+                        // state uses text-accent on a 10% accent wash.
+                        control("details", "", "info", false)
                             .size(px(34.0))
+                            .rounded(px(8.0))
+                            .bg(if self.details_open {
+                                rgba(0xa786ff1a)
+                            } else {
+                                rgba(0)
+                            })
+                            .border_color(rgb(if self.details_open { 0x6d5aa4 } else { LINE }))
+                            .text_color(rgb(if self.details_open { 0xd0b4fa } else { MUTED }))
                             .px(px(7.0))
                             .py(px(7.0))
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -220,20 +235,6 @@ impl Gallery {
                             })),
                     ),
             )
-            .when(
-                self.loading || self.library_loading || self.stage_browse.loading,
-                |view| {
-                    view.child(div().text_size(px(11.0)).text_color(rgb(MUTED)).child(
-                        if self.stage && self.stage_browse.loading {
-                            crate::i18n::text("Обновление очереди…")
-                        } else if self.library_loading {
-                            crate::i18n::text("Обновление библиотеки…")
-                        } else {
-                            crate::i18n::text("Подготовка выбранных файлов…")
-                        },
-                    ))
-                },
-            )
     }
 }
 
@@ -241,6 +242,7 @@ fn type_control(
     id: &'static str,
     label: &str,
     name: &'static str,
+    narrow: bool,
     count: usize,
     active: bool,
 ) -> super::motion::MotionDiv {
@@ -250,17 +252,17 @@ fn type_control(
         .flex()
         .items_center()
         .flex_shrink_0()
-        .h(px(43.0))
-        .px(px(12.0))
-        .py(px(10.0))
-        .gap(px(8.0))
+        .h(px(if narrow { 39.0 } else { 43.0 }))
+        .px(px(if narrow { 8.0 } else { 12.0 }))
+        .py(px(if narrow { 8.0 } else { 10.0 }))
+        .gap(px(if narrow { 5.0 } else { 8.0 }))
         .rounded(px(7.0))
-        .text_size(px(12.0))
-        .line_height(px(15.0))
+        .text_size(px(if narrow { 11.0 } else { 12.0 }))
+        .line_height(px(if narrow { 13.75 } else { 15.0 }))
         .text_color(rgb(TEXT))
         .bg(if active { rgba(0x2c2644ff) } else { rgba(0) })
         .border_color(rgb(if active { 0x6d5aa4 } else { LINE }))
-        .child(icon(name).size(px(17.0)))
+        .when(!narrow, |view| view.child(icon(name).size(px(17.0))))
         .child(label.to_owned())
         .child(
             div()

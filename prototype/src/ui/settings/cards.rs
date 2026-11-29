@@ -1,7 +1,7 @@
-use gpui::{Context, Div, FontWeight, div, prelude::*, px};
+use gpui::{Context, Div, FontWeight, div, prelude::*, px, relative};
 
 use super::presentation::{action, badge, label, row, small};
-use super::{Gallery, LINE, SURFACE, SettingsAction, icon, text};
+use super::{ACCENT, Gallery, LINE, SURFACE, SettingsAction, icon, text};
 use crate::appearance::rgb;
 
 fn card() -> Div {
@@ -60,7 +60,7 @@ impl Gallery {
                 )
                 .child(
                     action(("settings-browse", section), "browse", Some("folder"))
-                        .when(locked, |view| view.opacity(0.4).cursor_default())
+                        .when(locked, |view| view.opacity(0.35).cursor_default())
                         .on_click(cx.listener(move |this, _, window, cx| {
                             if this.dialog_open {
                                 return;
@@ -117,14 +117,14 @@ impl Gallery {
             .gap(px(8.0))
             .child(
                 action("settings-scan-library", "scanLibrary", Some("scan"))
-                    .when(scan_locked, |view| view.opacity(0.4).cursor_default())
+                    .when(scan_locked, |view| view.opacity(0.35).cursor_default())
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.settings_scan(crate::indexing::SourceKind::Library, cx);
                     })),
             )
             .child(
                 action("settings-scan-stage", "scanStage", Some("search"))
-                    .when(scan_locked, |view| view.opacity(0.4).cursor_default())
+                    .when(scan_locked, |view| view.opacity(0.35).cursor_default())
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.settings_scan(crate::indexing::SourceKind::Stage, cx);
                     })),
@@ -170,8 +170,12 @@ impl Gallery {
         let max = crate::thumbnails::CACHE_MAX_BYTES;
         let usage = self.settings.cache_usage;
         let usage_label = usage.map_or_else(
-            || "… / 512 MB".to_owned(),
-            |usage| format!("{:.2} / 512 MB", usage.bytes as f64 / 1_048_576.0),
+            || crate::i18n::text("Недоступно / 512 МБ").to_owned(),
+            |usage| {
+                let value = format!("{:.2}", usage.bytes as f64 / 1_048_576.0);
+                let value = value.trim_end_matches('0').trim_end_matches('.');
+                crate::i18n::text("{value} / 512 МБ").replace("{value}", value)
+            },
         );
         let hint = if self.settings.cache_error {
             "cacheUsageUnavailable"
@@ -181,12 +185,12 @@ impl Gallery {
         let fraction = usage
             .map(|usage| (usage.bytes as f32 / max as f32).clamp(0.0, 1.0))
             .unwrap_or(0.0);
-        let fill = if fraction >= 1.0 {
-            rgb(0xff6b81)
+        let fill = if fraction >= 1.0 || self.settings.cache_limit_reached {
+            rgb(0xf292a7)
         } else if fraction >= 0.9 {
-            rgb(0xffc857)
+            rgb(0xefbc79)
         } else {
-            crate::appearance::media_accent()
+            rgb(0xa786ff)
         };
 
         card.child(
@@ -218,17 +222,28 @@ impl Gallery {
                         ),
                 ),
         )
-        .child(
-            self.settings_action_row(
-                "clearCache",
-                "clearDescription",
-                "clearCache",
-                SettingsAction::ClearCache,
-                locked || self.settings.cache_clearing,
-                cx,
+        .child(self.settings_action_row(
+            "clearCache",
+            "clearDescription",
+            if self.settings.cache_clearing {
+                "clearingCache"
+            } else {
+                "clearCache"
+            },
+            SettingsAction::ClearCache,
+            locked || self.settings.cache_clearing,
+            cx,
+        ))
+        .when_some(self.settings.cache_message.clone(), |card, message| {
+            card.child(
+                div()
+                    .text_color(rgb(super::MUTED))
+                    .text_size(px(11.0))
+                    .line_height(px(15.0))
+                    .mb(px(16.0))
+                    .child(message),
             )
-            .when(self.settings.cache_clearing, |row| row.opacity(0.5)),
-        )
+        })
     }
 
     pub(super) fn settings_catalog_card(&self, cx: &mut Context<Self>) -> Div {
@@ -249,10 +264,17 @@ impl Gallery {
         .into_iter()
         .enumerate()
         {
+            let busy = self.dialog_open || self.settings.workflow.catalog_busy;
             content = content.child(
-                row(false).child(label(title, description)).child(
+                row(index == 2
+                    && self.settings.workflow.preview.is_none()
+                    && !busy
+                    && self.settings.workflow.catalog_message.is_none()
+                    && self.settings.workflow.catalog_error.is_none())
+                .child(label(title, description))
+                .child(
                     action(("catalog-action", index), button, None)
-                        .when(self.dialog_open, |d| d.opacity(0.4).cursor_default())
+                        .when(busy, |d| d.opacity(0.35).cursor_default())
                         .on_click(cx.listener(move |this, _, window, cx| {
                             if index == 2 {
                                 this.settings_choose_backup(window, cx);
@@ -263,9 +285,26 @@ impl Gallery {
                 ),
             );
         }
-        content.child(self.settings_restore_preview(cx)).child(small(
-            crate::i18n::text("Резервная копия охватывает каталог Nexa: записи, словарь, пресеты и порядок файлов. Настройки, миниатюры и исходные файлы не включаются. Экспорт метаданных не подходит для восстановления.")
-        ).py(px(16.)).px(px(20.)))
+        let workflow = &self.settings.workflow;
+        let status = if workflow.catalog_busy {
+            Some(crate::i18n::text("Обработка каталога…").to_owned())
+        } else {
+            workflow.catalog_message.clone()
+        };
+        content
+            .child(self.settings_restore_preview(cx))
+            .when_some(status, |view, message| {
+                view.child(div().py(px(16.)).px(px(20.)).child(message))
+            })
+            .when_some(workflow.catalog_error.clone(), |view, error| {
+                view.child(
+                    div()
+                        .py(px(16.))
+                        .px(px(20.))
+                        .text_color(rgb(0xf292a7))
+                        .child(error),
+                )
+            })
     }
     pub(super) fn settings_logs_card(&self, locked: bool, cx: &mut Context<Self>) -> Div {
         let card = card();
@@ -282,13 +321,9 @@ impl Gallery {
     }
 
     pub(super) fn settings_updates_card(&self, locked: bool, cx: &mut Context<Self>) -> Div {
-        use super::dialogs::Update;
-        let status = match self.settings.workflow.update {
-            Update::Unchecked => crate::i18n::text("Не проверено"),
-            Update::Checking => crate::i18n::text("Проверка обновлений…"),
-            Update::Available => crate::i18n::text("Доступна Nexa 2.16.3 · демонстрация"),
-            Update::Complete => crate::i18n::text("Предпросмотр установки открыт"),
-        };
+        let workflow = &self.settings.workflow;
+        let status = workflow.update.label();
+        let busy = workflow.update_busy;
         card()
             .child(
                 row(false)
@@ -296,9 +331,9 @@ impl Gallery {
                         div()
                             .flex_1()
                             .child(label("version", ""))
-                            .child(small("Nexa 2.16.2").mt(px(6.))),
+                            .child(small(format!("Nexa {}", env!("CARGO_PKG_VERSION"))).mt(px(6.))),
                     )
-                    .child(badge(status, false)),
+                    .child(badge(&status, false)),
             )
             .child(self.settings_toggle(
                 4,
@@ -309,34 +344,61 @@ impl Gallery {
                 cx,
             ))
             .child(
-                row(true)
+                row(workflow.update_available.is_none())
                     .child(label("checkNow", "checkDescription"))
                     .child(
                         action("settings-check-update", "checkNow", Some("reset"))
-                            .when(
-                                locked || self.settings.workflow.update == Update::Checking,
-                                |d| d.opacity(0.4).cursor_default(),
-                            )
+                            .when(locked || busy, |d| d.opacity(0.35).cursor_default())
                             .on_click(cx.listener(|this, _, _, cx| this.settings_check_update(cx))),
                     ),
             )
-            .when(self.settings.workflow.update == Update::Available, |d| {
+            .when_some(workflow.update_available.clone(), |d, (version, notes)| {
                 d.child(
-                    div()
-                        .pb(px(16.))
+                    row(true)
                         .child(
-                            small(crate::i18n::text(
-                                "Демонстрационное обновление. Установщик и сеть не используются.",
-                            ))
-                            .mb(px(12.)),
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(
+                                    div()
+                                        .text_size(px(13.))
+                                        .line_height(px(17.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(text("installUpdate")),
+                                )
+                                .child(
+                                    small(
+                                        notes.unwrap_or_else(|| text("installNotice").to_owned()),
+                                    )
+                                    .mt(px(6.)),
+                                ),
                         )
                         .child(
-                            action("settings-install-update", "", Some("reset"))
-                                .when(locked, |view| view.opacity(0.4).cursor_default())
-                                .child(crate::i18n::text("Установить Nexa 2.16.3"))
+                            action("settings-install-update", "", None)
+                                .when(locked || busy, |view| view.opacity(0.35).cursor_default())
+                                .child(text("installVersion").replace("{version}", &version))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.settings_confirm_update(window, cx)
                                 })),
+                        ),
+                )
+            })
+            .when_some(workflow.update_percent.filter(|_| busy), |d, percent| {
+                d.child(
+                    div()
+                        .w_full()
+                        .h(px(6.))
+                        .mt(px(16.))
+                        .mb(px(20.))
+                        .rounded_full()
+                        .overflow_hidden()
+                        .bg(rgb(0x30263e))
+                        .child(
+                            div()
+                                .h_full()
+                                .w(relative(f32::from(percent) / 100.))
+                                .rounded_full()
+                                .bg(rgb(ACCENT)),
                         ),
                 )
             })

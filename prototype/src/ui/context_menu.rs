@@ -54,7 +54,12 @@ struct Item {
 fn items(stage: bool, video: bool, count: usize) -> Vec<Item> {
     let mut items = vec![
         Item {
-            label: crate::i18n::text("Открыть").into(),
+            label: crate::i18n::text(if stage {
+                "Открыть"
+            } else {
+                "Открыть файл"
+            })
+            .into(),
             icon: "arrow",
             command: Command::File(Action::Open),
         },
@@ -68,13 +73,13 @@ fn items(stage: bool, video: bool, count: usize) -> Vec<Item> {
                 if crate::i18n::english() {
                     format!("Distribute {count} files")
                 } else {
-                    format!("Распределить {count} файлов")
+                    format!("Распределить файлы: {count}")
                 }
             } else {
                 crate::i18n::text(if stage {
                     "Распределить"
                 } else {
-                    "Редактировать метаданные"
+                    "Изменить метаданные"
                 })
                 .into()
             },
@@ -97,7 +102,7 @@ fn items(stage: bool, video: bool, count: usize) -> Vec<Item> {
     if !stage || count == 1 {
         items.push(Item {
             label: crate::i18n::text(if stage {
-                "Заменить в Main Library…"
+                "Заменить в библиотеке…"
             } else {
                 "Изменить порядок файлов"
             })
@@ -116,7 +121,7 @@ fn items(stage: bool, video: bool, count: usize) -> Vec<Item> {
             if crate::i18n::english() {
                 format!("Delete {count} files")
             } else {
-                format!("Удалить {count} файлов")
+                format!("Удалить файлы: {count}")
             }
         } else {
             crate::i18n::text("Удалить файл").into()

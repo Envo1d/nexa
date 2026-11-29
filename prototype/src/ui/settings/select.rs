@@ -234,7 +234,7 @@ impl RenderOnce for Trigger {
         .text_size(px(11.0))
         .line_height(px(13.75))
         .cursor_pointer()
-        .when(self.locked, |view| view.opacity(0.4).cursor_default())
+        .when(self.locked, |view| view.opacity(0.35).cursor_default())
         .focus(|style| style.border_color(rgb(ACCENT)))
         .hover_colors(
             Some(rgb(0x242034).into()),

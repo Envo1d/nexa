@@ -4,8 +4,8 @@ use std::{
 };
 
 use gpui::{
-    App, Context, Div, Entity, FocusHandle, ObjectFit, PathPromptOptions, Render, RenderImage,
-    Subscription, UniformListScrollHandle, Window, div, img, prelude::*, px,
+    App, Context, Div, Entity, FocusHandle, ObjectFit, Render, RenderImage, Subscription,
+    UniformListScrollHandle, Window, div, img, prelude::*, px,
 };
 use gpui_component::input::{InputEvent, InputState};
 
@@ -37,6 +37,7 @@ mod toolbar;
 mod viewer;
 
 pub(crate) use assets::Assets;
+pub(crate) use settings::run_update_window;
 
 gpui::actions!(nexa, [FocusSearch, CloseDetails, NextFocus, PreviousFocus]);
 
@@ -118,6 +119,9 @@ pub(super) struct Gallery {
     disk_sync_pending: bool,
     disk_sync_allowed: Arc<AtomicBool>,
     disk_sync_config: Option<crate::config::Config>,
+    /// Latest `disk-sync-status` snapshot shown by the synchronization toast.
+    disk_sync_status: crate::disk_sync::Status,
+    disk_sync_error: Option<String>,
     shell_background: Arc<RenderImage>,
     search: Entity<InputState>,
     stage_search: stage::SearchState,
@@ -146,7 +150,6 @@ pub(super) struct Gallery {
     viewer: bool,
     viewer_state: viewer::Viewer,
     player: Option<Entity<alhazen_gpui::VideoPlayer>>,
-    status: String,
     toasts: toasts::Toasts,
     toast_timer_pending: bool,
     collection_focus: FocusHandle,
@@ -379,6 +382,8 @@ impl Gallery {
             disk_sync_pending: false,
             disk_sync_allowed: Arc::new(AtomicBool::new(false)),
             disk_sync_config: None,
+            disk_sync_status: crate::disk_sync::Status::default(),
+            disk_sync_error: None,
             shell_background: background::shell_image(),
             search,
             stage_search: Default::default(),
@@ -407,7 +412,6 @@ impl Gallery {
             viewer: false,
             viewer_state: viewer::Viewer::new(window, cx),
             player: None,
-            status: "Ready".into(),
             toasts,
             toast_timer_pending: false,
             collection_focus: cx.focus_handle(),
@@ -539,20 +543,6 @@ impl Gallery {
         self.refilter(true, cx);
     }
 
-    fn fail(&mut self, message: String) {
-        if self.status == message {
-            return;
-        }
-        if message.starts_with("Playback command ") {
-            tracing::error!(reason = %message, "Playback input failed");
-        } else {
-            tracing::error!("Prototype operation failed; details shown in UI");
-        }
-        self.status = message;
-        let status = self.status.clone();
-        self.toast_error(status);
-    }
-
     fn release_previews(&mut self, cx: &mut App) {
         for (_, image) in self.previews.drain() {
             cx.drop_image(image, None);
@@ -573,108 +563,6 @@ impl Gallery {
         }
 
         self.thumbnails.request(entry.path.clone());
-    }
-
-    fn choose_files(&mut self, window: &Window, cx: &mut Context<Self>) {
-        if self.loading || self.dialog_open {
-            return;
-        }
-        self.loading = true;
-        self.dialog_open = true;
-        let prompt = crate::dialogs::open(
-            window,
-            cx,
-            PathPromptOptions {
-                files: true,
-                directories: false,
-                multiple: true,
-                prompt: Some("Open media read-only".into()),
-            },
-            "open_media",
-        );
-        cx.spawn(async move |this, cx| {
-            let paths = match prompt.await {
-                Ok(Some(paths)) => paths,
-                Ok(None) => {
-                    let _ = this.update(cx, |this, cx| {
-                        this.loading = false;
-                        this.dialog_open = false;
-                        cx.notify();
-                    });
-                    return;
-                }
-                Err(error) => {
-                    let _ = this.update(cx, |this, cx| {
-                        this.loading = false;
-                        this.dialog_open = false;
-                        this.fail(error);
-                        cx.notify();
-                    });
-                    return;
-                }
-            };
-            let _ = this.update(cx, |this, _| this.dialog_open = false);
-            let truncated = paths.len() > catalog::MAX_OPEN_FILES;
-            tracing::info!(
-                selected = paths.len(),
-                truncated,
-                "Read-only media preparation started"
-            );
-            let task = cx
-                .background_executor()
-                .spawn(async move { crate::previews::prepare(paths) });
-            let prepared = task.await;
-            let _ = this.update(cx, |this, cx| {
-                this.loading = false;
-                let prepared = match prepared {
-                    Ok(prepared) => prepared,
-                    Err(error) => {
-                        this.fail(error);
-                        cx.notify();
-                        return;
-                    }
-                };
-                let crate::previews::Prepared { entries, previews } = prepared;
-
-                if entries.is_empty() {
-                    this.status =
-                        "No supported media selected. The current library is unchanged.".into();
-                    this.toast_error(crate::i18n::text(
-                        "Поддерживаемые файлы не выбраны. Текущая библиотека сохранена.",
-                    ));
-                } else {
-                    this.player = None;
-                    this.viewer = false;
-                    this.taxonomy_open = false;
-                    this.selected = None;
-                    this.selection.clear();
-                    this.selection_anchor = None;
-                    this.release_previews(cx);
-                    this.entries = entries;
-                    this.tag_counts = catalog::tag_counts(&this.entries);
-                    this.previews = previews;
-                    this.status = format!(
-                        "{} read-only files · {} previews{}",
-                        this.entries.len(),
-                        this.previews.len(),
-                        if truncated {
-                            " · selection limited to 64 files"
-                        } else {
-                            ""
-                        }
-                    );
-                    this.refilter(true, cx);
-                    tracing::info!(
-                        files = this.entries.len(),
-                        previews = this.previews.len(),
-                        "Read-only media preparation completed"
-                    );
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-        cx.notify();
     }
 
     fn open_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -940,7 +828,7 @@ impl Render for Gallery {
                                     .child(
                                         div()
                                             .when(self.stage && !self.viewer, |view| view.px_4())
-                                            .child(self.toolbar(cx)),
+                                            .child(self.toolbar(window, cx)),
                                     )
                                     .when(self.stage && !self.viewer, |view| {
                                         view.child(
@@ -950,7 +838,8 @@ impl Render for Gallery {
                                                 .child(self.selection_bar(cx)),
                                         )
                                     })
-                                    .child(content),
+                                    .child(content)
+                                    .children(self.collection_status(cx)),
                             )
                         },
                     ),
@@ -996,6 +885,24 @@ impl Render for Gallery {
 
 fn button(id: impl Into<gpui::ElementId>, title: &str) -> motion::MotionDiv {
     button_with_hover(id, title, 0x242034)
+}
+
+/// `.secondary-button` from the reference stylesheet.
+fn secondary_button(id: impl Into<gpui::ElementId>, title: &str) -> motion::MotionDiv {
+    button_with_hover(id, title, 0x242034)
+        .hover_colors(Some(rgb(0x242034).into()), None, Some(rgb(0x6d5aa4).into()))
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(8.0))
+        .min_h(px(32.0))
+        .px(px(12.0))
+        .py(px(8.0))
+        .rounded(px(6.0))
+        .bg(rgb(0x1a1827))
+        .text_size(px(11.0))
+        .line_height(px(13.75))
+        .font_weight(gpui::FontWeight::MEDIUM)
 }
 
 fn button_with_hover(

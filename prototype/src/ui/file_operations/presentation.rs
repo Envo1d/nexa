@@ -1,4 +1,4 @@
-use gpui::{Context, Div, Window, div, prelude::*, px};
+use gpui::{Context, Div, Window, div, prelude::*, px, relative};
 use gpui_component::input::Input;
 
 use super::{Action, Gallery};
@@ -38,13 +38,8 @@ impl Gallery {
                 .is_some_and(|source| source.entry.native_id.is_some());
         let title = match draft.action {
             Action::Delete if draft.indices.len() == 1 => crate::i18n::text("Удалить файл?").into(),
-            Action::Delete => {
-                if crate::i18n::english() {
-                    format!("Delete {} files?", draft.indices.len())
-                } else {
-                    format!("Удалить {} файлов?", draft.indices.len())
-                }
-            }
+            Action::Delete => crate::i18n::text("Удалить файлы: {count}?")
+                .replace("{count}", &draft.indices.len().to_string()),
             Action::Replace => crate::i18n::text("Заменить в библиотеке").into(),
             _ => crate::i18n::text("Изменить порядок файлов").into(),
         };
@@ -65,9 +60,19 @@ impl Gallery {
             .when(!delete, |body| body.px(px(18.)))
             .when(replace, |body| body.pb(px(16.)));
         if delete {
-            body = body.child(div().text_color(rgb(MUTED)).mt(px(8.)).mb(px(16.)).child(
-                crate::i18n::text("Файл будет удалён из Nexa в текущей сессии."),
-            ));
+            body = body.child(
+                div()
+                    .text_color(rgb(MUTED))
+                    .text_size(px(12.))
+                    .line_height(px(19.2))
+                    .mt(px(8.))
+                    .mb(px(16.))
+                    .child(crate::i18n::text(if draft.indices.len() == 1 {
+                        "Этот файл будет удалён с диска и из Nexa."
+                    } else {
+                        "Эти файлы будут удалены с диска и из Nexa."
+                    })),
+            );
             let mut files = div()
                 .id("delete-files")
                 .max_h(px(260.))
@@ -80,13 +85,34 @@ impl Gallery {
             }
             body = body.child(files);
             if draft.indices.len() > 5 {
-                body = body.child(if crate::i18n::english() {
-                    format!("And {} more file(s).", draft.indices.len() - 5)
-                } else {
-                    format!("И ещё {} файл(ов).", draft.indices.len() - 5)
-                });
+                body = body.child(
+                    div()
+                        .text_color(rgb(MUTED))
+                        .text_size(px(12.))
+                        .line_height(px(19.2))
+                        .mt(px(8.))
+                        .mb(px(16.))
+                        .child(
+                            crate::i18n::text("И ещё файлов: {count}.")
+                                .replace("{count}", &(draft.indices.len() - 5).to_string()),
+                        ),
+                );
             }
-            body = body.child(div().mt(px(16.)).p_3().line_height(px(20.4)).bg(rgba(0x38212833)).border_1().border_color(rgb(0x824254)).rounded(px(8.)).text_color(rgb(0xf2a0b1)).child(crate::i18n::text("Изолированный прототип: оригиналы на диске сохраняются. Корзина и удаление из рабочего каталога ещё не подключены.")));
+            body = body.child(
+                div()
+                    .mt(px(16.))
+                    .p_3()
+                    .text_size(px(12.))
+                    .line_height(px(20.4))
+                    .bg(rgba(0x38212833))
+                    .border_1()
+                    .border_color(rgb(0x824254))
+                    .rounded(px(8.))
+                    .text_color(rgb(0xf292a7))
+                    .child(crate::i18n::text(
+                        "Если возможно, файлы будут перемещены в корзину. Windows запросит подтверждение перед безвозвратным удалением файлов, которые нельзя переместить в корзину.",
+                    )),
+            );
         } else if replace {
             if let Some(source) = draft.source.as_ref() {
                 body = body.child(version_panel(
@@ -348,11 +374,54 @@ impl Gallery {
                 }
             }
         } else {
-            body = body.child(div().text_color(rgb(MUTED)).child(crate::i18n::text("Переместите файлы стрелками, чтобы изменить их индексы. Изменения применяются только после сохранения; файлы на диске не переименовываются.")));
-            if draft.order.len() < 2 {
-                body = body.child(crate::i18n::text(
-                    "У файла нет совпадающих файлов для изменения порядка.",
-                ));
+            let native_order = draft.native_order.as_ref();
+            let order_busy = draft.loading || draft.saving || draft.error.is_some();
+            body = body.child(div().text_color(rgb(MUTED)).line_height(relative(1.6)).child(
+                if native_order.is_some() {
+                    crate::i18n::text("Перетаскивайте файлы или используйте стрелки, чтобы изменить индексы в их именах. Переименование выполняется при включённой синхронизации с диском.")
+                } else {
+                    crate::i18n::text("Переместите файлы стрелками, чтобы изменить их индексы. Изменения применяются только после сохранения; файлы на диске не переименовываются.")
+                },
+            ));
+            if draft.loading {
+                body = body.child(crate::i18n::text("Загрузка всей группы…"));
+            }
+            if let Some(error) = draft.error.as_ref().filter(|_| native_order.is_some()) {
+                body = body.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_start()
+                        .gap(px(10.))
+                        .child(div().text_color(rgb(0xf292a7)).child(error.clone()))
+                        .child(
+                            operation_button(
+                                "order-reload",
+                                crate::i18n::text("Перезагрузить группу"),
+                            )
+                            .opacity(if draft.saving { 0.35 } else { 1. })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if this.file_operation.as_ref().is_some_and(|d| !d.saving) {
+                                    this.load_duplicate_order(cx);
+                                }
+                            })),
+                        ),
+                );
+            }
+            if !draft.loading && draft.error.is_none() && draft.order.len() < 2 {
+                body = body.child(
+                    div()
+                        .text_color(rgb(MUTED))
+                        .child(if native_order.is_some() {
+                            crate::i18n::text(
+                                "Для этого файла нет других файлов в группе для изменения порядка.",
+                            )
+                        } else {
+                            crate::i18n::text(
+                                "У файла нет совпадающих файлов для изменения порядка.",
+                            )
+                        }),
+                );
             }
             let mut list = div()
                 .id("file-order-list")
@@ -367,16 +436,55 @@ impl Gallery {
                 .gap(px(4.));
             for (position, &index) in draft.order.iter().enumerate() {
                 let total = draft.order.len();
+                let (filename, preview) = match native_order {
+                    Some(native) => {
+                        let file = &native.files[index];
+                        let preview = match file.entry {
+                            Some(entry) => div()
+                                .size_full()
+                                .relative()
+                                .child(self.picture_fitted(entry, true))
+                                .child(file_type_badge(&self.entries[entry])),
+                            None => div().size_full().relative().bg(rgb(0x11111c)).child(
+                                extension_badge(
+                                    std::path::Path::new(&file.filename)
+                                        .extension()
+                                        .and_then(|value| value.to_str())
+                                        .unwrap_or(if file.video { "video" } else { "" }),
+                                ),
+                            ),
+                        };
+                        (file.filename.clone(), preview)
+                    }
+                    None => (
+                        self.entries[index].details.filename.clone(),
+                        div()
+                            .size_full()
+                            .relative()
+                            .child(self.picture_fitted(index, true))
+                            .child(file_type_badge(&self.entries[index])),
+                    ),
+                };
+                let dragging = draft.dragging == Some(position);
                 list = list.child(
                     div()
                         .id(("order-row", position))
                         .p(px(10.))
                         .rounded(px(6.))
+                        .border_1()
+                        .border_color(gpui::transparent_black())
                         .cursor_pointer()
+                        .when(dragging, |row| row.opacity(0.45))
+                        .when(draft.dragging.is_some() && !dragging, |row| {
+                            row.hover(|row| row.border_color(rgb(ACCENT)).bg(rgba(0x925bea14)))
+                        })
                         .on_mouse_down(
                             gpui::MouseButton::Left,
                             cx.listener(move |this, _, _, _| {
-                                this.file_operation.as_mut().unwrap().dragging = Some(position);
+                                let d = this.file_operation.as_mut().unwrap();
+                                if !(d.loading || d.saving || d.error.is_some()) {
+                                    d.dragging = Some(position);
+                                }
                             }),
                         )
                         .on_mouse_up(
@@ -405,21 +513,16 @@ impl Gallery {
                                 .rounded(px(6.))
                                 .overflow_hidden()
                                 .flex_shrink_0()
-                                .relative()
-                                .child(self.picture_fitted(index, true))
-                                .child(file_type_badge(&self.entries[index])),
+                                .child(preview),
                         )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .child(self.entries[index].details.filename.clone()),
-                        )
-                        .child(order_arrow(position, total, false, cx))
-                        .child(order_arrow(position, total, true, cx)),
+                        .child(div().flex_1().min_w_0().child(filename))
+                        .child(order_arrow(position, total, false, order_busy, cx))
+                        .child(order_arrow(position, total, true, order_busy, cx)),
                 );
             }
-            body = body.child(list);
+            if !draft.order.is_empty() {
+                body = body.child(list);
+            }
         }
 
         let enabled = if delete {
@@ -432,22 +535,25 @@ impl Gallery {
                 && draft.error.is_none()
                 && !draft.needs_reload
         } else {
-            draft.indices != draft.order
+            draft.order_changed() && !draft.loading && !draft.saving && draft.error.is_none()
         };
         let save_label = if delete {
             if draft.indices.len() == 1 {
-                crate::i18n::text("Удалить файл")
+                crate::i18n::text("Удалить файл").to_owned()
             } else {
-                crate::i18n::text("Удалить файлы")
+                crate::i18n::text("Удалить файлы: {count}")
+                    .replace("{count}", &draft.indices.len().to_string())
             }
         } else if replace {
             if draft.saving {
-                crate::i18n::text("Замена…")
+                crate::i18n::text("Замена…").to_owned()
             } else {
-                crate::i18n::text("Заменить файл")
+                crate::i18n::text("Заменить файл").to_owned()
             }
+        } else if draft.saving {
+            crate::i18n::text("Сохранение…").to_owned()
         } else {
-            crate::i18n::text("Сохранить порядок")
+            crate::i18n::text("Сохранить порядок").to_owned()
         };
         let panel = div()
             .id("file-operation-panel")
@@ -570,7 +676,7 @@ impl Gallery {
                                 format!(
                                     "{} files{}",
                                     draft.order.len(),
-                                    if draft.indices != draft.order {
+                                    if draft.order_changed() {
                                         crate::i18n::text(" · Порядок изменён")
                                     } else {
                                         ""
@@ -580,7 +686,7 @@ impl Gallery {
                                 format!(
                                     "{} файлов{}",
                                     draft.order.len(),
-                                    if draft.indices != draft.order {
+                                    if draft.order_changed() {
                                         crate::i18n::text(" · Порядок изменён")
                                     } else {
                                         ""
@@ -597,7 +703,10 @@ impl Gallery {
                         ),
                     )
                     .child(
-                        operation_button("operation-save", save_label)
+                        operation_button("operation-save", "")
+                            .gap(px(8.))
+                            .when(delete, |view| view.child(icon("trash").size(px(15.))))
+                            .child(save_label)
                             .min_w(px(128.))
                             .bg(motion::Surface::gradient(
                                 120.,
@@ -605,7 +714,7 @@ impl Gallery {
                                 rgb(if delete { 0x85324b } else { 0x6839ce }),
                             ))
                             .text_color(rgb(0xffffff))
-                            .opacity(if enabled { 1. } else { 0.45 })
+                            .opacity(if enabled { 1. } else { 0.35 })
                             .when(enabled, |view| {
                                 view.hover_colors(
                                     Some(rgb(if delete { 0xb74766 } else { 0x8853e1 }).into()),
@@ -680,18 +789,20 @@ fn order_arrow(
     position: usize,
     total: usize,
     down: bool,
+    busy: bool,
     cx: &mut Context<Gallery>,
 ) -> impl IntoElement {
-    let enabled = if down {
-        position + 1 < total
-    } else {
-        position > 0
-    };
+    let enabled = !busy
+        && if down {
+            position + 1 < total
+        } else {
+            position > 0
+        };
     operation_button(
         (if down { "order-down" } else { "order-up" }, position),
         if down { "↓" } else { "↑" },
     )
-    .opacity(if enabled { 1. } else { 0.45 })
+    .opacity(if enabled { 1. } else { 0.35 })
     .on_click(cx.listener(move |this, _, _, cx| {
         if enabled {
             let d = this.file_operation.as_mut().unwrap();
@@ -816,6 +927,10 @@ fn replacement_file(entry: &crate::catalog::Entry, previews: bool) -> Div {
 }
 
 fn file_type_badge(entry: &crate::catalog::Entry) -> Div {
+    extension_badge(&entry.extension)
+}
+
+fn extension_badge(extension: &str) -> Div {
     div()
         .absolute()
         .top(px(5.))
@@ -827,5 +942,5 @@ fn file_type_badge(entry: &crate::catalog::Entry) -> Div {
         .text_color(rgb(0xffffff))
         .text_size(px(9.))
         .line_height(px(14.))
-        .child(entry.extension.to_uppercase())
+        .child(extension.to_uppercase())
 }

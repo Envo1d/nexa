@@ -65,12 +65,15 @@ impl Gallery {
                     .flex()
                     .flex_col()
                     .gap(px(5.))
-                    .child(small(crate::i18n::text("Новая версия · демонстрация")))
+                    .child(small(crate::i18n::text("Новая версия")))
                     .child(
                         div()
                             .text_size(px(16.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("Nexa 2.16.3"),
+                            .child(format!(
+                                "Nexa {}",
+                                workflow.update_confirmation.as_deref().unwrap_or_default()
+                            )),
                     ),
             );
         let warning = div()
@@ -108,9 +111,7 @@ impl Gallery {
                     .text_color(rgb(0xffffff))
                     .child(crate::i18n::text("Установить обновление"))
                     .on_click(
-                        cx.listener(|this, _, window, cx| {
-                            this.settings_install_preview(window, cx)
-                        }),
+                        cx.listener(|this, _, window, cx| this.settings_install_update(window, cx)),
                     ),
             );
         let panel = div()
@@ -134,7 +135,7 @@ impl Gallery {
             .child(heading)
             .child(release)
             .child(
-                small(crate::i18n::text("Nexa загрузит и проверит обновление, затем закроется для установки. После завершения приложение откроется автоматически."))
+                small(crate::i18n::text("Nexa загрузит и проверит обновление, затем закроется для установки. После завершения обновления приложение откроется автоматически."))
                 .line_height(px(20.4)),
             )
             .child(warning)
@@ -147,7 +148,7 @@ impl Gallery {
                 if matches!(event.keystroke.key.as_str(), "enter" | "space") {
                     cx.stop_propagation();
                     if this.settings.workflow.install.is_focused(window) {
-                        this.settings_install_preview(window, cx);
+                        this.settings_install_update(window, cx);
                     } else {
                         this.settings_close_modal(window, cx);
                     }
@@ -188,20 +189,22 @@ impl Gallery {
             .p(px(20.))
             .border_t_1()
             .border_color(rgb(LINE))
-            .child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(if crate::i18n::english() {
-                        format!("Backup contains {count} files")
-                    } else {
-                        format!("В копии: {count} файлов")
-                    }),
-            )
-            .child(small(stamp).my(px(12.)))
-            .child(small(preview.path.display().to_string()).my(px(12.)));
+            .child(div().font_weight(FontWeight::SEMIBOLD).child(
+                crate::i18n::text("В копии файлов: {count}").replace("{count}", &count.to_string()),
+            ))
+            .child(div().my(px(12.)).child(stamp))
+            .child(div().my(px(12.)).child(preview.path.display().to_string()));
 
-        for root in &preview.roots {
-            panel = panel.child(small(format!("• {root}")).my(px(6.)));
+        if !preview.roots.is_empty() {
+            panel = panel.child(div().my(px(12.)).pl(px(40.)).flex().flex_col().children(
+                preview.roots.iter().map(|root| {
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .child("•")
+                        .child(div().flex_1().min_w_0().child(root.clone()))
+                }),
+            ));
         }
 
         let confirmation = motion::button("catalog-confirm")
@@ -213,13 +216,22 @@ impl Gallery {
             .text_color(rgb(TEXT))
             .child(
                 div()
-                    .size(px(14.))
+                    .size(px(13.))
                     .mt(px(4.))
+                    .flex_shrink_0()
                     .border_1()
-                    .border_color(rgb(ACCENT))
-                    .rounded(px(3.))
+                    .border_color(rgb(super::super::MUTED))
+                    .rounded(px(2.))
+                    .bg(rgb(if self.settings.workflow.confirmed {
+                        ACCENT
+                    } else {
+                        0x393939
+                    }))
+                    .flex()
+                    .items_center()
+                    .justify_center()
                     .when(self.settings.workflow.confirmed, |d| {
-                        d.bg(rgb(ACCENT)).child(icon("check").size(px(12.)))
+                        d.child(icon("check").size(px(11.)).text_color(rgb(0xffffff)))
                     }),
             )
             .child(crate::i18n::text(
@@ -251,12 +263,12 @@ impl Gallery {
             .child(
                 action("catalog-restore-confirm", "catalogRestore", None)
                     .when(!self.settings.workflow.confirmed || self.dialog_open, |d| {
-                        d.opacity(0.4).cursor_default()
+                        d.opacity(0.35).cursor_default()
                     })
                     .on_click(cx.listener(|this, _, _, cx| this.settings_restore(cx))),
             );
 
-        panel.child(small(crate::i18n::text("Сначала отключите и сохраните синхронизацию с диском и автоматическое сканирование. Укажите и сохраните исходные активные папки библиотеки и Stage из списка выше. Версия базы должна быть совместима. Восстанавливается весь каталог: более новая разметка будет заменена.")).my(px(12.)))
+        panel.child(div().my(px(12.)).child(crate::i18n::text("Сначала отключите и сохраните синхронизацию с диском и автоматическое сканирование. Укажите и сохраните исходные активные папки библиотеки и Stage из списка выше. Версия базы должна быть совместима. Восстанавливается весь каталог: более новая разметка будет заменена.")))
             .child(confirmation)
             .child(footer)
     }

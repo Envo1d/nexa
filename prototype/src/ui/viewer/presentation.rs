@@ -70,8 +70,10 @@ pub(super) fn sized_icon_button(
         .rounded(px(5.0))
         .cursor_pointer()
         .text_color(rgb(if active { ACCENT } else { MUTED }))
-        .bg(if active { rgba(0xa786ff1a) } else { rgba(0) })
-        .hover_colors(Some(rgba(0xa786ff1a).into()), Some(rgb(TEXT).into()), None)
+        .bg(if active { rgb(0x2c2644) } else { rgba(0) })
+        .when(!active, |view| {
+            view.hover_colors(Some(rgba(0xa786ff1a).into()), Some(rgb(TEXT).into()), None)
+        })
         .child(icon(name).size(px(size)))
         .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(label).build(window, cx))
 }
@@ -327,6 +329,27 @@ impl Gallery {
         if self.viewer_state.diagnostics && self.player.is_some() {
             body = body.child(self.video_diagnostics(cx));
         }
+        if let Some(error) = self
+            .viewer_state
+            .save_error
+            .clone()
+            .filter(|_| self.viewer_state.panel != Some(Panel::Tags))
+        {
+            body = body.child(
+                div()
+                    .absolute()
+                    .bottom(px(52.0))
+                    .left(px(16.0))
+                    .max_w(px(width * 0.35))
+                    .px(px(12.0))
+                    .py(px(8.0))
+                    .rounded(px(8.0))
+                    .bg(rgba(0x0a0a12c2))
+                    .text_size(px(11.0))
+                    .text_color(rgb(0xf292a7))
+                    .child(error),
+            );
+        }
         if let Some(panel) = self.viewer_state.panel {
             body = body.child(self.viewer_panel(panel, window, cx));
             let show_suggestions = panel == Panel::Tags
@@ -432,15 +455,10 @@ impl Gallery {
                     },
                     entry.favorite,
                 )
-                .on_click(cx.listener(|this, _, _, cx| {
+                .on_click(cx.listener(|this, _, window, cx| {
                     if let Some(index) = this.selected {
-                        this.toggle_favorite(index, cx);
-                        tracing::info!(
-                            operation = "viewer_annotations",
-                            scope = "session",
-                            "Viewer favorite changed"
-                        );
-                        cx.notify();
+                        let favorite = !this.entries[index].favorite;
+                        this.save_viewer_annotations(index, Some(favorite), None, window, cx);
                     }
                 })),
             )

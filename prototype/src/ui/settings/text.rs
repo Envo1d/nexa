@@ -25,6 +25,7 @@ pub(super) fn text(key: &str) -> &'static str {
             crate::i18n::text("Не удалось удалить записи кэша: {count}. Повторите очистку.")
         }
         "cacheCleared" => crate::i18n::text("Кэш миниатюр очищен."),
+        "clearingCache" => crate::i18n::text("Очистка…"),
         "cacheDescription" => crate::i18n::text("Управляйте кэшем миниатюр и местом на диске."),
         "cacheLimit" => crate::i18n::text("Использование диска · Лимит 512 МБ"),
         "cacheUsage" => crate::i18n::text("Использование кэша миниатюр"),
@@ -119,7 +120,7 @@ pub(super) fn text(key: &str) -> &'static str {
             "Изменения применяются после сохранения. Сканирование использует сохранённые папки. Синхронизация с диском работает в фоне, если включена.",
         ),
         "saveSettingsError" => crate::i18n::text("Не удалось сохранить настройки: {error}"),
-        "saved" => crate::i18n::text("Язык и тема применены в текущем сеансе."),
+        "saved" => crate::i18n::text("Настройки сохранены."),
         "scanCounts" => {
             crate::i18n::text("Файлов: {scanned} · Обработано: {extracted} · Проблем: {errors}")
         }
