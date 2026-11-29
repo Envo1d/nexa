@@ -141,6 +141,17 @@ pub(super) struct EntryDetails {
     pub size: Option<u64>,
     pub resolution: Option<(u32, u32)>,
     pub created_label: Option<String>,
+    /// `video_metadata.fps_num / fps_den`.
+    #[serde(default)]
+    pub fps: Option<f64>,
+    #[serde(default)]
+    pub codec: Option<String>,
+    /// `video_metadata.bitrate_bps` in Mbit/s.
+    #[serde(default)]
+    pub bitrate_mbps: Option<f64>,
+    /// `media.needs_distribution`: queued again for redistribution.
+    #[serde(default)]
+    pub needs_distribution: bool,
 }
 
 pub(super) fn demo_entries() -> Vec<Entry> {
@@ -321,6 +332,10 @@ fn demo_details(index: usize) -> EntryDetails {
         }),
         resolution: Some(if video { (3840, 2160) } else { (6000, 4000) }),
         created_label: Some(demo_date(index + 15)),
+        fps: video.then_some(29.97),
+        codec: video.then(|| "H.264 / AVC".to_owned()),
+        bitrate_mbps: video.then_some(50.2),
+        needs_distribution: false,
     }
 }
 

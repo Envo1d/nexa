@@ -9,6 +9,7 @@ pub(super) struct Editor {
     draft: Vec<String>,
     query: Entity<InputState>,
     error: Option<String>,
+    pub(super) saving: bool,
     active: Option<usize>,
     suggestions: bool,
     focus: FocusHandle,
@@ -30,7 +31,12 @@ fn add_tag(draft: &mut Vec<String>, value: &str) -> Result<(), &'static str> {
     if draft.iter().any(|tag| crate::naming::name_key(tag) == key) {
         return Ok(());
     }
-    if value.chars().count() > 24 || value.chars().any(char::is_control) || draft.len() >= 100 {
+    if value.chars().count() > 24 {
+        return Err(crate::i18n::text(
+            "Название тега должно содержать не более 24 символов.",
+        ));
+    }
+    if value.chars().any(char::is_control) || draft.len() >= 100 {
         return Err(crate::i18n::text(
             "Можно добавить до 100 тегов длиной до 24 символов, без управляющих символов.",
         ));
@@ -75,6 +81,7 @@ impl Gallery {
             draft: self.entries[index].tags.clone(),
             query,
             error: None,
+            saving: false,
             active: None,
             suggestions: false,
             focus: cx.focus_handle(),
@@ -90,11 +97,7 @@ impl Gallery {
             .unwrap()
             .query
             .update(cx, |s, cx| s.focus(window, cx));
-        tracing::info!(
-            operation = "file_tags",
-            storage = "demo_session",
-            "Tag editor opened"
-        );
+        tracing::info!(operation = "file_tags", "Tag editor opened");
         cx.notify();
     }
 
@@ -144,6 +147,9 @@ impl Gallery {
         let Some(editor) = self.tag_editor.as_mut() else {
             return;
         };
+        if editor.saving {
+            return;
+        }
         let pending = editor.query.read(cx).value().to_string();
         if let Err(error) = add_tag(&mut editor.draft, &pending) {
             editor.error = Some(error.into());
@@ -155,8 +161,68 @@ impl Gallery {
             cx.notify();
             return;
         }
-        let editor = self.tag_editor.take().unwrap();
-        self.entries[editor.index].tags = editor.draft;
+        editor.query.update(cx, |s, cx| s.set_value("", window, cx));
+        let index = editor.index;
+        let tags = editor.draft.clone();
+        let native_id = self.entries.get(index).and_then(|entry| entry.native_id);
+
+        let Some(id) = native_id.filter(|_| self.native_catalog) else {
+            self.finish_file_tags(window, cx);
+            return;
+        };
+
+        self.tag_editor.as_mut().unwrap().saving = true;
+        let paths = self.settings.store.paths().clone();
+        let config = self.settings.store.config().clone();
+        let task = cx.background_executor().spawn(async move {
+            let _guard = crate::operations::lock()?;
+            crate::library_metadata::save_annotations(
+                &paths,
+                &config,
+                true,
+                id,
+                None,
+                Some(&tags),
+                false,
+            )
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                match result {
+                    Ok(()) => {
+                        this.finish_file_tags(window, cx);
+                        this.refresh_library_after_write(cx);
+                    }
+                    Err(error) => {
+                        tracing::error!(
+                            operation = "file_tags",
+                            reason = %error,
+                            "File tags could not be saved"
+                        );
+                        if let Some(editor) = &mut this.tag_editor {
+                            editor.saving = false;
+                            editor.error = Some(
+                                crate::i18n::text("Не удалось сохранить теги: {error}")
+                                    .replace("{error}", &error),
+                            );
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn finish_file_tags(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(editor) = self.tag_editor.take() else {
+            return;
+        };
+        if let Some(entry) = self.entries.get_mut(editor.index) {
+            entry.tags = editor.draft;
+        }
         self.tag_counts = crate::catalog::tag_counts(&self.entries);
         self.refilter(false, cx);
         editor
@@ -164,15 +230,18 @@ impl Gallery {
             .as_ref()
             .unwrap_or(&self.focus)
             .focus(window);
-        tracing::info!(
-            operation = "file_tags",
-            storage = "demo_session",
-            "File tags saved"
+        self.toasts.push(
+            super::toasts::ToastKind::Info,
+            crate::i18n::text("Теги обновлены."),
         );
+        tracing::info!(operation = "file_tags", "File tags saved");
         cx.notify();
     }
 
     pub(super) fn close_file_tags(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tag_editor.as_ref().is_some_and(|editor| editor.saving) {
+            return;
+        }
         if let Some(editor) = self.tag_editor.take() {
             editor
                 .return_focus

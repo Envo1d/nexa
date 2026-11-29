@@ -221,6 +221,7 @@ mod tests {
                     size: None,
                     resolution: Some((width, height)),
                     created_label: None,
+                    ..Default::default()
                 },
             },
             main: true,

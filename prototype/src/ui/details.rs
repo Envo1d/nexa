@@ -98,9 +98,13 @@ impl Gallery {
                             .text_color(rgb(TEXT))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .child(if self.selection.len() > 1 {
-                                crate::i18n::text("Выбрано несколько файлов")
+                                if crate::i18n::english() {
+                                    format!("{} files selected", self.selection.len())
+                                } else {
+                                    format!("Выбрано файлов: {}", self.selection.len())
+                                }
                             } else {
-                                crate::i18n::text("Файл не выбран")
+                                crate::i18n::text("Файл не выбран").to_owned()
                             }),
                     )
                     .child(crate::i18n::text(
@@ -155,12 +159,11 @@ impl Gallery {
             ));
             fields.push((
                 "FPS",
-                if entry.demo {
-                    "29,97"
-                } else {
-                    crate::i18n::text("Недоступно")
-                }
-                .into(),
+                entry
+                    .details
+                    .fps
+                    .map(format_fps)
+                    .unwrap_or_else(|| crate::i18n::text("Недоступно").into()),
             ));
         }
         fields.push((
@@ -181,21 +184,25 @@ impl Gallery {
         if entry.video {
             fields.push((
                 "Кодек",
-                if entry.demo {
-                    "H.264 / AVC"
-                } else {
-                    crate::i18n::text("Недоступно")
-                }
-                .into(),
+                entry
+                    .details
+                    .codec
+                    .clone()
+                    .unwrap_or_else(|| crate::i18n::text("Недоступно").into()),
             ));
             fields.push((
                 "Битрейт",
-                if entry.demo {
-                    crate::i18n::text("50.20 Мбит/с")
-                } else {
-                    crate::i18n::text("Недоступно")
-                }
-                .into(),
+                entry
+                    .details
+                    .bitrate_mbps
+                    .map(|value| {
+                        if crate::i18n::english() {
+                            format!("{value:.2} Mbit/s")
+                        } else {
+                            format!("{value:.2} Мбит/с")
+                        }
+                    })
+                    .unwrap_or_else(|| crate::i18n::text("Недоступно").into()),
             ));
         }
 
@@ -221,6 +228,23 @@ impl Gallery {
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .child(entry.details.filename.clone()),
             )
+            .when(entry.details.needs_distribution, |view| {
+                // `item.nativeRedistribution` note in FileDetails.vue.
+                view.child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(rgb(MUTED))
+                        .whitespace_normal()
+                        .child(format!(
+                            "{} {}{}",
+                            crate::i18n::text("Требуется перераспределение · Файл остаётся в"),
+                            entry.path.display(),
+                            crate::i18n::text(
+                                ". Распределение пока работает в режиме предпросмотра."
+                            ),
+                        )),
+                )
+            })
             .when(self.show_previews, |view| {
                 view.child(
                     div()
@@ -556,6 +580,17 @@ fn preview_badge(label: &str, right: bool) -> Div {
         .text_size(px(if right { 10.0 } else { 9.0 }))
         .line_height(px(if right { 12.0 } else { 11.0 }))
         .child(label.to_owned())
+}
+
+/// `toLocaleString(locale, { maximumFractionDigits: 3 })` for frame rates.
+pub(super) fn format_fps(value: f64) -> String {
+    let text = format!("{value:.3}");
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    if crate::i18n::english() {
+        text.to_owned()
+    } else {
+        text.replace('.', ",")
+    }
 }
 
 pub(super) fn detail_button(

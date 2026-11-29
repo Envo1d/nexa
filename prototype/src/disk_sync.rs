@@ -659,5 +659,134 @@ fn current_position(target: &planning::Target, root: &str) -> Option<u64> {
     suffix.parse().ok()
 }
 
+/// One Library file in a managed naming group, in its current index order.
+pub(crate) struct OrderFile {
+    pub(crate) id: i64,
+    pub(crate) filename: String,
+    pub(crate) kind: String,
+}
+
+/// A complete managed naming group and its persisted order key.
+pub(crate) struct OrderGroup {
+    pub(crate) key: String,
+    pub(crate) files: Vec<OrderFile>,
+}
+
+fn order_root(config: &Config) -> Result<String, String> {
+    let root = config
+        .library_path
+        .as_ref()
+        .ok_or_else(|| crate::i18n::text("Библиотека не настроена").to_owned())?;
+
+    Ok(Path::new(root)
+        .components()
+        .collect::<PathBuf>()
+        .to_string_lossy()
+        .into_owned())
+}
+
+fn find_order_group(
+    connection: &Connection,
+    root: &str,
+    config: &Config,
+    id: i64,
+) -> Result<(String, Vec<planning::Target>), String> {
+    planning::grouped_targets(connection, root, config)?
+        .into_iter()
+        .find(|(_, group)| group.iter().any(|file| file.id == id))
+        .ok_or_else(|| "File no longer belongs to a managed Library group".into())
+}
+
+/// Loads the full managed group that contains `id`, ordered like disk sync names it.
+pub(crate) fn duplicate_order(
+    paths: &Paths,
+    config: &Config,
+    id: i64,
+) -> Result<OrderGroup, String> {
+    recover_catalog(paths)?;
+
+    let root = order_root(config)?;
+    let connection = crate::catalog_db::open_write(paths)?;
+    let (key, group) = find_order_group(&connection, &root, config, id)?;
+
+    tracing::debug!(files = group.len(), "Duplicate order group loaded");
+
+    let files = group
+        .into_iter()
+        .map(|target| {
+            Ok(OrderFile {
+                id: target.id,
+                filename: Path::new(&target.current_relative)
+                    .file_name()
+                    .and_then(|value| value.to_str())
+                    .ok_or_else(|| crate::i18n::text("Некорректное имя медиафайла").to_owned())?
+                    .to_owned(),
+                kind: target.kind,
+            })
+        })
+        .collect::<Result<_, String>>()?;
+
+    Ok(OrderGroup { key, files })
+}
+
+/// Persists a new index order after checking that the group is unchanged.
+/// Returns whether the order differs from the loaded one.
+pub(crate) fn save_duplicate_order(
+    paths: &Paths,
+    config: &Config,
+    key: &str,
+    expected_ids: &[i64],
+    ids: &[i64],
+) -> Result<bool, String> {
+    tracing::info!(files = ids.len(), "Duplicate order save started");
+    recover_catalog(paths)?;
+
+    let root = order_root(config)?;
+    let mut connection = crate::catalog_db::open_write(paths)?;
+    let anchor = *expected_ids
+        .first()
+        .ok_or_else(|| crate::i18n::text("Группа порядка файлов пуста").to_owned())?;
+    let (current_key, group) = find_order_group(&connection, &root, config, anchor)?;
+    let current: Vec<i64> = group.iter().map(|file| file.id).collect();
+    let members: HashSet<&i64> = ids.iter().collect();
+
+    if current_key != key || current != expected_ids {
+        return Err(crate::i18n::text(
+            "Группа изменилась. Перезагрузите её перед сохранением порядка.",
+        )
+        .to_owned());
+    }
+
+    if ids.len() != current.len()
+        || members.len() != ids.len()
+        || !current.iter().all(|id| members.contains(id))
+    {
+        return Err(crate::i18n::text(
+            "Порядок должен содержать каждый файл группы ровно один раз",
+        )
+        .to_owned());
+    }
+
+    let transaction = connection
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|error| error.to_string())?;
+
+    for (position, id) in ids.iter().enumerate() {
+        transaction
+            .execute(
+                "UPDATE media SET naming_order_key=?,naming_order=?,updated_at=? WHERE id=?",
+                params![key, position as i64, now(), id],
+            )
+            .map_err(|error| error.to_string())?;
+    }
+
+    transaction.commit().map_err(|error| error.to_string())?;
+
+    let changed = expected_ids != ids;
+    tracing::info!(order_changed = changed, "Duplicate order saved");
+
+    Ok(changed)
+}
+
 #[cfg(test)]
 mod tests;

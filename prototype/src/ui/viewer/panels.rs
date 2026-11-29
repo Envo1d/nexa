@@ -35,15 +35,15 @@ impl Gallery {
                     .cursor_pointer()
                     .child(tag.clone())
                     .child(icon("close").size(px(12.0)))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.entries[index].tags.remove(tag_index);
-                        this.tag_counts = crate::catalog::tag_counts(&this.entries);
-                        tracing::info!(
-                            operation = "viewer_annotations",
-                            scope = "session",
-                            "Viewer tag removed"
-                        );
-                        cx.notify();
+                    .when(self.viewer_state.saving, |view| {
+                        view.opacity(0.35).cursor_default()
+                    })
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        let mut tags = this.entries[index].tags.clone();
+                        if tag_index < tags.len() {
+                            tags.remove(tag_index);
+                            this.save_viewer_annotations(index, None, Some(tags), window, cx);
+                        }
                     }))
             }));
         let has_options = self
@@ -95,7 +95,7 @@ impl Gallery {
             .border_1()
             .border_color(rgb(LINE))
             .bg(rgb(0x1a1827))
-            .when(!can_add, |view| {
+            .when(!can_add || self.viewer_state.saving, |view| {
                 view.opacity(0.4).cursor_default().keyboard_focus(false)
             })
             .on_click(cx.listener(|this, _, window, cx| this.add_viewer_tag(window, cx)));
@@ -106,9 +106,28 @@ impl Gallery {
             .child(field)
             .child(add_button);
 
-        div().flex().flex_col().child(tags).child(form)
-            .when_some(self.viewer_state.save_error.clone(), |view, error| view.child(div().mt(px(12.0)).text_color(rgb(0xf292a7)).child(error)))
-            .child(note(crate::i18n::text("В демо изменения сохраняются только на время сеанса. Фото отображаются из демонстрационных превью.")))
+        div()
+            .flex()
+            .flex_col()
+            .child(tags)
+            .child(form)
+            .when(self.viewer_state.saving, |view| {
+                view.child(div().mt(px(12.0)).child(crate::i18n::text("Сохранение…")))
+            })
+            .when_some(self.viewer_state.save_error.clone(), |view, error| {
+                view.child(
+                    div()
+                        .mt(px(7.0))
+                        .text_size(px(11.0))
+                        .text_color(rgb(0xf292a7))
+                        .child(error),
+                )
+            })
+            .child(note(crate::i18n::text(if self.native_catalog {
+                "Теги и избранное сохраняются сразу."
+            } else {
+                "В демо изменения сохраняются только на время сеанса. Фото отображаются из демонстрационных превью."
+            })))
     }
 
     pub(super) fn viewer_tag_matches(&self, cx: &Context<Self>) -> Vec<String> {
@@ -273,7 +292,17 @@ impl Gallery {
                     true,
                 ));
                 if entry.video {
-                    content = content.child(info_row("FPS", Vec::new(), false, false));
+                    content = content.child(info_row(
+                        "FPS",
+                        entry
+                            .details
+                            .fps
+                            .map(crate::ui::details::format_fps)
+                            .into_iter()
+                            .collect(),
+                        false,
+                        false,
+                    ));
                 }
             }
             Panel::Help => {

@@ -87,7 +87,7 @@ impl Gallery {
         row(last)
             .id(("settings-toggle", index))
             .cursor_pointer()
-            .when(locked, |view| view.opacity(0.4).cursor_default())
+            .when(locked, |view| view.opacity(0.35).cursor_default())
             .child(label(title, description))
             .child(crate::ui::filters::Switch {
                 active: self.settings.toggles[index],
@@ -122,7 +122,7 @@ impl Gallery {
                 .rounded(px(6.0))
                 .bg(rgb(0x10101a))
                 .focus(|style| style.border_color(rgb(ACCENT)))
-                .when(locked, |view| view.opacity(0.4))
+                .when(locked, |view| view.opacity(0.35))
                 .child(
                     Input::new(&self.settings.fields[index])
                         .appearance(false)
@@ -152,7 +152,7 @@ impl Gallery {
         };
         row(true).child(label(title, description)).child(
             action(button, button, Some(name))
-                .when(locked, |view| view.opacity(0.4).cursor_default())
+                .when(locked, |view| view.opacity(0.35).cursor_default())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if this.dialog_open {
                         return;
@@ -196,16 +196,22 @@ impl Gallery {
             .px(px(24.0))
             .pt(px(16.0))
             .pb(px(24.0));
-        if let Some(message) = self.settings.message.clone() {
-            sections = sections.child(
-                div()
-                    .text_color(rgb(MUTED))
-                    .text_size(px(11.0))
-                    .line_height(px(15.0))
-                    .mb(px(16.0))
-                    .child(message),
-            );
-        }
+        let notice = self.settings.message.clone().unwrap_or_else(|| {
+            text(if self.settings.saved {
+                "saved"
+            } else {
+                "saveNotice"
+            })
+            .to_owned()
+        });
+        sections = sections.child(
+            div()
+                .text_color(rgb(MUTED))
+                .text_size(px(11.0))
+                .line_height(px(15.0))
+                .mb(px(16.0))
+                .child(notice),
+        );
 
         for (index, (title, name, description)) in SECTIONS.iter().copied().enumerate() {
             navigation = navigation.child(
@@ -303,7 +309,7 @@ impl Gallery {
                         .py_0()
                         .font_weight(FontWeight::NORMAL)
                         .hover_colors(None, None, None)
-                        .when(locked, |view| view.opacity(0.4).cursor_default())
+                        .when(locked, |view| view.opacity(0.35).cursor_default())
                         .on_click(cx.listener(|this, _, window, cx| {
                             if this.dialog_open {
                                 return;
@@ -318,7 +324,7 @@ impl Gallery {
                         .gap(px(8.0))
                         .child(
                             action("settings-cancel", "cancel", None)
-                                .when(locked, |view| view.opacity(0.4).cursor_default())
+                                .when(locked, |view| view.opacity(0.35).cursor_default())
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     if this.dialog_open {
                                         return;
@@ -329,7 +335,7 @@ impl Gallery {
                         )
                         .child(
                             action("settings-save", "saveChanges", Some("check"))
-                                .when(locked, |view| view.opacity(0.4).cursor_default())
+                                .when(locked, |view| view.opacity(0.35).cursor_default())
                                 .bg(motion::Surface::gradient(
                                     120.0,
                                     rgb(0x7b43d9),

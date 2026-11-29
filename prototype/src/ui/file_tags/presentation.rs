@@ -397,9 +397,11 @@ impl Gallery {
                     .justify_end()
                     .gap_2()
                     .child(
-                        button("file-tag-cancel", crate::i18n::text("Отмена")).on_click(
-                            cx.listener(|this, _, window, cx| this.close_file_tags(window, cx)),
-                        ),
+                        button("file-tag-cancel", crate::i18n::text("Отмена"))
+                            .when(e.saving, |view| view.opacity(0.35).cursor_default())
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.close_file_tags(window, cx)),
+                            ),
                     )
                     .child(
                         button("file-tag-save", crate::i18n::text("Сохранить теги"))
@@ -411,6 +413,11 @@ impl Gallery {
                             ))
                             .text_color(rgb(0xffffff))
                             .hover_colors(Some(rgb(0x8853e1).into()), None, None)
+                            .when(e.saving, |view| {
+                                view.opacity(0.35)
+                                    .cursor_default()
+                                    .hover_colors(None, None, None)
+                            })
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.save_file_tags(window, cx)),
                             ),

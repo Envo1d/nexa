@@ -593,8 +593,8 @@ impl Gallery {
         cx.notify();
     }
 
-    /// Confirms a duplicate action. Delete stays session-scoped; replacement uses
-    /// the journaled Stage-into-Main workflow with the pair's preferred Main.
+    /// Confirms a duplicate action. Delete recycles the chosen version and removes
+    /// it from the catalog; replacement uses the journaled Stage-into-Main workflow.
     pub(super) fn confirm_duplicate(&mut self, cx: &mut Context<Self>) {
         if self.duplicates.demo {
             if self.duplicates.confirm() {
@@ -617,21 +617,87 @@ impl Gallery {
         };
 
         match action {
-            Action::Delete(_) => {
-                let id = pair.id;
-                self.duplicates.removed.insert(id);
-                self.duplicates.selected = None;
-                self.duplicates.confirmation = None;
-                self.duplicates.message = Some(
-                    crate::i18n::text(
-                        "Файл удалён из результатов. Реальные файлы не изменены; удаление ожидает отдельного подтверждения.",
-                    )
-                    .into(),
-                );
-                cx.notify();
-            }
+            Action::Delete(side) => self.delete_native_duplicate(pair, side, cx),
             Action::Replace => self.replace_native_duplicate(pair, cx),
         }
+    }
+
+    fn delete_native_duplicate(&mut self, pair: Pair, side: usize, cx: &mut Context<Self>) {
+        let Some(native) = self.duplicates.native.as_ref() else {
+            return;
+        };
+
+        if native.busy || self.duplicates.running {
+            return;
+        }
+
+        let Some(version) = pair.versions.get(side) else {
+            return;
+        };
+        let Some(id) = version.entry.native_id else {
+            return;
+        };
+        let library = version.main;
+        let native = self.duplicates.native.as_mut().unwrap();
+        native.busy = true;
+        native.error = None;
+        self.duplicates.confirmation = None;
+        let paths = self.settings.store.paths().clone();
+        let config = self.settings.store.config().clone();
+        let pair_id = pair.id;
+        tracing::info!(
+            operation = "duplicate_delete",
+            id,
+            library,
+            "Duplicate deletion requested"
+        );
+
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let _guard = crate::operations::lock()?;
+                    crate::media_files::delete(&paths, &config, library, &[id])
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(native) = this.duplicates.native.as_mut() {
+                    native.busy = false;
+                }
+
+                let message = match result {
+                    Ok(report) => {
+                        if !report.succeeded.is_empty() {
+                            this.duplicates.removed.insert(pair_id);
+                            this.duplicates.selected = None;
+                            this.reload_catalog(cx);
+                            if library {
+                                this.request_disk_sync(cx);
+                            }
+                        }
+
+                        if let Some(error) = report.failed.first() {
+                            crate::i18n::text("Выполнено: {completed}; ошибок: {failed}. {error}")
+                                .replace("{completed}", &report.succeeded.len().to_string())
+                                .replace("{failed}", &report.failed.len().to_string())
+                                .replace("{error}", error)
+                        } else {
+                            crate::i18n::text("Удалено файлов: {count}.")
+                                .replace("{count}", &report.succeeded.len().to_string())
+                        }
+                    }
+                    Err(error) => {
+                        tracing::error!(operation = "duplicate_delete", reason = %error, "Duplicate deletion failed");
+                        crate::i18n::text("Не удалось выполнить действие с файлом: {error}")
+                            .replace("{error}", &error)
+                    }
+                };
+                this.toast_notice(message);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
 
     fn replace_native_duplicate(&mut self, pair: Pair, cx: &mut Context<Self>) {

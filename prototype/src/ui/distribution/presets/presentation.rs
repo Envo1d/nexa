@@ -89,6 +89,7 @@ impl Gallery {
                     .gap(px(4.))
                     .border_color(gpui::transparent_black())
                     .bg(crate::appearance::rgba(0))
+                    .hover_colors(Some(rgb(0x2c2644).into()), None, Some(rgb(0x6d5aa4).into()))
                     .child(
                         div()
                             .font_weight(gpui::FontWeight::BOLD)
@@ -152,7 +153,6 @@ impl Gallery {
         let help = note(crate::i18n::text(
             "Пресеты заменяют копирайты, автора, персонажей и теги. Названия видео сохраняются.",
         ))
-        .truncate()
         .mt(px(5.))
         .line_height(px(18.));
 
@@ -196,7 +196,6 @@ impl Gallery {
             .when_some(state.error.as_ref(), |d, error| {
                 d.child(
                     note(error)
-                        .truncate()
                         .mt(px(5.))
                         .line_height(px(18.))
                         .text_color(rgb(0xf292a7)),

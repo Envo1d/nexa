@@ -1,4 +1,4 @@
-use std::{path::PathBuf, time::Duration};
+use std::path::PathBuf;
 
 use gpui::{Context, FocusHandle, PathPromptOptions, Window};
 
@@ -7,10 +7,21 @@ use super::{Gallery, backup};
 mod presentation;
 mod updater;
 
+pub(crate) use updater::run as run_update_window;
+
 pub(in crate::ui) struct Workflow {
     pub(super) preview: Option<backup::Preview>,
     pub confirmed: bool,
     pub(super) update: Update,
+    pub(super) update_available: Option<(String, Option<String>)>,
+    pending_update: Option<crate::updater::PendingUpdate>,
+    pub(super) update_busy: bool,
+    pub(super) update_percent: Option<u8>,
+    pub(super) update_confirmation: Option<String>,
+    startup_update_checked: bool,
+    pub(super) catalog_busy: bool,
+    pub(super) catalog_message: Option<String>,
+    pub(super) catalog_error: Option<String>,
     pub modal: bool,
     pub focus: FocusHandle,
     pub cancel: FocusHandle,
@@ -18,12 +29,30 @@ pub(in crate::ui) struct Workflow {
     pub return_focus: Option<FocusHandle>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// `useUpdater` status line.
+#[derive(Clone, PartialEq, Eq)]
 pub(super) enum Update {
     Unchecked,
     Checking,
-    Available,
-    Complete,
+    Available(String),
+    Latest,
+    Downloading,
+    Failed(String),
+}
+
+impl Update {
+    pub(super) fn label(&self) -> String {
+        match self {
+            Self::Unchecked => crate::i18n::text("Не проверено").to_owned(),
+            Self::Checking => crate::i18n::text("Проверка обновлений…").to_owned(),
+            Self::Available(version) => {
+                crate::i18n::text("Доступна Nexa {version}.").replace("{version}", version)
+            }
+            Self::Latest => crate::i18n::text("Вы используете последнюю версию.").to_owned(),
+            Self::Downloading => crate::i18n::text("Загрузка и проверка обновления…").to_owned(),
+            Self::Failed(error) => error.clone(),
+        }
+    }
 }
 
 impl Workflow {
@@ -32,6 +61,15 @@ impl Workflow {
             preview: None,
             confirmed: false,
             update: Update::Unchecked,
+            update_available: None,
+            pending_update: None,
+            update_busy: false,
+            update_percent: None,
+            update_confirmation: None,
+            startup_update_checked: false,
+            catalog_busy: false,
+            catalog_message: None,
+            catalog_error: None,
             modal: false,
             focus: cx.focus_handle(),
             cancel: cx.focus_handle().tab_stop(true),
@@ -72,6 +110,7 @@ impl Gallery {
                         if let Some(path) = paths.first() {
                             this.settings.paths[section] =
                                 Some(path.to_string_lossy().into_owned());
+                            this.settings.saved = false;
                         }
                     }
                     Ok(None) => {}
@@ -93,7 +132,7 @@ impl Gallery {
             return;
         }
         self.dialog_open = true;
-        self.settings.message = None;
+        self.settings_catalog_start();
         let paths = self.settings.store.paths().clone();
         let directory = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
@@ -127,7 +166,7 @@ impl Gallery {
             };
             let _ = this.update(cx, |this, cx| {
                 this.dialog_open = false;
-                this.settings_result(result, "catalog_export");
+                this.settings_catalog_result(result, "catalog_export");
                 cx.notify();
             });
         })
@@ -145,7 +184,7 @@ impl Gallery {
         self.dialog_open = true;
         self.settings.workflow.preview = None;
         self.settings.workflow.confirmed = false;
-        self.settings.message = None;
+        self.settings_catalog_start();
         let prompt = crate::dialogs::open(
             window,
             cx,
@@ -172,6 +211,7 @@ impl Gallery {
             };
             let _ = this.update(cx, |this, cx| {
                 this.dialog_open = false;
+                this.settings.workflow.catalog_busy = false;
                 match result {
                     Ok(preview) => {
                         this.settings.workflow.preview = preview;
@@ -181,7 +221,9 @@ impl Gallery {
                             "Catalog backup inspection completed"
                         );
                     }
-                    Err(error) => this.settings_result(Err(error), "catalog_backup_inspect"),
+                    Err(error) => {
+                        this.settings_catalog_result(Err(error), "catalog_backup_inspect")
+                    }
                 }
                 cx.notify();
             });
@@ -197,6 +239,7 @@ impl Gallery {
             return;
         };
         self.dialog_open = true;
+        self.settings_catalog_start();
         let paths = self.settings.store.paths().clone();
         let config = self.settings.store.config().clone();
         tracing::info!(operation = "catalog_restore", "Catalog restore started");
@@ -220,17 +263,42 @@ impl Gallery {
                         let message =
                             crate::i18n::text("Каталог восстановлен. Страховочная копия: {path}")
                                 .replace("{path}", &path.to_string_lossy());
-                        this.settings_result(Ok(message), "catalog_restore");
+                        this.settings_catalog_result(Ok(message), "catalog_restore");
                     }
                     Err(error) => {
                         this.settings.workflow.preview = Some(preview);
-                        this.settings_result(Err(error), "catalog_restore");
+                        this.settings_catalog_result(Err(error), "catalog_restore");
                     }
                 }
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    fn settings_catalog_start(&mut self) {
+        let workflow = &mut self.settings.workflow;
+        workflow.catalog_busy = true;
+        workflow.catalog_message = None;
+        workflow.catalog_error = None;
+    }
+
+    fn settings_catalog_result(&mut self, result: Result<String, String>, operation: &'static str) {
+        let workflow = &mut self.settings.workflow;
+        workflow.catalog_busy = false;
+        match result {
+            Ok(message) => {
+                tracing::info!(operation, "Catalog operation completed");
+                workflow.catalog_message = (!message.is_empty()).then_some(message);
+            }
+            Err(error) => {
+                tracing::error!(operation, reason = %error, "Catalog operation failed");
+                workflow.catalog_error = Some(
+                    crate::i18n::text("Ошибка операции с каталогом: {error}")
+                        .replace("{error}", &error),
+                );
+            }
+        }
     }
 
     pub(super) fn settings_result(
@@ -245,7 +313,17 @@ impl Gallery {
             }
             Err(error) => {
                 tracing::error!(operation, reason = %error, "Settings operation failed");
-                if crate::i18n::english() {
+                let template = match operation {
+                    "save_settings" => Some("Не удалось сохранить настройки: {error}"),
+                    "open_logs" => Some("Не удалось открыть журналы: {error}"),
+                    "settings_directory" => Some("Не удалось выбрать папку: {error}"),
+                    _ => None,
+                };
+                if operation == "media_scan" {
+                    error
+                } else if let Some(template) = template {
+                    crate::i18n::text(template).replace("{error}", &error)
+                } else if crate::i18n::english() {
                     format!("Error: {error}")
                 } else {
                     format!("Ошибка: {error}")
@@ -254,27 +332,62 @@ impl Gallery {
         });
     }
 
+    /// `useUpdater.check`.
     pub(in crate::ui) fn settings_check_update(&mut self, cx: &mut Context<Self>) {
-        if self.dialog_open || self.settings.workflow.update == Update::Checking {
+        self.check_for_updates(false, cx);
+    }
+
+    /// `checkOnStartup`: checks once when enabled and announces an update.
+    pub(crate) fn check_updates_on_startup(&mut self, cx: &mut Context<Self>) {
+        if self.settings.workflow.startup_update_checked {
             return;
         }
-        self.settings.workflow.update = Update::Checking;
-        tracing::info!(
-            operation = "update_check",
-            mode = "simulation",
-            "Update check preview started"
-        );
-        cx.spawn(async |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(800))
+
+        self.settings.workflow.startup_update_checked = true;
+
+        if self.settings.store.config().auto_update_check {
+            self.check_for_updates(true, cx);
+        }
+    }
+
+    fn check_for_updates(&mut self, notify: bool, cx: &mut Context<Self>) {
+        let workflow = &mut self.settings.workflow;
+
+        if workflow.update_busy || workflow.update_confirmation.is_some() {
+            return;
+        }
+
+        workflow.update_busy = true;
+        workflow.update_available = None;
+        workflow.pending_update = None;
+        workflow.update_percent = None;
+        workflow.update = Update::Checking;
+
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { crate::updater::check() })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.settings.workflow.update = Update::Available;
-                tracing::info!(
-                    operation = "update_check",
-                    mode = "simulation",
-                    "Update check preview completed"
-                );
+                let workflow = &mut this.settings.workflow;
+                workflow.update_busy = false;
+
+                match result {
+                    Ok(Some(pending)) => {
+                        let version = pending.version();
+                        workflow.update_available = Some((version.clone(), pending.notes()));
+                        workflow.pending_update = Some(pending);
+                        workflow.update = Update::Available(version);
+
+                        if notify {
+                            let message = workflow.update.label();
+                            this.toast_update_available(message);
+                        }
+                    }
+                    Ok(None) => workflow.update = Update::Latest,
+                    Err(error) => workflow.update = Update::Failed(error),
+                }
+
                 cx.notify();
             });
         })
@@ -282,15 +395,23 @@ impl Gallery {
         cx.notify();
     }
 
+    /// `useUpdater.install`: opens the confirmation for the checked version.
     pub(in crate::ui) fn settings_confirm_update(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.dialog_open || self.settings.workflow.update != Update::Available {
+        let workflow = &mut self.settings.workflow;
+
+        if self.dialog_open || workflow.update_busy {
             return;
         }
-        let workflow = &mut self.settings.workflow;
+
+        let Some((version, _)) = workflow.update_available.clone() else {
+            return;
+        };
+
+        workflow.update_confirmation = Some(version);
         workflow.return_focus = window.focused(cx);
         workflow.modal = true;
         workflow.cancel.focus(window);
@@ -304,6 +425,7 @@ impl Gallery {
     ) {
         let workflow = &mut self.settings.workflow;
         workflow.modal = false;
+        workflow.update_confirmation = None;
         workflow
             .return_focus
             .as_ref()
@@ -329,12 +451,96 @@ impl Gallery {
         cx.notify();
     }
 
-    fn settings_install_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// `useUpdater.confirmInstall`: downloads, verifies and hands off the update.
+    fn settings_install_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let requested = self.settings.workflow.update_confirmation.clone();
         self.settings_close_modal(window, cx);
-        match updater::open(cx) {
-            Ok(()) => self.settings.workflow.update = Update::Complete,
-            Err(error) => self.settings_result(Err(error), "update_preview"),
+
+        let workflow = &mut self.settings.workflow;
+        let Some(requested) = requested else {
+            return;
+        };
+
+        if workflow.update_busy
+            || workflow
+                .update_available
+                .as_ref()
+                .map(|(version, _)| version)
+                != Some(&requested)
+        {
+            return;
         }
+
+        let Some(pending) = workflow.pending_update.clone() else {
+            workflow.update = Update::Failed(
+                crate::i18n::text("Перед установкой проверьте наличие обновления").into(),
+            );
+            cx.notify();
+            return;
+        };
+
+        workflow.update_busy = true;
+        workflow.update_percent = Some(0);
+        workflow.update = Update::Downloading;
+        let logs = self.settings.store.paths().logs.clone();
+        let config = self.settings.store.config();
+        let theme = config.theme;
+        let locale = if crate::i18n::english() {
+            crate::config::Locale::English
+        } else {
+            crate::config::Locale::Russian
+        };
+        let (progress_sender, progress_receiver) = async_channel::unbounded::<u8>();
+
+        cx.spawn(async move |this, cx| {
+            while let Ok(percent) = progress_receiver.recv().await {
+                if this
+                    .update(cx, |this, cx| {
+                        this.settings.workflow.update_percent = Some(percent);
+                        cx.notify();
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+
+        cx.spawn(async move |this, cx| {
+            let result: Result<(), String> = cx
+                .background_executor()
+                .spawn(async move {
+                    crate::updater::download(&pending, move |percent| {
+                        let _ = progress_sender.try_send(percent);
+                    })?;
+
+                    let Some(_operation) = crate::operations::try_lock() else {
+                        tracing::warn!("Update deferred because a media operation is running");
+
+                        return Err(crate::i18n::text("Выполняется операция с медиафайлами. Дождитесь её завершения и повторите обновление.").to_owned());
+                    };
+
+                    // Launch before exit so a launch failure leaves Nexa usable.
+                    // Velopack waits for this PID to exit before replacing files.
+                    crate::updater::launch(&pending, &logs, locale, theme)?;
+
+                    tracing::info!("Independent updater ready; preparing shutdown");
+                    // Keep the operation guard until the process terminates.
+                    std::process::exit(0)
+                })
+                .await;
+
+            if let Err(error) = result {
+                let _ = this.update(cx, |this, cx| {
+                    let workflow = &mut this.settings.workflow;
+                    workflow.update_busy = false;
+                    workflow.update = Update::Failed(error);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
         cx.notify();
     }
 }

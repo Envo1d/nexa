@@ -549,7 +549,7 @@ impl Gallery {
             .flex()
             .flex_col()
             .px_4()
-            .pt(px(16.0))
+            .pt(px(12.0))
             .pb(px(24.0))
             .gap_3()
             .text_color(rgb(MUTED))
@@ -576,7 +576,7 @@ impl Gallery {
             );
         let previews = super::filters::toggle(
             "stage-previews",
-            crate::i18n::text("Показывать превью"),
+            crate::i18n::text("Показывать миниатюры"),
             self.show_previews,
         )
         .on_click(cx.listener(|this, _, _, cx| {
@@ -686,15 +686,15 @@ impl Gallery {
                         crate::i18n::text("Выберите файлы для распределения").to_owned()
                     } else {
                         if crate::i18n::english() {
-                            format!("Selected: {count}")
+                            format!("{count} files selected")
                         } else {
-                            format!("Выбрано: {count}")
+                            format!("Выбрано файлов: {count}")
                         }
                     }),
             )
             .child(
                 super::button("stage-clear", crate::i18n::text("Снять выделение"))
-                    .opacity(if count == 0 { 0.45 } else { 1.0 })
+                    .opacity(if count == 0 { 0.35 } else { 1.0 })
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.selection.clear();
                         this.selected = None;
@@ -718,7 +718,7 @@ impl Gallery {
         control(id, label, "staging", true)
             .text_size(px(12.0))
             .justify_center()
-            .opacity(if self.selection.is_empty() { 0.45 } else { 1.0 })
+            .opacity(if self.selection.is_empty() { 0.35 } else { 1.0 })
             .on_click(cx.listener(|this, _, window, cx| this.open_distribution(window, cx)))
     }
 }

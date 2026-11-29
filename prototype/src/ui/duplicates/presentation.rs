@@ -27,17 +27,35 @@ fn action(
         .items_center()
         .justify_center()
         .gap(px(8.0))
-        .text_size(px(12.0))
-        .line_height(px(16.0))
-        .rounded(px(7.0))
+        .min_h(px(32.0))
+        .px(px(12.0))
+        .py(px(8.0))
+        .text_size(px(11.0))
+        .line_height(px(14.0))
+        .font_weight(FontWeight::MEDIUM)
+        .rounded(px(6.0))
+        .bg(rgb(0x1a1827))
+        .text_color(rgb(TEXT))
         .keyboard_focus(enabled)
+        .hover_colors(Some(rgb(0x242034).into()), None, Some(rgb(0x6d5aa4).into()))
         .when(primary, |view| {
-            view.bg(rgb(0x7541cf))
-                .border_color(rgb(0x925bea))
-                .text_color(rgb(0xffffff))
+            view.bg(motion::Surface::gradient(
+                120.0,
+                rgb(0x7b43d9),
+                rgb(0x6839ce),
+            ))
+            .border_color(crate::appearance::rgba(0))
+            .text_color(rgb(0xffffff))
+            .hover_colors(Some(rgb(0x925bea).into()), None, None)
         })
-        .when(!enabled, |view| view.opacity(0.45).cursor_default())
-        .child(icon(name).size(px(16.0)))
+        .when(!enabled, |view| {
+            view.opacity(0.35)
+                .cursor_default()
+                .hover_colors(None, None, None)
+        })
+        .when(!name.is_empty(), |view| {
+            view.child(icon(name).size(px(16.0)))
+        })
         .child(label.to_owned())
 }
 
@@ -133,7 +151,17 @@ impl Gallery {
                 )
             });
 
-        let status_icon = if state.has_results() && !state.stopped {
+        let complete = match &state.native {
+            Some(native) => native.status == super::NativeStatus::Complete,
+            None => state.saved_at.is_some() && !state.stopped,
+        };
+        let known_total = state
+            .native
+            .as_ref()
+            .is_none_or(|native| native.total.is_some());
+        let status_icon = if state.running {
+            "loader"
+        } else if complete {
             "circle-check"
         } else {
             "info"
@@ -162,10 +190,10 @@ impl Gallery {
                             .child(icon(status_icon).size(px(16.0)))
                             .child(status),
                     )
-                    .when(state.running || state.saved_at.is_some(), |view| {
+                    .when(known_total, |view| {
                         view.child(
                             div()
-                                .text_color(rgb(ACCENT))
+                                .text_color(rgb(0xd0b4fa))
                                 .font_weight(FontWeight::BOLD)
                                 .child(format!("{progress}%")),
                         )
@@ -176,14 +204,18 @@ impl Gallery {
                     .h(px(6.0))
                     .mt(px(4.0))
                     .rounded(px(20.0))
-                    .bg(rgb(0x20202d))
+                    .bg(rgb(0x30263e))
                     .overflow_hidden()
                     .child(
                         div()
                             .h_full()
                             .w(relative(progress as f32 / 100.0))
                             .rounded(px(20.0))
-                            .bg(rgb(ACCENT)),
+                            .bg(gpui::linear_gradient(
+                                90.0,
+                                gpui::linear_color_stop(rgb(0x7b43d9), 0.0),
+                                gpui::linear_color_stop(rgb(ACCENT), 1.0),
+                            )),
                     ),
             )
             .child(
@@ -192,14 +224,19 @@ impl Gallery {
                     .justify_between()
                     .text_size(px(11.0))
                     .text_color(rgb(MUTED))
-                    .child({
+                    .child(if known_total {
                         let (processed, total) = state.scanned();
 
-                        if crate::i18n::english() {
-                            format!("Processed {processed} of {total} files")
+                        crate::i18n::text("Обработано {count} из {total} файлов")
+                            .replace("{count}", &processed.to_string())
+                            .replace("{total}", &total.to_string())
+                    } else {
+                        crate::i18n::text(if state.running {
+                            "Подготовка списка файлов…"
                         } else {
-                            format!("Обработано {processed} из {total} файлов")
-                        }
+                            "Готово к поиску"
+                        })
+                        .to_owned()
                     })
                     .child(if crate::i18n::english() {
                         format!("Reviewed: {}", state.reviewed())
@@ -240,7 +277,12 @@ impl Gallery {
                         .child(div().flex_1())
                         .when(state.has_last_rejected(), |view| {
                             view.child(
-                                action("duplicate-undo", crate::i18n::text("Отменить последнее исключение"), "reset", !state.busy(), false)
+                                motion::button("duplicate-undo")
+                                    .text_size(px(11.0))
+                                    .text_color(rgb(0xd0b4fa))
+                                    .when(state.busy(), |view| view.opacity(0.35).cursor_default())
+                                    .when(!state.busy(), |view| view.cursor_pointer())
+                                    .child(crate::i18n::text("Отменить последнее исключение"))
                                     .on_click(cx.listener(|this, _, _, cx| this.review_duplicate(true, cx))),
                             )
                         }),
@@ -277,15 +319,26 @@ impl Gallery {
                         true,
                         false,
                     )
-                    .border_0()
-                    .text_color(rgb(if state.exact == exact { TEXT } else { MUTED }))
-                    .when(state.exact == exact, |view| view.bg(rgb(0x30223f)))
+                    .rounded(px(7.0))
+                    .text_size(px(13.0))
+                    .font_weight(FontWeight::NORMAL)
+                    .bg(crate::appearance::rgba(0))
+                    .border_color(crate::appearance::rgba(0))
+                    .hover_colors(None, None, None)
+                    .text_color(rgb(if state.exact == exact {
+                        0xd0b4fa
+                    } else {
+                        MUTED
+                    }))
+                    .when(state.exact == exact, |view| {
+                        view.bg(rgb(0x2c2644)).border_color(rgb(0x6d5aa4))
+                    })
                     .child(
                         div()
                             .px(px(6.0))
                             .py(px(2.0))
                             .rounded(px(5.0))
-                            .bg(rgb(0x292332))
+                            .bg(crate::appearance::rgba(0xeeedf60a))
                             .text_size(px(11.0))
                             .child(state.count(exact).to_string()),
                     )
@@ -368,10 +421,25 @@ impl Gallery {
                     .p(px(12.0))
                     .mb(px(8.0))
                     .rounded(px(10.0))
-                    .text_size(px(12.0))
+                    .text_size(px(13.0))
                     .keyboard_focus(true)
+                    .relative()
+                    .overflow_hidden()
+                    .text_color(rgb(TEXT))
+                    .hover_colors(Some(rgb(0x242034).into()), None, Some(rgb(0x514361).into()))
                     .when(active, |view| {
-                        view.bg(rgb(0x2a203d)).border_color(rgb(0x60477e))
+                        view.bg(rgb(0x2a203d))
+                            .border_color(rgb(0x60477e))
+                            .hover_colors(None, None, None)
+                            .child(
+                                div()
+                                    .absolute()
+                                    .top_0()
+                                    .bottom_0()
+                                    .left_0()
+                                    .w(px(3.0))
+                                    .bg(rgb(ACCENT)),
+                            )
                     })
                     .child(
                         div()
@@ -379,18 +447,29 @@ impl Gallery {
                             .items_center()
                             .gap(px(6.0))
                             .text_size(px(10.0))
-                            .text_color(rgb(ACCENT))
+                            .mb(px(2.0))
+                            .text_color(rgb(0xd0b4fa))
                             .child(icon(if pair.exact { "copy" } else { "image" }).size(px(14.0)))
-                            .child(crate::i18n::text("Библиотека"))
+                            .child(crate::i18n::text(if pair.versions[0].main {
+                                "Библиотека"
+                            } else {
+                                "Входящие"
+                            }))
                             .child(icon("arrow").size(px(12.0)))
-                            .child(crate::i18n::text("Входящие")),
+                            .child(crate::i18n::text(if pair.versions[1].main {
+                                "Библиотека"
+                            } else {
+                                "Входящие"
+                            })),
                     )
                     .child(
                         div()
                             .font_weight(FontWeight::BOLD)
                             .child(pair.versions[0].entry.details.filename.clone()),
                     )
-                    .child(muted(pair.versions[1].entry.details.filename.clone()))
+                    .child(
+                        muted(pair.versions[1].entry.details.filename.clone()).text_size(px(12.0)),
+                    )
                     .child(
                         div()
                             .w_full()
@@ -434,19 +513,19 @@ impl Gallery {
             .bg(rgb(BACKGROUND));
         let comparison = if let Some(pair) = state.selected_pair() {
             comparison
-                .child(div().flex().gap(px(10.0)).p(px(14.0)).mb(px(16.0)).rounded(px(10.0)).border_1().border_color(rgb(LINE)).bg(rgb(SURFACE))
-                    .child(icon(if pair.exact { "circle-check" } else { "info" }).size(px(18.0)).text_color(rgb(ACCENT)))
+                .child(div().flex().items_start().gap(px(10.0)).px(px(14.0)).py(px(12.0)).mb(px(16.0)).rounded(px(10.0)).border_1().border_color(rgb(LINE)).bg(rgb(SURFACE))
+                    .child(icon(if pair.exact { "circle-check" } else { "info" }).size(px(18.0)).mt(px(1.0)).flex_shrink_0().text_color(rgb(0xd0b4fa)))
                     .child(muted(if pair.exact {
                         crate::i18n::text("Одинаковое содержимое по SHA-256. Каждая дополнительная копия сравнивается с первой в группе. Перед удалением проверьте метаданные.")
                     } else {
                         crate::i18n::text("Приблизительное визуальное совпадение, включая возможные версии арта. Это не оценка достоверности. Кадрирование, повороты и значительные правки могут не распознаться; возможны ложные совпадения.")
-                    }).flex_1()))
+                    }).text_size(px(12.0)).flex_1()))
                 .child(div().flex().gap(px(20.0)).mb(px(20.0)).when(compact, |view| view.flex_col())
                     .children(pair.versions.iter().enumerate().map(|(side, version)| self.duplicate_version(version, side, compact, window, cx))))
                 .child(div().flex().flex_wrap().justify_between().gap_3()
-                    .when(!pair.exact, |view| view.child(action("duplicate-reject", crate::i18n::text("Не похоже"), "close", !state.busy(), false)
+                    .when(!pair.exact, |view| view.child(action("duplicate-reject", crate::i18n::text("Не похоже"), "close", !state.busy(), false).border_color(rgb(0x514361))
                         .on_click(cx.listener(|this, _, _, cx| this.review_duplicate(false, cx)))))
-                    .when(state.can_replace(), |view| view.child(action("duplicate-replace", crate::i18n::text("Заменить Main этой версией из Stage…"), "copy", !state.busy(), true)
+                    .when(state.can_replace(), |view| view.child(action("duplicate-replace", crate::i18n::text("Заменить Main этой версией из Stage…"), "", !state.busy(), true)
                         .on_click(cx.listener(|this, _, _, cx| {
                             if !this.duplicates.running {
                                 this.duplicates.confirmation = Some(Action::Replace);
@@ -525,24 +604,27 @@ impl Gallery {
         let entry = &version.entry;
         let enabled = !self.duplicates.running;
         let (width, height) = entry.details.resolution.unwrap_or_default();
+        let dimension = |value: u32| {
+            if value == 0 {
+                "—".to_owned()
+            } else {
+                value.to_string()
+            }
+        };
+        let (width, height) = (dimension(width), dimension(height));
         let size = entry
             .details
             .size
-            .map(|bytes| {
-                if crate::i18n::english() {
-                    format!("{:.1} MB", bytes as f64 / 1_048_576.0)
-                } else {
-                    format!("{:.1} МБ", bytes as f64 / 1_048_576.0)
-                }
-            })
-            .unwrap_or_else(|| "—".into());
+            .map(crate::ui::details::format_size)
+            .unwrap_or_else(|| crate::i18n::text("Недоступно").into());
+        let extension = entry.extension.to_uppercase();
         let fields = [
             (
-                crate::i18n::text("Художник"),
+                crate::i18n::text("Автор"),
                 entry.details.artist.clone().unwrap_or_else(|| "—".into()),
             ),
             (
-                crate::i18n::text("Копирайт"),
+                crate::i18n::text("Произведение"),
                 entry.details.copyrights.join(", "),
             ),
             (crate::i18n::text("Персонажи"), entry.characters.clone()),
@@ -555,10 +637,7 @@ impl Gallery {
                     "—".into()
                 },
             ),
-            (
-                crate::i18n::text("Путь"),
-                entry.details.relative_path.clone(),
-            ),
+            (crate::i18n::text("Путь"), entry.path.display().to_string()),
         ];
         div()
             .flex()
@@ -578,6 +657,7 @@ impl Gallery {
                     .gap_2()
                     .child(
                         div()
+                            .text_size(px(12.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(if version.main {
                                 crate::i18n::text("Библиотека")
@@ -591,10 +671,10 @@ impl Gallery {
                             .py(px(3.0))
                             .rounded(px(5.0))
                             .border_1()
-                            .border_color(rgb(LINE))
+                            .border_color(rgb(0x514361))
                             .text_size(px(10.0))
                             .text_color(rgb(MUTED))
-                            .child(entry.extension.clone()),
+                            .child(extension.clone()),
                     ),
             )
             .child(
@@ -627,19 +707,21 @@ impl Gallery {
             )
             .child(
                 div()
-                    .py(px(12.0))
-                    .mb(px(12.0))
+                    .pb(px(12.0))
+                    .mb(px(13.0))
                     .border_b_1()
                     .border_color(rgb(LINE))
                     .text_size(px(11.0))
-                    .text_color(rgb(ACCENT))
-                    .child(format!("{width} × {height} · {size} · {}", entry.extension)),
+                    .line_height(px(17.6))
+                    .text_color(rgb(0xd0b4fa))
+                    .child(format!("{width} × {height} · {size} · {extension}")),
             )
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .gap(px(8.0))
+                    .text_size(px(12.0))
                     .children(fields.into_iter().map(|(label, value)| {
                         div()
                             .flex()
@@ -718,26 +800,8 @@ impl Gallery {
             }
         } else {
             match action_kind {
-                Action::Delete(side) => {
-                    if crate::i18n::english() {
-                        format!(
-                            "Remove {} from the duplicate results?",
-                            if side == 0 {
-                                "the Library version"
-                            } else {
-                                "the Incoming version"
-                            }
-                        )
-                    } else {
-                        format!(
-                            "Убрать {} из результатов поиска дублей?",
-                            if side == 0 {
-                                "версию библиотеки"
-                            } else {
-                                "версию входящих"
-                            }
-                        )
-                    }
+                Action::Delete(_) => {
+                    crate::i18n::text("Удалить файлы: {count}?").replace("{count}", "1")
                 }
                 Action::Replace => crate::i18n::text(
                     "Заменить версию Main версией Stage? Файл Main будет заменён на диске.",
@@ -745,14 +809,24 @@ impl Gallery {
                 .into(),
             }
         };
-        let detail = if demo {
+        let detail: String = if demo {
             crate::i18n::text(
                 "Действие применяется только к демонстрационным результатам. Реальные файлы и каталог не изменяются.",
+            )
+            .into()
+        } else if matches!(action_kind, Action::Delete(_)) {
+            format!(
+                "{} {}",
+                crate::i18n::text("Этот файл будет удалён с диска и из Nexa."),
+                crate::i18n::text(
+                    "Если возможно, файлы будут перемещены в корзину. Windows запросит подтверждение перед безвозвратным удалением файлов, которые нельзя переместить в корзину.",
+                )
             )
         } else {
             crate::i18n::text(
                 "Замена использует журналируемый процесс и резервную копию. Удаление из результатов не удаляет оригинал.",
             )
+            .into()
         };
         div()
             .flex()

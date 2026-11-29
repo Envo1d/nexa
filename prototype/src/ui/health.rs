@@ -167,7 +167,13 @@ fn empty() -> Div {
         .justify_center()
         .p_4()
         .gap_3()
-        .child(icon("circle-check").size(px(40.0)))
+        .min_h(px(220.0))
+        .text_center()
+        .child(
+            icon("circle-check")
+                .size(px(40.0))
+                .text_color(rgb(0xa786ff)),
+        )
         .child(
             div()
                 .text_size(px(14.0))

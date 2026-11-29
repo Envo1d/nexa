@@ -14,6 +14,8 @@ mod dialogs;
 mod presentation;
 mod select;
 mod text;
+
+pub(crate) use dialogs::run_update_window;
 use text::text;
 
 const SECTIONS: [(&str, &str, &str); 9] = [
@@ -38,20 +40,6 @@ const THEMES: [&str; 7] = [
     "theme-paper",
 ];
 
-fn scan_toast_text(status: &ScanStatus) -> String {
-    if crate::i18n::english() {
-        format!(
-            "Scanning: {} scanned, {} metadata, {} issues.",
-            status.scanned, status.extracted, status.errors
-        )
-    } else {
-        format!(
-            "Сканирование: {} обработано, {} метаданных, {} проблем.",
-            status.scanned, status.extracted, status.errors
-        )
-    }
-}
-
 #[derive(Clone, Copy)]
 pub(super) enum SettingsAction {
     OpenLogs,
@@ -64,6 +52,9 @@ pub(super) struct Settings {
     cache_usage: Option<CacheUsage>,
     cache_error: bool,
     cache_clearing: bool,
+    cache_limit_reached: bool,
+    cache_alerted: bool,
+    cache_generation: u64,
     toggles: [bool; 5],
     paths: [Option<String>; 2],
     saved_paths: [Option<String>; 2],
@@ -76,11 +67,13 @@ pub(super) struct Settings {
     select_active: [usize; 2],
     select_focus: [gpui::FocusHandle; 2],
     message: Option<String>,
+    saved: bool,
+    cache_message: Option<String>,
     scroll: ScrollHandle,
     positions: [Rc<Cell<f32>>; 9],
     pending_section: Option<usize>,
     pending_attempts: u8,
-    scan: ScanStatus,
+    pub(super) scan: ScanStatus,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -127,6 +120,9 @@ impl Settings {
             cache_usage: None,
             cache_error: false,
             cache_clearing: false,
+            cache_limit_reached: false,
+            cache_alerted: false,
+            cache_generation: 0,
             toggles,
             paths: paths.clone(),
             saved_paths: paths,
@@ -139,6 +135,8 @@ impl Settings {
             select_active: [0; 2],
             select_focus: std::array::from_fn(|_| cx.focus_handle()),
             message: None,
+            saved: false,
+            cache_message: None,
             scroll: ScrollHandle::new(),
             positions: std::array::from_fn(|_| Rc::new(Cell::new(f32::INFINITY))),
             pending_section: None,
@@ -229,6 +227,7 @@ impl Gallery {
                 self.settings.saved_paths = self.settings.paths.clone();
                 self.apply_interface_preferences(window, cx);
                 self.settings.message = None;
+                self.settings.saved = true;
                 self.library_signature.clear();
                 self.stage_browse.signature.clear();
                 if self.native_catalog {
@@ -245,7 +244,10 @@ impl Gallery {
                 );
                 self.request_disk_sync(cx);
             }
-            Err(error) => self.settings_result(Err(error), "save_settings"),
+            Err(error) => {
+                self.settings.saved = false;
+                self.settings_result(Err(error), "save_settings");
+            }
         }
         cx.notify();
     }
@@ -265,7 +267,7 @@ impl Gallery {
         self.settings.paths = [defaults.library_path.clone(), defaults.staging_path.clone()];
         self.settings.language = defaults.locale.index();
         self.settings.theme = defaults.theme.index();
-        self.settings.message = None;
+        self.settings.saved = false;
         let values = [
             defaults.character_separator,
             defaults.video_subfolder,
@@ -299,7 +301,8 @@ impl Gallery {
         }
 
         self.settings.cache_clearing = true;
-        self.settings.message = Some(crate::i18n::text("Очистка…").to_owned());
+        self.settings.cache_generation += 1;
+        self.settings.cache_message = None;
         self.release_previews(cx);
         self.thumbnails.clear(cx);
 
@@ -313,9 +316,13 @@ impl Gallery {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
                 this.settings.cache_clearing = false;
+                this.settings.cache_generation += 1;
                 match result {
                     Ok(report) => {
                         this.settings.cache_usage = Some(report.remaining);
+                        this.settings.cache_error = false;
+                        this.settings.cache_limit_reached =
+                            report.remaining.bytes >= crate::thumbnails::CACHE_MAX_BYTES;
                         tracing::info!(
                             operation = "clear_cache",
                             removed = report.removed.entries,
@@ -323,18 +330,27 @@ impl Gallery {
                             failed_removals = report.failed_removals,
                             "Preview cache cleared"
                         );
-                        let message = if report.failed_removals > 0 {
+                        this.settings.cache_message = Some(if report.failed_removals > 0 {
                             crate::i18n::text(
                                 "Не удалось удалить записи кэша: {count}. Повторите очистку.",
                             )
                             .replace("{count}", &report.failed_removals.to_string())
                         } else {
                             crate::i18n::text("Кэш миниатюр очищен.").to_owned()
-                        };
-                        this.settings_result(Ok(message), "clear_cache");
+                        });
                     }
                     Err(error) => {
-                        this.settings_result(Err(error.to_string()), "clear_cache");
+                        tracing::error!(
+                            operation = "clear_cache",
+                            reason = %error,
+                            "Settings operation failed"
+                        );
+                        this.settings.cache_message = Some(
+                            crate::i18n::text(
+                                "Не удалось очистить кэш миниатюр. Попробуйте ещё раз.",
+                            )
+                            .to_owned(),
+                        );
                     }
                 }
                 cx.notify();
@@ -345,15 +361,35 @@ impl Gallery {
     }
 
     fn settings_refresh_cache_usage(&mut self, cx: &mut Context<Self>) {
+        if self.settings.cache_clearing {
+            return;
+        }
+
+        let generation = self.settings.cache_generation;
         let cache = self.settings.cache.clone();
         let task = cx.background_executor().spawn(async move { cache.usage() });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
+                if this.settings.cache_clearing || this.settings.cache_generation != generation {
+                    return;
+                }
+
                 match result {
                     Ok(usage) => {
                         this.settings.cache_usage = Some(usage);
                         this.settings.cache_error = false;
+                        let max = crate::thumbnails::CACHE_MAX_BYTES;
+
+                        if usage.bytes >= max {
+                            this.cache_limit_alert();
+                        } else {
+                            this.settings.cache_limit_reached = false;
+
+                            if usage.bytes < max / 10 * 9 {
+                                this.settings.cache_alerted = false;
+                            }
+                        }
                     }
                     Err(error) => {
                         tracing::warn!(reason = %error, "Preview cache usage unavailable");
@@ -365,6 +401,51 @@ impl Gallery {
             });
         })
         .detach();
+    }
+
+    /// `useCacheUsage.connect`: polls the cache every 5 s and announces a full cache.
+    pub(crate) fn start_cache_monitor(&mut self, cx: &mut Context<Self>) {
+        self.settings_refresh_cache_usage(cx);
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(5))
+                    .await;
+
+                let alive = this.update(cx, |this, cx| {
+                    if crate::thumbnails::LIMIT_REACHED
+                        .swap(false, std::sync::atomic::Ordering::Relaxed)
+                    {
+                        this.cache_limit_alert();
+                        cx.notify();
+                    }
+
+                    this.settings_refresh_cache_usage(cx);
+                });
+
+                if alive.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn cache_limit_alert(&mut self) {
+        self.settings.cache_limit_reached = true;
+
+        if !self.settings.cache_alerted {
+            self.toasts.push_keyed(
+                "cache-limit",
+                super::toasts::ToastKind::Info,
+                crate::i18n::text("Кэш миниатюр достиг 512 МБ. Старые миниатюры автоматически удаляются для освобождения места."),
+                None,
+                Some(super::toasts::ToastAction::ManageCache),
+                false,
+            );
+        }
+
+        self.settings.cache_alerted = true;
     }
 
     pub(super) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -405,6 +486,8 @@ impl Gallery {
         self.sort_open = false;
         self.settings.scroll.set_offset(point(px(0.0), px(0.0)));
         self.settings.message = None;
+        self.settings.saved = false;
+        self.settings.cache_message = None;
         self.settings.select_open = [false; 2];
         self.focus.focus(window);
         self.settings_refresh_cache_usage(cx);
@@ -510,11 +593,6 @@ impl Gallery {
             message: format!("Scanning {}…", requested.join(", ")),
             ..Default::default()
         };
-        let toast_id = self.toasts.push_persistent(if crate::i18n::english() {
-            format!("Scanning {}…", requested.join(", "))
-        } else {
-            format!("Сканирование {}…", requested.join(", "))
-        });
         tracing::info!(
             operation = "media_scan",
             source_kinds = ?requested,
@@ -550,7 +628,6 @@ impl Gallery {
         cx.spawn(async move |this, cx| {
             while let Ok(status) = receiver.recv().await {
                 let _ = this.update(cx, |this, cx| {
-                    this.toasts.update(toast_id, scan_toast_text(&status));
                     this.settings.scan = status;
                     cx.notify();
                 });
@@ -558,19 +635,14 @@ impl Gallery {
 
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
-                this.finish_media_scan(result, toast_id, cx);
+                this.finish_media_scan(result, cx);
             });
         })
         .detach();
         cx.notify();
     }
 
-    fn finish_media_scan(
-        &mut self,
-        result: Result<ScanStatus, String>,
-        toast_id: u64,
-        cx: &mut Context<Self>,
-    ) {
+    fn finish_media_scan(&mut self, result: Result<ScanStatus, String>, cx: &mut Context<Self>) {
         match result {
             Ok(status) => {
                 tracing::info!(
@@ -580,35 +652,12 @@ impl Gallery {
                     errors = status.errors,
                     "Media scan finished"
                 );
-                let message = if crate::i18n::english() {
-                    format!(
-                        "Scan finished: {} scanned, {} metadata records, {} issues.",
-                        status.scanned, status.extracted, status.errors
-                    )
-                } else {
-                    format!(
-                        "Сканирование завершено: {} обработано, {} метаданных, {} проблем.",
-                        status.scanned, status.extracted, status.errors
-                    )
-                };
-                self.toasts
-                    .finish(toast_id, super::toasts::ToastKind::Success, message, None);
                 self.settings.scan = status;
                 self.settings.message = None;
                 self.reload_catalog(cx);
                 self.request_disk_sync(cx);
             }
             Err(error) => {
-                self.toasts.finish(
-                    toast_id,
-                    super::toasts::ToastKind::Error,
-                    if crate::i18n::english() {
-                        format!("Scan failed: {error}")
-                    } else {
-                        format!("Ошибка сканирования: {error}")
-                    },
-                    Some(super::toasts::ToastAction::OpenIndexing),
-                );
                 self.settings.scan = ScanStatus {
                     running: false,
                     errors: 1,

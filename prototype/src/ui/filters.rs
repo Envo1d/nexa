@@ -12,6 +12,14 @@ impl Gallery {
         let viewport = f32::from(window.viewport_size().width);
         let compact = f32::from(window.viewport_size().height) <= 760.0;
         let row_height = if compact { 36.0 } else { 44.0 };
+        // `.filter-tag` columns: 4.5rem / 2.4rem with 8px gaps, 2.5rem / 2rem
+        // with 5px gaps at a viewport width of 1100px or less.
+        let narrow = viewport <= 1100.0;
+        let (usage_width, count_width, tag_gap) = if narrow {
+            (32.5, 26.0, 5.0)
+        } else {
+            (58.5, 31.2, 8.0)
+        };
         let section_padding = if compact {
             12.0
         } else if viewport >= 1450.0 {
@@ -50,25 +58,22 @@ impl Gallery {
                     .flex_shrink_0()
                     .flex()
                     .items_center()
-                    .gap_2()
                     .p_4()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_size(px(14.0))
                     .child(crate::i18n::text("Теги"))
+                    .justify_between()
                     .when(self.active_filter_count() > 0, |view| {
+                        // `.filter-count`
                         view.child(
                             div()
-                                .min_w(px(18.0))
-                                .h(px(18.0))
-                                .px(px(5.0))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded_full()
-                                .bg(rgb(0x2c2644))
-                                .text_size(px(10.0))
-                                .font_weight(gpui::FontWeight::MEDIUM)
-                                .text_color(rgb(0xd0b4fa))
+                                .px(px(6.0))
+                                .py(px(2.0))
+                                .rounded(px(5.0))
+                                .bg(rgb(0x1a1827))
+                                .text_size(px(12.0))
+                                .font_weight(gpui::FontWeight::NORMAL)
+                                .text_color(rgb(MUTED))
                                 .child(self.active_filter_count().to_string()),
                         )
                     }),
@@ -148,7 +153,7 @@ impl Gallery {
                                                     super::motion::button(index)
                                                         .flex()
                                                         .items_center()
-                                                        .gap_2()
+                                                        .gap(px(tag_gap))
                                                         .h(px(row_height))
                                                         .flex_shrink_0()
                                                         .line_height(px(16.25))
@@ -171,14 +176,15 @@ impl Gallery {
                                                         )
                                                         .child(
                                                             div()
-                                                                .w(px(58.5))
+                                                                .w(px(usage_width))
                                                                 .flex_shrink_0()
                                                                 .h(px(4.0))
                                                                 .rounded_md()
                                                                 .bg(rgb(0x242034))
                                                                 .child(
                                                                     div()
-                                                                        .w(px(58.5 * count as f32
+                                                                        .w(px(usage_width
+                                                                            * count as f32
                                                                             / maximum as f32))
                                                                         .h_full()
                                                                         .rounded_md()
@@ -187,7 +193,7 @@ impl Gallery {
                                                         )
                                                         .child(
                                                             div()
-                                                                .w(px(31.2))
+                                                                .w(px(count_width))
                                                                 .flex_shrink_0()
                                                                 .text_right()
                                                                 .text_size(px(11.0))
@@ -200,20 +206,7 @@ impl Gallery {
                                                             },
                                                         ))
                                                 },
-                                            ))
-                                            .when(
-                                                self.entries
-                                                    .iter()
-                                                    .all(|entry| entry.tags.is_empty()),
-                                                |view| {
-                                                    view.child(
-                                                        div()
-                                                            .py_3()
-                                                            .text_color(rgb(MUTED))
-                                                            .child(crate::i18n::text("Нет тегов")),
-                                                    )
-                                                },
-                                            ),
+                                            )),
                                     )
                                     .child(
                                         div().absolute().top_0().right_0().bottom_0().child(
@@ -265,7 +258,7 @@ impl Gallery {
                             .child(
                                 toggle(
                                     "previews",
-                                    crate::i18n::text("Показывать превью"),
+                                    crate::i18n::text("Показывать миниатюры"),
                                     self.show_previews,
                                 )
                                 .on_click(cx.listener(
@@ -294,7 +287,7 @@ impl Gallery {
                             "reset",
                             false,
                         )
-                        .h(px(34.0))
+                        .h(px(32.0))
                         .py_0()
                         .justify_center()
                         .text_size(px(11.0))

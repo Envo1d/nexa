@@ -37,3 +37,8 @@ and assert nonempty alpha coverage. There are no runtime icon downloads or
 frontend/package-install requirements.
 
 PLAN-376 (2026-11-05) adds keyboard/external/playback/volume/repeat/fullscreen icons extracted from the same installed @lucide/vue __iconData.node export. player-fullscreen and player-fullscreen-exit avoid collisions with native window-control icon names. viewer-heart-filled uses the reference heart geometry with currentColor fill for the favorite state.
+
+`loader-circle.svg` (toast spinner) uses the `LoaderCircle` node from the same `@lucide/vue` export.
+
+2026-11-29: `arrow-up.svg` (Lucide ArrowUp, the reference `up` icon for the back-to-top and order buttons) was added for parity; the `staging` icon now uses the existing `folder-input.svg` (Lucide FolderInput) instead of the bundled Inbox.
+2026-11-29: `download.svg` (Lucide Download) was added for the reference update-available toast icon.

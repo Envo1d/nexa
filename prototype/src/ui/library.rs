@@ -255,7 +255,7 @@ impl Gallery {
         self.start_library_browse(target, false, cx);
     }
 
-    fn refresh_library_after_write(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn refresh_library_after_write(&mut self, cx: &mut Context<Self>) {
         if self.stage || !self.native_catalog {
             return;
         }

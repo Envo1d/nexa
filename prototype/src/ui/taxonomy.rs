@@ -422,9 +422,13 @@ impl Gallery {
                         }
                         this.toast_notice(if queued > 0 {
                             if crate::i18n::english() {
-                                format!("Entry deleted. Files added to Incoming: {queued}.")
+                                format!(
+                                    "Entry deleted. {queued} file(s) queued in Stage for redistribution."
+                                )
                             } else {
-                                format!("Запись удалена. Файлов во Входящих: +{queued}.")
+                                format!(
+                                    "Запись удалена. Файлов добавлено во входящие для перераспределения: {queued}."
+                                )
                             }
                         } else if deleting {
                             crate::i18n::text("Запись удалена.").into()
@@ -586,7 +590,7 @@ impl Gallery {
             visible.len(),
             cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
                 range
-                    .map(|index| this.taxonomy_row(row_ids[index], cx))
+                    .map(|index| this.taxonomy_row(row_ids[index], index == 0, cx))
                     .collect()
             }),
         )
@@ -605,11 +609,20 @@ impl Gallery {
                 )
             })
             .when(!editor.loading && visible.is_empty(), |view| {
+                // `.taxonomy-empty`
+                let filtered = !editor.search.read(cx).value().trim().is_empty()
+                    || editor.links.is_some()
+                    || (category == Category::Character && editor.repeated);
                 view.child(
                     div()
-                        .p_4()
+                        .p(px(32.0))
+                        .text_center()
                         .text_color(rgb(MUTED))
-                        .child(crate::i18n::text("Нет подходящих записей.")),
+                        .child(crate::i18n::text(if filtered {
+                            "Подходящих имён нет."
+                        } else {
+                            "В этой категории пока нет записей."
+                        })),
                 )
             })
             .when(!editor.loading && !visible.is_empty(), |view| {
@@ -621,7 +634,12 @@ impl Gallery {
         self.taxonomy_layout(categories, filters, rows, detail, total, cx)
     }
 
-    fn taxonomy_row(&self, id: i64, cx: &mut Context<Self>) -> super::motion::MotionDiv {
+    fn taxonomy_row(
+        &self,
+        id: i64,
+        first: bool,
+        cx: &mut Context<Self>,
+    ) -> super::motion::MotionDiv {
         let editor = &self.taxonomy;
         let category = editor.category;
         let record = editor
@@ -640,11 +658,11 @@ impl Gallery {
             .py(px(13.0))
             .gap(px(13.0))
             .rounded(px(5.0))
-            .border_t_1()
-            .border_color(rgb(LINE))
+            // `.taxonomy-entry + .taxonomy-entry` separators only.
+            .when(!first, |view| view.border_t_1().border_color(rgb(LINE)))
             .cursor_pointer()
             .bg(if editor.selected == Some(id) {
-                rgb(0x30263e)
+                rgb(0x2c2644)
             } else {
                 crate::appearance::rgba(0)
             })
@@ -771,10 +789,19 @@ impl Gallery {
                 });
             detail = detail.child(heading);
             if editor.deleting {
-                detail = detail.child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(if crate::i18n::english() { format!("Delete “{}”?", record.name) } else { format!("Удалить «{}»?", record.name) }))
-                    .child(div().text_color(rgb(MUTED)).child(if matches!(category, Category::Copyright | Category::Artist) {
-                        crate::i18n::text("Связанные файлы будут перемещены во Входящие для повторного распределения. При удалении произведения удаляются и его персонажи. Файлы на диске не изменяются.")
-                    } else { crate::i18n::text("Запись будет удалена из метаданных всех связанных файлов. Файлы на диске не изменяются.") }));
+                detail = detail
+                    .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(
+                        if crate::i18n::english() {
+                            format!("Delete “{}”?", record.name)
+                        } else {
+                            format!("Удалить «{}»?", record.name)
+                        },
+                    ))
+                    .child(
+                        div()
+                            .text_color(rgb(MUTED))
+                            .child(delete_notice(category, record.count)),
+                    );
             } else {
                 detail = detail.child(
                     div()
@@ -1141,7 +1168,7 @@ impl Gallery {
                     .text_color(rgb(MUTED))
                     .child(format!("{} · {} / {total}", category.label(), visible))
                     .when(category == Category::Character, |view| {
-                        view.child(crate::i18n::text("Имена уточняются произведением."))
+                        view.child(crate::i18n::text("Имена различаются по копирайту."))
                     }),
             )
             .when_some(editor.error.clone(), |view, error| {
@@ -1197,4 +1224,42 @@ impl Gallery {
                 ))
             })
     }
+}
+
+/// Deletion copy from TagsPanel.vue, followed by "Files on disk stay unchanged."
+fn delete_notice(category: Category, count: usize) -> String {
+    let english = crate::i18n::english();
+    let body = match category {
+        Category::Tag | Category::Character => {
+            let name = match (category, english) {
+                (Category::Tag, true) => "tag",
+                (Category::Tag, false) => "тег",
+                (_, true) => "character",
+                (_, false) => "персонаж",
+            };
+            if english {
+                format!("This {name} will be removed from all linked files.")
+            } else {
+                format!("Запись ({name}) будет удалена из всех связанных файлов.")
+            }
+        }
+        Category::Copyright | Category::Artist => {
+            let notice = if category == Category::Copyright {
+                crate::i18n::text("Персонажи этого произведения также будут удалены.")
+            } else {
+                ""
+            };
+            if english {
+                format!("All {count} linked file(s) will need redistribution. {notice}")
+            } else {
+                format!("Всем связанным файлам ({count}) потребуется перераспределение. {notice}")
+            }
+        }
+    };
+
+    format!(
+        "{} {}",
+        body.trim_end(),
+        crate::i18n::text("Файлы на диске остаются без изменений.")
+    )
 }

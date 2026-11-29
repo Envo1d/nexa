@@ -90,9 +90,9 @@ impl Gallery {
             .flex_1()
             .overflow_hidden()
             .child(heading);
-        let mut rows = div().flex_1().min_h_0().p_2().flex().flex_col().gap_1();
+        let mut rows = div().flex_1().min_h_0().p_2().flex().flex_col();
 
-        if native.page.issues.is_empty() {
+        if native.page.issues.is_empty() && !native.loading {
             rows = rows.child(empty());
         } else {
             for (index, issue) in native.page.issues.iter().enumerate() {
@@ -121,7 +121,7 @@ impl Gallery {
                     .when(category == index, |view| {
                         view.bg(rgb(0x2c263f)).border_color(rgb(0x6d5a90))
                     })
-                    .when(disabled, |view| view.opacity(0.5))
+                    .when(disabled, |view| view.opacity(0.35).cursor_default())
                     .child(icon(ICONS[index]).size(px(16.0)))
                     .child(crate::i18n::text(LABELS[index]))
                     .child(
@@ -165,7 +165,7 @@ impl Gallery {
                     .child(
                         div()
                             .flex_1()
-                            .min_w(px(300.0))
+                            .min_w(px(240.0))
                             .child(
                                 muted(crate::i18n::text("Обслуживание библиотеки"))
                                     .text_size(px(12.0))
@@ -188,7 +188,7 @@ impl Gallery {
                             .gap_3()
                             .child(
                                 button("health-refresh", "")
-                                    .when(disabled, |view| view.opacity(0.4))
+                                    .when(disabled, |view| view.opacity(0.35))
                                     .child(icon("reset").size(px(16.0)))
                                     .child(crate::i18n::text("Обновить"))
                                     .on_click(cx.listener(|this, _, _, cx| {
@@ -200,8 +200,11 @@ impl Gallery {
                             )
                             .child(
                                 primary("health-check", "")
-                                    .when(disabled, |view| view.opacity(0.4))
-                                    .child(icon("scan").size(px(16.0)))
+                                    .when(disabled, |view| view.opacity(0.35))
+                                    .child(
+                                        icon(if native.busy { "loader" } else { "scan" })
+                                            .size(px(16.0)),
+                                    )
                                     .child(crate::i18n::text("Проверить файлы"))
                                     .on_click(
                                         cx.listener(|this, _, _, cx| this.check_health_files(cx)),
@@ -210,17 +213,9 @@ impl Gallery {
                     ),
             )
             .child(
-                div()
-                    .my(px(5.0))
-                    .px_3()
-                    .py_2()
-                    .rounded(px(8.0))
-                    .bg(rgb(0x152b46))
-                    .text_color(rgb(0x8bbbff))
-                    .when(feedback.1, |view| {
-                        view.bg(rgb(0x3a1c24)).text_color(rgb(0xf08c9a))
-                    })
-                    .child(feedback.0),
+                muted(feedback.0)
+                    .min_h(px(24.0))
+                    .when(feedback.1, |view| view.text_color(rgb(0xf292a7))),
             )
             .child(category_buttons)
             .child(
@@ -254,7 +249,6 @@ impl Gallery {
         let icon_name = match issue.kind.as_str() {
             "video" => "video",
             "image" => "image",
-            _ if issue.reason == "source" => "warning",
             _ => "git-branch",
         };
 
@@ -307,6 +301,10 @@ impl Gallery {
                     ),
             )
             .child(icon("arrow").size(px(16.0)))
+            .when(
+                self.health.native.busy || self.health.native.loading,
+                |view| view.opacity(0.35).cursor_default(),
+            )
             .on_click(cx.listener(move |this, _, _, cx| {
                 if this.health.native.busy || this.health.native.loading {
                     return;
@@ -346,7 +344,7 @@ impl Gallery {
             .child(
                 button("health-prev", crate::i18n::text("Назад"))
                     .when(disabled || native.offset == 0, |view| {
-                        view.opacity(0.4).cursor_default()
+                        view.opacity(0.35).cursor_default()
                     })
                     .on_click(cx.listener(|this, _, _, cx| this.change_health_page(-1, cx))),
             )
@@ -354,7 +352,7 @@ impl Gallery {
                 button("health-next", crate::i18n::text("Далее"))
                     .when(
                         disabled || native.offset + native.page.issues.len() >= native.page.total,
-                        |view| view.opacity(0.4).cursor_default(),
+                        |view| view.opacity(0.35).cursor_default(),
                     )
                     .on_click(cx.listener(|this, _, _, cx| this.change_health_page(1, cx))),
             )
@@ -382,11 +380,22 @@ impl Gallery {
             .iter()
             .find(|issue| issue.key == native.selected)
         else {
-            return detail.child(div().flex_1().flex().items_center().justify_center().child(
-                muted(crate::i18n::text(
-                    "Выберите проблему, чтобы посмотреть разметку и доступные исправления.",
-                )),
-            ));
+            return detail.child(
+                div()
+                    .flex_1()
+                    .min_h(px(220.0))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap_3()
+                    .p_4()
+                    .text_center()
+                    .child(icon("info").size(px(32.0)).text_color(rgb(0xa786ff)))
+                    .child(muted(crate::i18n::text(
+                        "Выберите проблему, чтобы посмотреть разметку и доступные исправления.",
+                    ))),
+            );
         };
         let title = if issue.path.is_empty() {
             crate::i18n::text("Восстановление файловой операции").to_owned()
@@ -394,7 +403,11 @@ impl Gallery {
             filename(&issue.path).to_owned()
         };
         detail = detail
-            .child(muted(crate::i18n::text("Подробности проблемы")).text_size(px(12.0)))
+            .child(
+                muted(crate::i18n::text("Подробности проблемы"))
+                    .text_size(px(12.0))
+                    .font_weight(FontWeight::MEDIUM),
+            )
             .child(
                 div()
                     .mt_3()
@@ -497,7 +510,7 @@ impl Gallery {
                     )
                     .child(
                         primary("health-locate", "")
-                            .when(disabled, |view| view.opacity(0.4))
+                            .when(disabled, |view| view.opacity(0.35))
                             .child(icon("staging").size(px(16.0)))
                             .child(crate::i18n::text("Указать файл…"))
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -512,7 +525,7 @@ impl Gallery {
                             "health-recovery",
                             crate::i18n::text("Повторить восстановление"),
                         )
-                        .when(disabled, |view| view.opacity(0.4))
+                        .when(disabled, |view| view.opacity(0.35))
                         .on_click(cx.listener(|this, _, _, cx| this.retry_health(cx))),
                     );
                 }
@@ -521,7 +534,7 @@ impl Gallery {
                         "health-indexing",
                         crate::i18n::text("Настройки индексирования"),
                     )
-                    .when(disabled, |view| view.opacity(0.4))
+                    .when(native.busy, |view| view.opacity(0.35))
                     .on_click(
                         cx.listener(|this, _, window, cx| this.open_settings_at(3, window, cx)),
                     ),
@@ -533,7 +546,7 @@ impl Gallery {
                         "health-preview",
                         crate::i18n::text("Повторить создание превью"),
                     )
-                    .when(disabled, |view| view.opacity(0.4))
+                    .when(disabled, |view| view.opacity(0.35))
                     .on_click(cx.listener(|this, _, _, cx| this.retry_health(cx))),
                 );
             }
@@ -544,7 +557,7 @@ impl Gallery {
                             "health-metadata",
                             crate::i18n::text("Перечитать технические метаданные"),
                         )
-                        .when(disabled, |view| view.opacity(0.4))
+                        .when(disabled, |view| view.opacity(0.35))
                         .on_click(cx.listener(|this, _, _, cx| this.retry_health(cx))),
                     );
                 }
@@ -556,7 +569,7 @@ impl Gallery {
                 repairs = repairs.child(
                     button("health-edit", label)
                         .when(disabled || native.details.is_none(), |view| {
-                            view.opacity(0.4)
+                            view.opacity(0.35)
                         })
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.edit_native_health_metadata(window, cx)
@@ -574,9 +587,15 @@ impl Gallery {
                     .flex()
                     .flex_col()
                     .gap_3()
+                    .bg(rgb(0x10101a))
                     .border_color(rgb(0x6d5a90))
-                    .child(crate::i18n::text("Восстановление связи с файлом"))
-                    .child(muted(proposal.path.clone()))
+                    .child(
+                        div()
+                            .text_size(px(14.0))
+                            .font_weight(FontWeight::BOLD)
+                            .child(crate::i18n::text("Восстановление связи с файлом")),
+                    )
+                    .child(muted(proposal.path.clone()).text_size(px(12.0)))
                     .child(muted(crate::i18n::text(
                         "Убедитесь, что выбран нужный файл. Nexa проверяет тип и текущую версию файла, но не совпадение содержимого с отсутствующим оригиналом. Привязка не перемещает и не удаляет файлы. Включённая синхронизация с диском впоследствии может упорядочить файл по вашим настройкам.",
                     )))
@@ -594,23 +613,48 @@ impl Gallery {
                         )
                     })
                     .child(
-                        button(
-                            "health-confirm",
-                            if native.confirmed {
-                                crate::i18n::text("☑ Подтверждаю выбор файла")
-                            } else {
-                                crate::i18n::text("☐ Подтверждаю выбор файла")
-                            },
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.health.native.confirmed = !this.health.native.confirmed;
-                            cx.notify();
-                        })),
+                        crate::ui::motion::button("health-confirm")
+                            .flex()
+                            .items_start()
+                            .gap_2()
+                            .line_height(px(19.5))
+                            .when(!native.busy, |view| view.cursor_pointer())
+                            .child(
+                                div()
+                                    .size(px(13.0))
+                                    .mt(px(3.0))
+                                    .flex_shrink_0()
+                                    .border_1()
+                                    .border_color(rgb(MUTED))
+                                    .rounded(px(2.0))
+                                    .bg(rgb(if native.confirmed { 0xa786ff } else { 0x393939 }))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .when(native.confirmed, |view| {
+                                        view.child(
+                                            icon("check")
+                                                .size(px(11.0))
+                                                .text_color(rgb(0xffffff)),
+                                        )
+                                    }),
+                            )
+                            .child(crate::i18n::text(
+                                "Подтверждаю, что выбранный файл нужно связать с этой записью.",
+                            ))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if this.health.native.busy {
+                                    return;
+                                }
+                                this.health.native.confirmed = !this.health.native.confirmed;
+                                cx.notify();
+                            })),
                     )
                     .child(
                         div()
                             .flex()
-                            .gap_2()
+                            .items_center()
+                            .gap_3()
                             .child(
                                 button("health-cancel", crate::i18n::text("Отмена")).on_click(
                                     cx.listener(|this, _, _, cx| {
@@ -626,7 +670,7 @@ impl Gallery {
                                     crate::i18n::text("Восстановить связь"),
                                 )
                                 .when(disabled || !native.confirmed, |view| {
-                                    view.opacity(0.4)
+                                    view.opacity(0.35)
                                 })
                                 .on_click(
                                     cx.listener(|this, _, _, cx| {

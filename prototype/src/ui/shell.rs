@@ -1,11 +1,7 @@
 use std::path::PathBuf;
 
 use gpui::{Context, Div, Window, WindowControlArea, div, img, prelude::*, px};
-use gpui_component::{
-    Icon, IconName, Sizable,
-    button::{Button, ButtonVariants},
-    menu::{ContextMenuExt, PopupMenuItem},
-};
+use gpui_component::{Icon, IconName};
 
 use super::{ACCENT, Gallery, LINE, MUTED, SURFACE, TEXT, button, button_with_hover, motion};
 use crate::appearance::rgb;
@@ -78,10 +74,8 @@ pub(super) fn icon(name: &'static str) -> Icon {
         "copy" => Some(IconName::Copy),
         "calendar" => Some(IconName::Calendar),
         "arrow" => Some(IconName::ArrowRight),
-        "staging" => Some(IconName::Inbox),
         "more" => Some(IconName::Ellipsis),
         "down" => Some(IconName::ChevronDown),
-        "up" => Some(IconName::ChevronUp),
         "minimize" => Some(IconName::Minus),
         "maximize" => Some(IconName::WindowMaximize),
         "close" => Some(IconName::Close),
@@ -92,12 +86,16 @@ pub(super) fn icon(name: &'static str) -> Icon {
     } else {
         let file = match name {
             "warning" => "circle-alert",
+            "check-circle" => "circle-check",
+            "loader" => "loader-circle",
             "grid" => "layout-grid",
             "reset" => "rotate-ccw",
             "person" => "user-round",
             "artist" => "pen-tool",
             "trash" => "trash-2",
             "share" => "share-2",
+            "staging" => "folder-input",
+            "up" => "arrow-up",
             other => other,
         };
 
@@ -158,121 +156,66 @@ fn window_control(
 
 impl Gallery {
     pub(super) fn titlebar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let other_view =
+            self.taxonomy_open || self.health_open || self.settings_open || self.duplicates_open;
+        let main_active = !self.stage && !other_view;
+        let stage_active = self.stage && !other_view;
+        // `.view-tabs`: centred with translateX(-50%), content-sized buttons
+        // (min-width 104px, 0 20px padding, 9px top radii, 2px bottom border).
+        let tab = |id: &'static str, label: &str, active: bool| {
+            button(id, label)
+                .h_full()
+                .min_w(px(104.0))
+                .px(px(20.0))
+                .py_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .border_0()
+                .border_b_2()
+                .rounded_t(px(9.0))
+                .rounded_b(px(0.0))
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .bg(if active {
+                    rgb(0x2c263f)
+                } else {
+                    crate::appearance::rgba(0)
+                })
+                .border_color(if active {
+                    rgb(ACCENT)
+                } else {
+                    crate::appearance::rgba(0)
+                })
+                .text_color(rgb(if active { super::TEXT } else { MUTED }))
+        };
         let tabs = div()
             .absolute()
-            .occlude()
-            .left(gpui::relative(0.5))
-            .ml(px(-110.0))
+            .left_0()
+            .right_0()
             .top_0()
             .bottom_0()
             .flex()
-            .h_full()
-            .pt_2()
-            .gap_1()
+            .justify_center()
             .child(
-                button("main-tab", crate::i18n::text("Библиотека"))
-                    .h_full()
-                    .py_0()
-                    .border_0()
-                    .rounded_b(px(0.0))
+                div()
+                    .occlude()
                     .flex()
-                    .items_center()
-                    .justify_center()
-                    .w(px(112.0))
-                    .rounded_t(px(9.0))
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .bg(
-                        if self.stage
-                            || self.taxonomy_open
-                            || self.health_open
-                            || self.settings_open
-                            || self.duplicates_open
-                        {
-                            crate::appearance::rgba(0)
-                        } else {
-                            rgb(0x2c263f)
-                        },
-                    )
-                    .border_b_2()
-                    .border_color(
-                        if self.stage
-                            || self.taxonomy_open
-                            || self.health_open
-                            || self.settings_open
-                            || self.duplicates_open
-                        {
-                            crate::appearance::rgba(0)
-                        } else {
-                            rgb(ACCENT)
-                        },
-                    )
-                    .text_color(rgb(
-                        if self.stage
-                            || self.taxonomy_open
-                            || self.health_open
-                            || self.settings_open
-                            || self.duplicates_open
-                        {
-                            MUTED
-                        } else {
-                            super::TEXT
-                        },
-                    ))
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.switch_workspace(false, window, cx)),
-                    ),
-            )
-            .child(
-                button("stage", crate::i18n::text("Входящие"))
-                    .bg(
-                        if self.stage
-                            && !self.taxonomy_open
-                            && !self.health_open
-                            && !self.settings_open
-                            && !self.duplicates_open
-                        {
-                            rgb(0x2c263f)
-                        } else {
-                            crate::appearance::rgba(0)
-                        },
-                    )
-                    .border_0()
-                    .border_b_2()
-                    .border_color(
-                        if self.stage
-                            && !self.taxonomy_open
-                            && !self.health_open
-                            && !self.settings_open
-                            && !self.duplicates_open
-                        {
-                            rgb(ACCENT)
-                        } else {
-                            crate::appearance::rgba(0)
-                        },
-                    )
-                    .rounded_t(px(9.0))
-                    .rounded_b(px(0.0))
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .w(px(104.0))
                     .h_full()
-                    .py_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(rgb(
-                        if self.stage
-                            && !self.taxonomy_open
-                            && !self.health_open
-                            && !self.settings_open
-                            && !self.duplicates_open
-                        {
-                            super::TEXT
-                        } else {
-                            MUTED
-                        },
-                    ))
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.switch_workspace(true, window, cx)),
+                    .pt_2()
+                    .gap_1()
+                    .child(
+                        tab("main-tab", crate::i18n::text("Библиотека"), main_active).on_click(
+                            cx.listener(|this, _, window, cx| {
+                                this.switch_workspace(false, window, cx)
+                            }),
+                        ),
+                    )
+                    .child(
+                        tab("stage", crate::i18n::text("Входящие"), stage_active).on_click(
+                            cx.listener(|this, _, window, cx| {
+                                this.switch_workspace(true, window, cx)
+                            }),
+                        ),
                     ),
             );
 
@@ -347,7 +290,6 @@ impl Gallery {
     pub(super) fn navigation(&self, cx: &mut Context<Self>) -> Div {
         let expanded = self.sidebar_expanded;
         let label = |text| if expanded { text } else { "" };
-        let gallery = cx.weak_entity();
 
         div()
             .flex()
@@ -447,44 +389,13 @@ impl Gallery {
             )
             .child(div().flex_1())
             .child(
-                Button::new("settings")
-                    .text()
-                    .with_size(px(36.0))
-                    .w_full()
-                    .p_0()
-                    .border_0()
-                    .rounded(px(7.0))
-                    .child(
-                        navigation_button(
-                            "settings-content",
-                            label(crate::i18n::text("Настройки")),
-                            "nav-settings",
-                            self.settings_open,
-                        )
-                        // Button's inner label row otherwise shrink-wraps this child.
-                        .w(px(if expanded { 128.0 } else { 42.0 })),
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx)))
-                    .context_menu(move |menu, _, _| {
-                        let settings = gallery.clone();
-                        let files = gallery.clone();
-
-                        menu.item(PopupMenuItem::new(crate::i18n::text("Настройки")).on_click(
-                            move |_, window, cx| {
-                                let _ =
-                                    settings.update(cx, |this, cx| this.open_settings(window, cx));
-                            },
-                        ))
-                        .separator()
-                        .item(
-                            PopupMenuItem::new(crate::i18n::text("Открыть файлы…")).on_click(
-                                move |_, window, cx| {
-                                    let _ =
-                                        files.update(cx, |this, cx| this.choose_files(window, cx));
-                                },
-                            ),
-                        )
-                    }),
+                navigation_button(
+                    "settings",
+                    label(crate::i18n::text("Настройки")),
+                    "nav-settings",
+                    self.settings_open,
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx))),
             )
     }
 }

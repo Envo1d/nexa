@@ -78,6 +78,77 @@ pub(crate) fn save(
     Ok(())
 }
 
+/// Mirrors the reference `save_library_tags` (`viewer: false`) and
+/// `save_viewer_annotations` (`viewer: true`) commands: replaces the tag set
+/// and/or the favorite flag of one Library or Stage row in one transaction.
+pub(crate) fn save_annotations(
+    paths: &Paths,
+    config: &Config,
+    library: bool,
+    id: i64,
+    favorite: Option<bool>,
+    tags: Option<&[String]>,
+    viewer: bool,
+) -> Result<(), String> {
+    if favorite.is_none() && tags.is_none() {
+        return Err("Choose annotations to save".into());
+    }
+    if viewer
+        && tags
+            .is_some_and(|tags| tags.len() > 100 || tags.iter().any(|tag| tag.chars().count() > 24))
+    {
+        return Err("Use at most 100 tags of up to 24 characters".into());
+    }
+
+    let root = if library {
+        config.library_path.as_deref()
+    } else {
+        config.staging_path.as_deref()
+    }
+    .map(normalize);
+
+    let mut connection = catalog_db::open_write(paths)?;
+    connection
+        .execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;")
+        .map_err(|error| error.to_string())?;
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|error| error.to_string())?;
+
+    if library {
+        library_kind(&transaction, id, root.as_deref())?;
+    } else {
+        stage_kind(&transaction, id, root.as_deref())?;
+    }
+    if let Some(tags) = tags {
+        write_tags(&transaction, id, tags)?;
+    }
+    transaction
+        .execute(
+            concat!(
+                "UPDATE media SET favorite=COALESCE(?,favorite),",
+                "updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?",
+            ),
+            params![favorite, id],
+        )
+        .map_err(|error| error.to_string())?;
+    transaction.commit().map_err(|error| error.to_string())?;
+
+    tracing::info!(
+        operation = if viewer {
+            "viewer_annotations"
+        } else {
+            "library_tags"
+        },
+        library,
+        tags = tags.map(<[String]>::len),
+        favorite_changed = favorite.is_some(),
+        "Annotations saved to the catalog"
+    );
+
+    Ok(())
+}
+
 fn save_in(
     transaction: &Transaction<'_>,
     root: Option<&str>,

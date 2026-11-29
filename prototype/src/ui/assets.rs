@@ -62,6 +62,14 @@ const SUPPLEMENTAL: &[(&str, &[u8])] = &[
         include_bytes!("../../assets/icons/arrow-left.svg"),
     ),
     (
+        "icons/arrow-up.svg",
+        include_bytes!("../../assets/icons/arrow-up.svg"),
+    ),
+    (
+        "icons/download.svg",
+        include_bytes!("../../assets/icons/download.svg"),
+    ),
+    (
         "icons/arrow-right.svg",
         include_bytes!("../../assets/icons/arrow-right.svg"),
     ),
@@ -148,6 +156,10 @@ const SUPPLEMENTAL: &[(&str, &[u8])] = &[
     (
         "icons/circle-alert.svg",
         include_bytes!("../../assets/icons/circle-alert.svg"),
+    ),
+    (
+        "icons/loader-circle.svg",
+        include_bytes!("../../assets/icons/loader-circle.svg"),
     ),
     (
         "icons/files.svg",

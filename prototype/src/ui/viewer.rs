@@ -32,6 +32,7 @@ pub(super) struct Viewer {
     focus: FocusHandle,
     error: Option<String>,
     save_error: Option<String>,
+    saving: bool,
     loading: bool,
     generation: u64,
     repeat: bool,
@@ -84,6 +85,7 @@ impl Viewer {
             focus: cx.focus_handle(),
             error: None,
             save_error: None,
+            saving: false,
             loading: false,
             generation: 0,
             repeat: false,
@@ -344,6 +346,9 @@ impl Gallery {
     }
 
     fn close_viewer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.viewer_state.saving {
+            return;
+        }
         self.player = None;
         self.viewer_state.subscriptions.clear();
         self.viewer_state.generation += 1;
@@ -387,6 +392,9 @@ impl Gallery {
     }
 
     fn move_viewer(&mut self, direction: isize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.viewer_state.saving {
+            return;
+        }
         let Some(next) = neighbor(&self.visible, self.selected, direction) else {
             if direction > 0 {
                 if self.stage {
@@ -430,25 +438,126 @@ impl Gallery {
             return;
         }
         let key = crate::naming::name_key(&tag);
-        if !self.entries[index]
+        if self.entries[index]
             .tags
             .iter()
             .any(|tag| crate::naming::name_key(tag) == key)
         {
-            self.entries[index].tags.push(tag);
+            self.viewer_state
+                .tag_input
+                .update(cx, |input, cx| input.set_value("", window, cx));
+            cx.notify();
+            return;
+        }
+        let mut tags = self.entries[index].tags.clone();
+        tags.push(tag);
+        self.save_viewer_annotations(index, None, Some(tags), window, cx);
+    }
+
+    /// Mirrors the reference `saveAnnotations`: one save at a time, applied to
+    /// the open file only after the catalog write succeeds.
+    pub(super) fn save_viewer_annotations(
+        &mut self,
+        index: usize,
+        favorite: Option<bool>,
+        tags: Option<Vec<String>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.viewer_state.saving || self.viewer_state.loading {
+            return;
+        }
+        let Some(entry) = self.entries.get(index) else {
+            return;
+        };
+        self.viewer_state.save_error = None;
+
+        let Some(id) = entry.native_id.filter(|_| self.native_catalog) else {
+            self.apply_viewer_annotations(index, favorite, tags, window, cx);
+            return;
+        };
+
+        self.viewer_state.saving = true;
+        let library = !self.stage;
+        let paths = self.settings.store.paths().clone();
+        let config = self.settings.store.config().clone();
+        let saved_tags = tags.clone();
+        let task = cx.background_executor().spawn(async move {
+            let _guard = crate::operations::lock()?;
+            crate::disk_sync::recover_catalog(&paths)?;
+            crate::library_metadata::save_annotations(
+                &paths,
+                &config,
+                library,
+                id,
+                favorite,
+                saved_tags.as_deref(),
+                true,
+            )
+        });
+        tracing::info!(
+            operation = "viewer_annotations",
+            library,
+            "Viewer annotation save started"
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.viewer_state.saving = false;
+                match result {
+                    Ok(()) => {
+                        let current = this.entries.get(index).and_then(|entry| entry.native_id);
+                        if current == Some(id) {
+                            this.apply_viewer_annotations(index, favorite, tags, window, cx);
+                        }
+                        this.refresh_library_after_write(cx);
+                    }
+                    Err(error) => {
+                        tracing::error!(
+                            operation = "viewer_annotations",
+                            reason = %error,
+                            "Viewer annotations could not be saved"
+                        );
+                        this.viewer_state.save_error = Some(format!(
+                            "{} {error}",
+                            crate::i18n::text("Не удалось сохранить изменения.")
+                        ));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn apply_viewer_annotations(
+        &mut self,
+        index: usize,
+        favorite: Option<bool>,
+        tags: Option<Vec<String>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(entry) = self.entries.get_mut(index) else {
+            return;
+        };
+        if let Some(favorite) = favorite {
+            entry.favorite = favorite;
+        }
+        if let Some(tags) = tags {
+            entry.tags = tags;
+            self.viewer_state
+                .tag_input
+                .update(cx, |input, cx| input.set_value("", window, cx));
             if !self.native_catalog {
                 self.tag_counts = crate::catalog::tag_counts(&self.entries);
             }
-            tracing::info!(
-                operation = "viewer_annotations",
-                scope = "session",
-                "Viewer tag added"
-            );
         }
-        self.viewer_state.save_error = None;
-        self.viewer_state
-            .tag_input
-            .update(cx, |input, cx| input.set_value("", window, cx));
+        tracing::info!(
+            operation = "viewer_annotations",
+            "Viewer annotations applied"
+        );
         cx.notify();
     }
 }
