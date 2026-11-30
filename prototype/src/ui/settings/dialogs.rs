@@ -562,6 +562,8 @@ impl Gallery {
                     crate::updater::launch(&pending, &logs, locale, theme)?;
 
                     tracing::info!("Independent updater ready; preparing shutdown");
+                    // `prepare_exit`: keep the window geometry for the restarted version.
+                    crate::window_state::save();
                     // Keep the operation guard until the process terminates.
                     std::process::exit(0)
                 })
