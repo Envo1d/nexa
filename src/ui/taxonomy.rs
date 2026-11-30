@@ -240,10 +240,8 @@ impl Gallery {
         }
         let record = self
             .taxonomy
-            .catalog
-            .records
-            .iter()
-            .find(|r| Some(r.id) == self.taxonomy.selected);
+            .selected
+            .and_then(|id| self.taxonomy.catalog.record(self.taxonomy.category, id));
         let name = record.map_or_else(String::new, |r| r.name.clone());
         self.taxonomy.copyright = record.map_or_else(String::new, |r| r.copyright.clone());
         self.taxonomy
@@ -347,9 +345,7 @@ impl Gallery {
         let unchanged = self
             .taxonomy
             .catalog
-            .records
-            .iter()
-            .find(|record| record.id == id)
+            .record(category, id)
             .is_some_and(|record| {
                 !deleting
                     && name == record.name
@@ -644,9 +640,7 @@ impl Gallery {
         let category = editor.category;
         let record = editor
             .catalog
-            .records
-            .iter()
-            .find(|r| r.id == id)
+            .record(category, id)
             .expect("filtered record");
         super::motion::button(("dictionary-record", id as u64))
             .relative()
@@ -735,10 +729,8 @@ impl Gallery {
         let editor = &self.taxonomy;
         let category = editor.category;
         let selected = editor
-            .catalog
-            .records
-            .iter()
-            .find(|r| Some(r.id) == editor.selected);
+            .selected
+            .and_then(|id| editor.catalog.record(category, id));
 
         let mut detail = div()
             .id("dictionary-detail")

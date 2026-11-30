@@ -510,3 +510,30 @@ fn native_artist_and_tag_deletion_keep_files_and_skip_redistribution_for_tags() 
     assert_eq!(tag_links, 0);
     assert_eq!(super::native::delete(&paths, Category::Tag, 1).unwrap(), 0);
 }
+
+#[test]
+fn record_lookup_keeps_categories_apart_when_native_ids_overlap() {
+    let record = |id, category, name: &str| Record {
+        id,
+        category,
+        name: name.into(),
+        copyright: String::new(),
+        count: 0,
+    };
+    // Active-mode dictionary tables number their rows independently.
+    let catalog = Catalog::native(vec![
+        record(1, Category::Character, "Alice"),
+        record(1, Category::Artist, "Bob"),
+        record(1, Category::Copyright, "Series"),
+        record(1, Category::Tag, "solo"),
+    ]);
+
+    for (category, name) in [
+        (Category::Artist, "Bob"),
+        (Category::Character, "Alice"),
+        (Category::Copyright, "Series"),
+        (Category::Tag, "solo"),
+    ] {
+        assert_eq!(catalog.record(category, 1).unwrap().name, name);
+    }
+}

@@ -133,6 +133,15 @@ impl Catalog {
         Self { records, next_id }
     }
 
+    /// Finds a record by its ID within one category. Active-mode IDs come from
+    /// separate dictionary tables, so the same number can exist in several
+    /// categories and must never be looked up by ID alone.
+    pub(crate) fn record(&self, category: Category, id: i64) -> Option<&Record> {
+        self.records
+            .iter()
+            .find(|r| r.category == category && r.id == id)
+    }
+
     /// Seeds dictionary-only records (no reference counts) for catalog-backed
     /// search suggestions before any pages have been loaded.
     pub(crate) fn seed(&mut self, values: impl IntoIterator<Item = (Category, String, String)>) {
