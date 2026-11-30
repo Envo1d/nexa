@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import {
+  cargoVersion,
   githubApi,
   inspectRelease,
   prepareRelease,
@@ -361,4 +362,40 @@ test("only HTTP 404 means optional absence; authorization and server failures ab
     api("git/refs", { method: "POST", body: {} }),
     /HTTP 404/,
   );
+});
+
+test("pre-release publication never becomes the latest release", async () => {
+  const context = fixture();
+
+  await publishRelease({ ...context, prerelease: true });
+
+  const create = context.operations[1];
+  const edit = context.operations[3];
+
+  assert.ok(create.includes("Nexa v2.8.0 (test build)"));
+  assert.ok(edit.includes("--prerelease=true"));
+  assert.ok(edit.includes("--latest=false"));
+  assert.ok(!edit.includes("--latest"));
+  assert.ok(!edit.includes("--prerelease=false"));
+});
+
+test("stable publication is marked latest and not a pre-release", async () => {
+  const context = fixture();
+
+  await publishRelease(context);
+
+  const edit = context.operations[3];
+
+  assert.ok(edit.includes("--prerelease=false"));
+  assert.ok(edit.includes("--latest"));
+});
+
+test("reads the package version from Cargo.toml", () => {
+  assert.equal(
+    cargoVersion(
+      '[package]\nname = "nexa"\nversion = "2.17.0"\n\n[dependencies]\nfoo = { version = "1.0.0" }\n',
+    ),
+    "2.17.0",
+  );
+  assert.equal(cargoVersion("[dependencies]\n"), undefined);
 });

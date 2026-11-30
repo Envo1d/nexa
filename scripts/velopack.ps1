@@ -5,8 +5,8 @@ param(
 
 $ErrorActionPreference = "Stop"
 $cliVersion = "1.2.161"
-$repositoryPath = Split-Path -Parent $PSScriptRoot
-$cliDirectory = Join-Path $repositoryPath "src-tauri\target\velopack-cli"
+$rootPath = Split-Path -Parent $PSScriptRoot
+$cliDirectory = Join-Path $rootPath "target\velopack-cli"
 $cliPath = Join-Path $cliDirectory "tools\net8.0\any\vpk.dll"
 
 if (-not (Test-Path -LiteralPath $cliPath -PathType Leaf)) {

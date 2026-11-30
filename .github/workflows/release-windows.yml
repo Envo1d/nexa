@@ -1,9 +1,21 @@
+# Windows release of the GPUI application (Nexa 3.x).
+#
+# Pushes to main publish a PRE-RELEASE: installed copies follow the latest
+# stable release and do not receive it. A stable release (delivered to every
+# installed copy) needs a manual run with channel "stable", or turning a
+# verified pre-release into the latest release on GitHub.
 name: Windows release
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      channel:
+        description: "prerelease = test build only; stable = update every installed copy"
+        type: choice
+        options: [prerelease, stable]
+        default: prerelease
 
 permissions:
   contents: read
@@ -11,6 +23,9 @@ permissions:
 concurrency:
   group: windows-release-main
   cancel-in-progress: false
+
+env:
+  NEXA_RELEASE_PRERELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.channel == 'stable' && 'false' || 'true' }}
 
 jobs:
   version:
@@ -27,7 +42,7 @@ jobs:
         with:
           node-version: "24"
           package-manager-cache: false
-      - name: Validate manifests and check for a new version
+      - name: Validate the Cargo version and check for a new release
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
@@ -62,19 +77,21 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: "8.0.x"
-      - name: Install locked frontend dependencies
-        run: npm ci --no-audit --no-fund
-      - name: Verify and fetch locked Rust dependencies
-        run: cargo fetch --manifest-path src-tauri/Cargo.toml --locked
-      - name: Build frontend and Windows application
-        run: npm run tauri build -- --ci --no-bundle -- --locked
+      # The native AV1 decoder (rav1d) needs NASM on PATH.
+      - uses: ilammy/setup-nasm@v1
+      - name: Run the automated checks
+        run: |
+          node --test scripts/github-release.test.mjs scripts/verify-update-signature.test.mjs
+          cargo test --locked -- --test-threads=1
+      - name: Build the Windows application and feed signer
+        run: cargo build --release --locked
       - name: Package Velopack setup and signed update feed
         shell: pwsh
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: ./scripts/build-windows.ps1 -SkipBuild
-      - name: Tag built commit and publish complete release
+      - name: Tag built commit and publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/github-release.mjs publish
