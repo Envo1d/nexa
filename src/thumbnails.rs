@@ -18,6 +18,7 @@ use std::{
 use gpui::{App, Context, RenderImage};
 
 use crate::{
+    media_thumbnail::{ThumbnailError, get_thumbnail},
     preview_cache::{PreviewCache, PreviewOrigin},
     ui::Gallery,
 };
@@ -214,8 +215,18 @@ fn generate(
     generated: &AtomicU64,
     path: &Path,
 ) -> Result<Arc<RenderImage>, String> {
+    generate_with(cache, generated, path, get_thumbnail)
+}
+
+/// `generate` with an explicit thumbnail provider (the Windows Shell in the app).
+fn generate_with(
+    cache: &PreviewCache,
+    generated: &AtomicU64,
+    path: &Path,
+    provider: impl FnOnce(&Path, u32) -> Result<image::RgbImage, ThumbnailError>,
+) -> Result<Arc<RenderImage>, String> {
     let preview = cache
-        .load_or_generate(path, PREVIEW_EDGE)
+        .load_with(path, PREVIEW_EDGE, provider)
         .map_err(|error| describe(&error))?;
 
     if let Some(error) = preview.persistence_error {
@@ -291,15 +302,89 @@ mod tests {
         assert_eq!(CACHE_MAX_BYTES, 536_870_912);
     }
 
+    /// Deterministic provider: the cache and card pipeline without Shell.
+    fn solid(_: &Path, size: u32) -> Result<image::RgbImage, ThumbnailError> {
+        Ok(image::RgbImage::from_pixel(
+            size.min(32),
+            size.min(16),
+            image::Rgb([200, 40, 90]),
+        ))
+    }
+
     #[test]
     fn generates_and_persists_a_card_thumbnail() {
         let temporary = tempfile::tempdir().unwrap();
-        let source = crate::demo_assets::preview_path(0);
+        let source = temporary.path().join("card.webp");
+        std::fs::write(&source, b"source bytes").unwrap();
         let cache = PreviewCache::new(temporary.path().join("cache"));
         let generated = AtomicU64::new(0);
 
-        let _image = generate(&cache, &generated, &source).unwrap();
+        let first = generate_with(&cache, &generated, &source, solid).unwrap();
+        let second = generate_with(&cache, &generated, &source, |_: &Path, _| {
+            panic!("a persisted thumbnail must not be generated again")
+        })
+        .unwrap();
 
         assert_eq!(cache.usage().unwrap().entries, 1);
+        assert_eq!(generated.load(Ordering::Relaxed), 1);
+        assert_eq!(first.size(0), second.size(0));
+        // Opaque RGB becomes premultiplied BGRA for GPUI.
+        let pixel = &first.as_bytes(0).unwrap()[..4];
+        assert_eq!(pixel, &[90, 40, 200, 255]);
+    }
+
+    #[test]
+    fn provider_failure_is_reported_without_a_cache_entry() {
+        let temporary = tempfile::tempdir().unwrap();
+        let source = temporary.path().join("card.webp");
+        std::fs::write(&source, b"source bytes").unwrap();
+        let cache = PreviewCache::new(temporary.path().join("cache"));
+        let generated = AtomicU64::new(0);
+
+        let error = generate_with(&cache, &generated, &source, |_: &Path, _| {
+            Err(ThumbnailError::InvalidBitmap)
+        })
+        .unwrap_err();
+
+        assert!(error.contains("invalid or oversized bitmap"), "{error}");
+        assert_eq!(cache.usage().unwrap().entries, 0);
+        assert_eq!(generated.load(Ordering::Relaxed), 0);
+    }
+
+    /// The real Shell provider through the card pipeline, with BMP, which every
+    /// Windows edition (including the Server CI runner) thumbnails natively.
+    #[cfg(windows)]
+    #[test]
+    fn shell_generates_a_card_thumbnail_for_a_built_in_format() {
+        let temporary = tempfile::tempdir().unwrap();
+        let source = temporary.path().join("card.bmp");
+        image::RgbImage::from_pixel(8, 4, image::Rgb([10, 200, 30]))
+            .save(&source)
+            .unwrap();
+        let cache = PreviewCache::new(temporary.path().join("cache"));
+        let generated = AtomicU64::new(0);
+
+        generate(&cache, &generated, &source).unwrap();
+
+        assert_eq!(cache.usage().unwrap().entries, 1);
+    }
+
+    /// Demo previews are WebP; the Shell needs the WebP Image Extension for
+    /// them, which Windows Server (the GitHub runner) lacks. Only that
+    /// provider-missing result (WTS_E_FAILEDEXTRACTION) is tolerated.
+    #[cfg(windows)]
+    #[test]
+    fn shell_thumbnails_the_embedded_webp_demo_preview_when_a_provider_exists() {
+        const WTS_E_FAILEDEXTRACTION: i32 = 0x8004_B200_u32 as i32;
+
+        match get_thumbnail(&crate::demo_assets::preview_path(0), PREVIEW_EDGE) {
+            Ok(image) => assert!(image.width() > 0 && image.height() > 0),
+            Err(ThumbnailError::Windows { hresult, .. }) if hresult == WTS_E_FAILEDEXTRACTION => {
+                eprintln!(
+                    "skipped: no Shell WebP thumbnail provider on this system (WTS_E_FAILEDEXTRACTION)"
+                );
+            }
+            Err(error) => panic!("unexpected Shell thumbnail failure: {error}"),
+        }
     }
 }

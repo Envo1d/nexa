@@ -201,7 +201,7 @@ impl PreviewCache {
         self.load_with(path, size, get_thumbnail)
     }
 
-    fn load_with(
+    pub(crate) fn load_with(
         &self,
         path: &Path,
         size: u32,
