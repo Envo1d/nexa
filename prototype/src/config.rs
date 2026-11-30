@@ -16,6 +16,7 @@ use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 
 const CONFIG_FILE: &str = "settings.json";
+const WINDOW_STATE_FILE: &str = "window-state.json";
 const PROJECT_QUALIFIER: &str = "com";
 const PROJECT_ORGANIZATION: &str = "Envo1d";
 const PROJECT_APPLICATION: &str = "NexaNew";
@@ -185,6 +186,11 @@ impl Paths {
             logs: scoped(dirs.data_local_dir()).join("logs"),
             cache: scoped(dirs.cache_dir()).join("thumbnails"),
         })
+    }
+
+    /// Main window geometry lives beside the mode-scoped settings file.
+    pub(crate) fn window_state(&self) -> PathBuf {
+        self.config.with_file_name(WINDOW_STATE_FILE)
     }
 
     /// Safety backups live beside the database, matching the Tauri restore flow.
@@ -390,6 +396,17 @@ mod tests {
             logs: directory.join("logs"),
             cache: directory.join("cache"),
         }
+    }
+
+    #[test]
+    fn window_state_lives_beside_the_mode_settings() {
+        let directory = tempfile::tempdir().unwrap();
+        let paths = paths(directory.path());
+
+        assert_eq!(
+            paths.window_state(),
+            directory.path().join("window-state.json")
+        );
     }
 
     #[test]

@@ -19,10 +19,12 @@ mod operations;
 #[allow(dead_code)]
 mod preview_cache;
 mod replacement;
+mod single_instance;
 mod taxonomy;
 mod thumbnails;
 mod ui;
 mod updater;
+mod window_state;
 
 #[path = "../../src-tauri/src/naming.rs"]
 mod naming;
@@ -38,7 +40,7 @@ mod windows_com;
 
 use std::{ffi::OsString, path::PathBuf};
 
-use gpui::{App, AppContext, Application, Bounds, WindowBounds, WindowOptions, px, size};
+use gpui::{App, AppContext, Application, WindowOptions, px, size};
 use gpui_component::Root;
 
 use config::Mode;
@@ -150,6 +152,25 @@ fn main() {
         "Starting GPUI application"
     );
 
+    // The native demo opens no storage and, like the Tauri demo, does not
+    // register as the single instance.
+    let _instance = if launch.demo {
+        None
+    } else {
+        match single_instance::acquire(launch.mode) {
+            single_instance::Startup::Primary(guard) => Some(guard),
+            single_instance::Startup::Secondary => {
+                tracing::info!("Repeated launch exited without opening the catalog");
+                std::process::exit(0);
+            }
+        }
+    };
+    let window_state_path = (!launch.demo).then(|| paths.window_state());
+
+    if let Some(path) = &window_state_path {
+        window_state::enable(path.clone());
+    }
+
     Application::new()
         .with_assets(ui::Assets)
         .run(move |cx: &mut App| {
@@ -176,14 +197,16 @@ fn main() {
             })
             .detach();
 
+            let (window_bounds, display_id) =
+                window_state::initial_bounds(window_state_path.as_deref(), cx);
             let result = cx.open_window(
                 WindowOptions {
-                    window_min_size: Some(size(px(960.0), px(600.0))),
-                    window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                        None,
-                        size(px(1680.0), px(1000.0)),
-                        cx,
-                    ))),
+                    window_min_size: Some(size(
+                        px(window_state::MIN_WIDTH),
+                        px(window_state::MIN_HEIGHT),
+                    )),
+                    window_bounds: Some(window_bounds),
+                    display_id,
                     titlebar: Some(gpui::TitlebarOptions {
                         title: Some("Nexa · GPUI prototype".into()),
                         appears_transparent: true,
@@ -206,7 +229,15 @@ fn main() {
                     if !launch.demo {
                         view.update(cx, |gallery, cx| gallery.request_disk_sync(cx));
                     }
-                    cx.new(|cx| Root::new(view, window, cx))
+                    register_main_window(window);
+                    cx.new(|cx| {
+                        window_state::observe(window, cx);
+                        cx.observe_window_bounds(window, |_, window, cx| {
+                            window_state::observe(window, cx);
+                        })
+                        .detach();
+                        Root::new(view, window, cx)
+                    })
                 },
             );
             if let Err(error) = result {
@@ -215,7 +246,23 @@ fn main() {
             }
             cx.activate(true);
         });
+    // Covers the titlebar close, Alt+F4 and every other quit path.
+    window_state::save();
     tracing::info!("GPUI application stopped");
+}
+
+/// Lets a repeated launch find and activate this window.
+fn register_main_window(window: &gpui::Window) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    let handle = HasWindowHandle::window_handle(window).map(|handle| handle.as_raw());
+
+    match handle {
+        Ok(RawWindowHandle::Win32(handle)) => {
+            single_instance::register_main_window(handle.hwnd.get());
+        }
+        _ => tracing::warn!("Main window handle unavailable for repeated launches"),
+    }
 }
 
 #[cfg(test)]
