@@ -1,7 +1,0 @@
-node_modules/
-dist/
-dist-ssr/
-src-tauri/
-docs/
-public/
-package-lock.json

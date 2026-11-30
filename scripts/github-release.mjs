@@ -3,8 +3,19 @@ import { appendFileSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+// Adapted from the Tauri 2.x github-release.mjs for the GPUI application:
+// the version comes from Cargo.toml, artifacts from target/release/bundle and
+// NEXA_RELEASE_PRERELEASE=true publishes a pre-release that installed copies
+// do not receive (their feed follows the latest stable release).
 const releaseNotes =
-  "Download Nexa-win-x64-Setup.exe. Existing NSIS users must close Nexa, uninstall the old application and install this setup once; preserve NexaNew settings/database and media folders. Future updates use Velopack packages.";
+  "Download Nexa-win-x64-Setup.exe for a new installation. Installed Nexa updates itself from this release; settings, the catalog and media folders are kept.";
+
+const prereleaseNotes =
+  "Test build. Installed copies do not update to pre-releases; install it with Nexa-win-x64-Setup.exe on a test machine. Settings, the catalog and media folders are kept.";
+
+export function cargoVersion(cargoToml) {
+  return cargoToml.match(/\[package\][\s\S]*?^version\s*=\s*"([^"]+)"/m)?.[1];
+}
 
 class ReleaseVersionUnavailableError extends Error {}
 
@@ -144,6 +155,7 @@ export async function publishRelease({
   sha,
   assets,
   run,
+  prerelease = false,
   log = console.log,
 }) {
   // Recheck remote state after compilation and immediately before mutation.
@@ -170,11 +182,11 @@ export async function publishRelease({
       "--verify-tag",
       "--draft",
       "--title",
-      `Nexa ${tag}`,
+      prerelease ? `Nexa ${tag} (test build)` : `Nexa ${tag}`,
       "--target",
       sha,
       "--notes",
-      releaseNotes,
+      prerelease ? prereleaseNotes : releaseNotes,
     ]);
   }
 
@@ -193,11 +205,11 @@ export async function publishRelease({
     "edit",
     tag,
     "--draft=false",
-    "--prerelease=false",
-    "--latest",
+    // A pre-release never becomes "latest", so installed copies ignore it.
+    ...(prerelease ? ["--prerelease=true", "--latest=false"] : ["--prerelease=false", "--latest"]),
     "--verify-tag",
   ]);
-  log(`Published Nexa ${tag} from ${sha}.`);
+  log(`Published Nexa ${tag}${prerelease ? " as a pre-release" : ""} from ${sha}.`);
 }
 
 async function main() {
@@ -233,7 +245,11 @@ async function main() {
     stdio: "inherit",
   });
 
-  const { version } = JSON.parse(readFileSync("package.json", "utf8"));
+  const version = cargoVersion(
+    readFileSync(new URL("../Cargo.toml", import.meta.url), "utf8"),
+  );
+
+  const prerelease = process.env.NEXA_RELEASE_PRERELEASE === "true";
 
   const api = githubApi({ token, repository });
 
@@ -264,7 +280,7 @@ async function main() {
     return;
   }
 
-  const directory = `src-tauri/target/release/bundle/velopack/${version}`;
+  const directory = `target/release/bundle/velopack/${version}`;
 
   execFileSync(process.execPath, ["scripts/validate-velopack.mjs", directory], {
     stdio: "inherit",
@@ -288,6 +304,7 @@ async function main() {
     version,
     sha,
     assets,
+    prerelease,
     run: (args) => execFileSync("gh", args, { stdio: "inherit" }),
   });
 }

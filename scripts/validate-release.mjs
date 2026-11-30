@@ -1,36 +1,23 @@
+// Release version check for the GPUI build, adapted from the Tauri 2.x
+// validate-release.mjs. The root Cargo.toml is the only
+// version source; the Tauri package.json/tauri.conf.json are not read.
 import { readFileSync } from "node:fs";
 
-const pkg = JSON.parse(
-  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
-);
+const cargo = readFileSync(new URL("../Cargo.toml", import.meta.url), "utf8");
 
-const config = JSON.parse(
-  readFileSync(
-    new URL("../src-tauri/tauri.conf.json", import.meta.url),
-    "utf8",
-  ).replace(/^\uFEFF/, ""),
-);
-
-const cargo = readFileSync(
-  new URL("../src-tauri/Cargo.toml", import.meta.url),
-  "utf8",
-);
-
-const rustVersion = cargo.match(
+const version = cargo.match(
   /\[package\][\s\S]*?^version\s*=\s*"([^"]+)"/m,
 )?.[1];
 
-if (pkg.version !== config.version || rustVersion !== config.version) {
-  throw new Error(
-    "Keep package.json, src-tauri/Cargo.toml and tauri.conf.json versions identical.",
-  );
+if (!version) {
+  throw new Error("Cargo.toml has no package version.");
 }
 
 if (
   process.env.GITHUB_REF_TYPE === "tag" &&
-  process.env.GITHUB_REF_NAME !== `v${config.version}`
+  process.env.GITHUB_REF_NAME !== `v${version}`
 ) {
-  throw new Error(`Release tag must be v${config.version}.`);
+  throw new Error(`Release tag must be v${version}.`);
 }
 
-console.log(`Release version validated: ${config.version}`);
+console.log(`Release version validated: ${version}`);

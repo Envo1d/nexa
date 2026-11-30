@@ -1,3 +1,5 @@
+// Adapted from the Tauri 2.x validate-velopack.mjs: the version comes from
+// Cargo.toml and the key from updater.pub in the repository root.
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve, join } from "node:path";
@@ -6,9 +8,12 @@ import { verifyUpdateSignature } from "./verify-update-signature.mjs";
 
 const directory = resolve(process.argv[2]);
 
-const expectedVersion = JSON.parse(
-  readFileSync("package.json", "utf8"),
-).version;
+// Cargo.toml is the release version source.
+const cargo = readFileSync(new URL("../Cargo.toml", import.meta.url), "utf8");
+
+const expectedVersion = cargo.match(
+  /\[package\][\s\S]*?^version\s*=\s*"([^"]+)"/m,
+)?.[1];
 
 const feedBytes = readFileSync(join(directory, "releases.win-x64.json"));
 
@@ -17,7 +22,10 @@ const signature = readFileSync(
   "utf8",
 );
 
-const publicKey = readFileSync("src-tauri/updater.pub", "utf8");
+const publicKey = readFileSync(
+  new URL("../updater.pub", import.meta.url),
+  "utf8",
+);
 
 verifyUpdateSignature(feedBytes, signature, publicKey);
 

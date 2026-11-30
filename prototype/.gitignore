@@ -1,8 +1,0 @@
-/target/
-
-# Private updater signing material (also when prototype/ becomes the root)
-*.key
-*.key.pub
-
-# Logs
-*.log

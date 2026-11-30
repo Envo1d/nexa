@@ -1,105 +1,86 @@
 <div align="center">
-  <img width="120" src="public/icon.png" alt="Nexa logo">
+  <img width="120" src="assets/icon.png" alt="Nexa logo">
   <h1>Nexa</h1>
   <p>A Windows desktop library for organizing images and videos.</p>
   <p>
     <a href="https://github.com/Envo1d/nexa/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Envo1d/nexa?color=blueviolet"></a>
     <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%2010%2F11-0078d4">
     <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-green"></a>
-    <img alt="Built with Rust and Vue" src="https://img.shields.io/badge/built%20with-Rust%20%2B%20Vue-orange">
+    <img alt="Built with Rust and GPUI" src="https://img.shields.io/badge/built%20with-Rust%20%2B%20GPUI-orange">
   </p>
 </div>
 
-Nexa brings your media library, incoming files and metadata into one workspace. Built with **Tauri 2, Rust, Vue 3 and TypeScript**, it stores library records in SQLite and supports optional synchronization of filenames and folders with saved metadata.
+Nexa brings your media library, incoming files and metadata into one workspace. It is a native **Rust** application built with **GPUI**, stores library records in SQLite and supports optional synchronization of filenames and folders with saved metadata.
 
-This repository contains the rewritten Nexa application. The previous implementation is available at **[Envo1d/media-viewer](https://github.com/Envo1d/media-viewer)**.
+Version 3 replaces the earlier Tauri/Vue implementation (2.x) and keeps its settings, catalog and media folders. The previous Tauri sources remain available in the Git history; the original application is at **[Envo1d/media-viewer](https://github.com/Envo1d/media-viewer)**.
 
 ## Features
 
 - **Library browsing:** grid and list layouts, favorites, multi-selection, file details, date sorting and natural filename sorting.
-- **Metadata search:** suggestions for copyrights, artists, characters and tags, with semicolon-separated search terms. Character suggestions include their copyright.
-- **Metadata editing:** manage copyrights, an artist, copyright-qualified characters, tags and video titles for individual files or selections. Photo card titles list characters, with tags below.
-- **Tags workspace:** browse and rename dictionaries, delete entries with confirmation, and find character names shared across different copyrights.
-- **Stage inbox:** scan an incoming folder and distribute files to Library through a metadata wizard. Stage can be nested inside Library and is excluded from Library scans.
-- **Optional disk synchronization:** reconcile filenames and directory structure with metadata, including configurable video and GIF subfolders. Progress, recovery and retry support are built in.
-- **Native file actions:** open files, reveal them in Explorer, copy paths, delete with recycling where available, and open the Windows share sheet.
-- **Previews and indexing:** lazy previews with a bounded disk cache, manual scans and optional scans on startup. Preview and technical-metadata support depend on installed Windows handlers.
-- **Legacy import:** import records from the old Nexa database through Settings.
-- **Desktop updates:** check manually or on startup, review the available release and confirm installation. An independent animated Nexa window verifies the downloaded package, supervises installation after the main app closes and opens the new version. Update manifests are signed and packages are checked against their SHA-256 hashes.
-- **Window persistence:** remember the main window's position and size between normal launches.
-
-External filesystem changes are picked up by scans; a live filesystem watcher is not implemented. Browser mode uses session demo data; native library storage and file operations require the desktop application.
+- **Metadata search:** suggestions for copyrights, artists, characters and tags, with semicolon-separated search terms.
+- **Metadata editing:** copyrights, an artist, copyright-qualified characters, tags and video titles for individual files or selections, plus reusable presets.
+- **Tags workspace:** browse and rename dictionaries and delete entries with confirmation.
+- **Stage inbox:** scan an incoming folder and distribute files to Library through a metadata wizard.
+- **Optional disk synchronization:** reconcile filenames and directory structure with metadata, with recovery and retry.
+- **Viewer:** images (including GIF and animated WebP) and native video playback.
+- **Duplicates and library health:** content duplicate search and catalog health checks.
+- **Native file actions:** open, reveal in Explorer, copy paths, recycle and share.
+- **Backups:** restorable catalog backups and readable metadata exports.
+- **Desktop updates:** signed update feeds verified against SHA-256 package hashes, installed by an independent update window.
+- **Single instance and window persistence:** a second launch activates the running window; size and position are remembered.
 
 ## Installation
 
-Download `Nexa-win-x64-Setup.exe` from **[GitHub Releases](https://github.com/Envo1d/nexa/releases/latest)** and run it. Setup installs in one step for the current user using Velopack.
-
-The installer installs for the current Windows user. If Microsoft Edge WebView2 is missing, setup downloads its bootstrapper, which requires an internet connection.
-
-Existing NSIS installations require a one-time transition: close Nexa, uninstall the old application through Windows Installed apps, then run the new Setup. Preserve your NexaNew settings/database and media folders; no database import is needed. Old shortcuts should be replaced with the shortcuts created by the new setup. Older versions cannot install Velopack packages through their Tauri updater.
+Download `Nexa-win-x64-Setup.exe` from **[GitHub Releases](https://github.com/Envo1d/nexa/releases/latest)** and run it. Setup installs for the current Windows user using Velopack. Installed 2.x versions update in place and keep their data.
 
 ## Getting Started
 
 1. Open Nexa and go to **Settings**.
 2. Choose your **Library** folder and, optionally, a **Stage** folder for incoming media.
 3. In **Indexing**, scan Library and Stage. Enable scanning on startup if desired.
-4. Browse Main, search metadata, mark favorites and edit file metadata.
-5. Use Stage's distribution wizard to assign metadata and add incoming files to Library.
-6. Enable **Sync with disk** if you want Nexa to organize physical filenames and folders. With it disabled, distribution and edits save metadata without moving files.
-
-To migrate from the previous application, use **Import old database** in Settings. The rewritten application uses separate settings, logs, cache and database storage from the legacy version.
+4. Browse, search metadata, mark favorites and edit file metadata.
+5. Use Stage's distribution wizard to add incoming files to Library.
+6. Enable **Sync with disk** if Nexa should organize physical filenames and folders.
 
 ## Development
 
-Windows development requires Node.js/npm, Rust stable, Microsoft C++ Build Tools with the desktop C++ workload, and WebView2.
+Windows development requires Rust stable with the MSVC toolchain (Microsoft C++ Build Tools) and **NASM** on `PATH` for the native AV1 decoder.
 
 ```powershell
 git clone https://github.com/Envo1d/nexa.git
 cd nexa
-npm install
-npm run tauri:dev
+cargo run --locked -- --dev
 ```
 
-`tauri:dev` opens the native window with the same ready-made demo library as the browser: 480 Main files and 96 Stage files with bundled previews. Tag, favorite, taxonomy, preset and appearance edits use the existing in-memory demo behavior and reset when the app restarts. Native window controls still work. Debug startup does not load application settings, open SQLite, initialize thumbnail/file-log storage or run scanning, disk synchronization and updates. This also applies to direct `npm run tauri dev` and other debug launches. The former separate development database/settings/cache routing has been removed; existing files in old `dev` directories are not deleted or migrated.
+Launch modes:
 
-To explicitly launch against the real production catalog:
+- `--dev` (default for debug builds): isolated `dev` settings, logs, cache and catalog under the NexaNew folders.
+- `--demo`: a session-only demo library with bundled previews; nothing is read from or written to application storage.
+- `--production` (default for release builds): the real NexaNew settings and catalog.
+- `--preview <files...>`: open up to 64 local media files in the viewer.
 
-```powershell
-npm run tauri:prod
-```
-
-This runs `tauri dev --release`: an optimized native build connected to the Vite development server, using the existing production catalog, settings and media operations. Installer/release builds also retain production storage.
-
-For the browser demo:
-
-```powershell
-npm run dev
-```
+The catalog database is created and migrated at startup from `migrations/`, with SQLx-compatible history.
 
 ### Validation
 
 ```powershell
-npm run check:ui
-cargo fmt --manifest-path src-tauri/Cargo.toml --check
-cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-cargo test --manifest-path src-tauri/Cargo.toml --locked -- --test-threads=1
+cargo fmt --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked -- --test-threads=1
+node --test scripts/github-release.test.mjs scripts/verify-update-signature.test.mjs
 ```
 
 ### Windows Installer Builds
 
 ```powershell
-npm run build:windows
+./scripts/build-windows.ps1
 ```
 
-Installer builds require the .NET 8 runtime (or SDK) and an updater signing key matching `src-tauri/updater.pub`. The helper downloads a pinned, checksum-verified Velopack CLI into the ignored build directory. It reads the existing key from `%LOCALAPPDATA%\NexaNew\signing\updater.key`, or accepts `-SigningKeyPath` / `TAURI_SIGNING_PRIVATE_KEY`. Build artifacts are written under `src-tauri/target/release/bundle/velopack/<version>/`.
+Installer builds require .NET 8, NASM and the updater signing key matching `updater.pub`. The script builds the release executable, downloads a pinned, checksum-verified Velopack CLI into `target/`, packages `Nexa-win-x64-Setup.exe` and signs the update feed with the bundled `nexa-sign` tool. It reads the key from `%LOCALAPPDATA%\NexaNew\signing\updater.key`, `-SigningKeyPath`, or `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PATH` (password: `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`). Artifacts are written to `target/release/bundle/velopack/<version>/`.
 
-Work and commit locally on `main`. When ready to release, update the version, commit it and push all accumulated commits with `git push origin main`. CI first validates the matching versions in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json` and checks GitHub for a new stable version. Published/older versions or a version tag belonging to another commit skip the Windows build before dependencies are installed. Mismatched manifests and GitHub API failures stop the workflow.
+### Releases
 
-For a new version higher than the latest stable release, CI installs locked npm/Rust dependencies, builds the frontend and Windows application, signs the package, creates `v<version>` on the built commit, and automatically publishes Setup, the full `.nupkg`, `releases.win-x64.json` and its `.sig` as a stable GitHub Release. Synchronize both lockfiles when updating versions and run `node scripts/validate-release.mjs` locally. Upload failures leave a draft that can be retried from the same commit. Manual runs on `main` use the same version gate; tag pushes and pull requests do not trigger builds.
-
-The release workflow runs no tests, formatting checks, ESLint or Clippy, and does not restore/save dependency or build caches or transfer build artifacts between jobs. Run the local validation commands above before pushing. GitHub branch rules must permit your direct pushes to `main` and must not require the removed Windows checks job.
-
-CI requires the existing `TAURI_SIGNING_PRIVATE_KEY` repository secret and its optional `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Development and unpackaged binaries require installation through Setup before checking for package updates.
+The version in `Cargo.toml` is the release version. Pushing to `main` runs the Windows release workflow when that version is higher than the latest stable release: it runs the tests, builds, signs and publishes a **pre-release** that installed copies do not receive. Publish a stable release (delivered to every installation) with a manual run using `channel: stable`, or by marking a verified pre-release as the latest release on GitHub. CI requires the `TAURI_SIGNING_PRIVATE_KEY` repository secret and its optional `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
 
 ## Feedback
 
@@ -107,4 +88,4 @@ Report bugs and request features through **[GitHub Issues](https://github.com/En
 
 ## License
 
-Nexa is distributed under the **[MIT License](LICENSE)**. Copyright (c) 2026 Envo1d.
+Nexa is distributed under the **[MIT License](LICENSE)**. Copyright (c) 2026 Envo1d. Bundled icons: [LICENSE-icons](LICENSE-icons). Video playback: [NOTICE-alhazen](NOTICE-alhazen).

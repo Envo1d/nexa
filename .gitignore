@@ -1,19 +1,9 @@
+# Rust build output
+/target/
+
 # Logs
 logs
 *.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
-
-node_modules
-dist
-dist-ssr
-*.local
-
-# Temporary release workflow state
-/draft-state.txt
 
 # Editor directories and files
 .vscode/*
@@ -21,9 +11,6 @@ dist-ssr
 .idea
 .DS_Store
 *.suo
-*.ntvs*
-*.njsproj
-*.sln
 *.sw?
 
 # Private updater signing material
@@ -32,5 +19,12 @@ dist-ssr
 
 # Local project records and agent instructions
 /docs/
-/prototype/README.md
 [Aa][Gg][Ee][Nn][Tt][Ss].[Mm][Dd]
+
+# Local secrets and overrides
+*.local
+
+# Leftover output of the removed Tauri/Vue app (delete locally when no longer needed)
+node_modules
+dist
+/src-tauri/
