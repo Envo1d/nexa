@@ -78,3 +78,17 @@ fn component_icon_names_and_reference_variants_resolve_from_the_same_provider() 
     assert!(Assets.load("icons/does-not-exist.svg").is_err());
     assert!(Assets.list("unrelated/").unwrap().is_empty());
 }
+
+#[test]
+fn application_icon_is_embedded_png_and_not_parsed_as_a_uri() {
+    let bytes = Assets.load(super::APP_ICON).unwrap().unwrap();
+
+    assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+    assert!(image::load_from_memory(&bytes).is_ok());
+    // GPUI treats strings that parse as URIs as network images.
+    let source = gpui::ImageSource::from(super::APP_ICON);
+    assert!(matches!(
+        source,
+        gpui::ImageSource::Resource(gpui::Resource::Embedded(_))
+    ));
+}

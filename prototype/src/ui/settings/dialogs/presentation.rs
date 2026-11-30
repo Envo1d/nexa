@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use gpui::{Context, Div, FontWeight, Window, div, img, prelude::*, px};
 
 use super::super::super::{ACCENT, Gallery, LINE, TEXT, motion, shell::icon};
@@ -57,10 +55,7 @@ impl Gallery {
             .border_color(rgb(LINE))
             .rounded(px(9.))
             .bg(rgba(0xa78bfa08))
-            .child(
-                img(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../public/icon.png"))
-                    .size(px(38.)),
-            )
+            .child(img(crate::ui::APP_ICON).size(px(38.)))
             .child(
                 div()
                     .flex()

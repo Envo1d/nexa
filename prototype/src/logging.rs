@@ -29,7 +29,7 @@ pub(crate) fn init(mode: Mode, directory: Option<&Path>) {
         .with_writer(writer)
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "warn,nexa_gpui_prototype=info".into()),
+                .unwrap_or_else(|_| "warn,nexa=info".into()),
         )
         .init();
 

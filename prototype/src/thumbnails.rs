@@ -294,8 +294,7 @@ mod tests {
     #[test]
     fn generates_and_persists_a_card_thumbnail() {
         let temporary = tempfile::tempdir().unwrap();
-        let source =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/assets/previews/scene-0.webp");
+        let source = crate::demo_assets::preview_path(0);
         let cache = PreviewCache::new(temporary.path().join("cache"));
         let generated = AtomicU64::new(0);
 

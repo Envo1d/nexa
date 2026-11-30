@@ -1,0 +1,5 @@
+# Match the repository line-ending policy when prototype/ becomes the root.
+* text=auto eol=lf
+
+# Keep embedded migration checksums independent of Git checkout settings.
+migrations/*.sql text eol=lf
