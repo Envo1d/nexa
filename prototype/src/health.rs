@@ -146,7 +146,7 @@ pub(crate) fn refresh_metadata(paths: &Paths, id: i64) -> Result<(), String> {
     };
     let root = Path::new(&root).to_path_buf();
     let path = crate::disk_sync::relative(&root, &relative, false)?;
-    let metadata = crate::media_metadata::query_media_metadata(
+    let metadata = crate::indexing::query_metadata(
         &path,
         if kind == "video" {
             crate::media_metadata::MediaKind::Video

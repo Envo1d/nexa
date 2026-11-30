@@ -6,6 +6,15 @@ use super::Gallery;
 
 impl Gallery {
     pub(crate) fn request_disk_sync(&mut self, cx: &mut Context<Self>) {
+        if self.demo_session() {
+            tracing::debug!(
+                operation = "disk_sync",
+                demo = true,
+                "Disk synchronization skipped in demo session"
+            );
+            return;
+        }
+
         let config = self.settings.store.config().clone();
         let enabled = config.sync_structure;
         let structure_changed = self

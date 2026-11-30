@@ -329,7 +329,7 @@ pub(crate) fn run(directory: PathBuf) {
         return;
     };
 
-    crate::logging::init(crate::config::Mode::Production, &request.logs);
+    crate::logging::init(crate::config::Mode::Production, Some(&request.logs));
     crate::i18n::apply(request.locale.index());
 
     let state = Arc::new(HelperState {

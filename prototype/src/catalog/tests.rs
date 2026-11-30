@@ -5,18 +5,18 @@ fn incoming_search_matches_filename_and_relative_folder_before_kind_counts() {
     let entries = incoming_demo_entries();
     let (all, counts) = browse_with_counts(
         &entries,
-        " bAtCh 1 ",
+        " vIdEoS ",
         BrowseFilter {
             path_search: true,
             ..Default::default()
         },
     );
-    assert_eq!(entries.len(), 48);
-    assert_eq!(all.len(), 8);
+    assert_eq!(entries.len(), 96);
+    assert_eq!(all.len(), 40);
     assert_eq!(counts[0], counts[1] + counts[2]);
     let (videos, video_counts) = browse_with_counts(
         &entries,
-        "batch 1",
+        "videos",
         BrowseFilter {
             path_search: true,
             videos_only: true,
@@ -29,7 +29,7 @@ fn incoming_search_matches_filename_and_relative_folder_before_kind_counts() {
     assert_eq!(
         browse(
             &entries,
-            "INCOMING-001",
+            "CAPTURE 001",
             BrowseFilter {
                 path_search: true,
                 ..Default::default()
@@ -52,6 +52,24 @@ fn incoming_search_matches_filename_and_relative_folder_before_kind_counts() {
         && entry.characters.is_empty()
         && entry.details.artist.is_none()
         && entry.details.copyrights.is_empty()));
+}
+
+#[test]
+fn demo_records_show_reference_mock_paths() {
+    let library = demo_entries();
+    assert_eq!(
+        library[0].display_path(),
+        r"C:\Media\Nexa demo\Alice [Mira 001].jpg"
+    );
+    let incoming = incoming_demo_entries();
+    assert_eq!(
+        incoming[0].display_path(),
+        r"C:\Media\Nexa staging\Images\Capture 001.jpg"
+    );
+    assert_eq!(
+        incoming[1].display_path(),
+        r"C:\Media\Nexa staging\Videos\Capture 002.mp4"
+    );
 }
 
 fn browse(entries: &[Entry], query: &str, filter: BrowseFilter) -> Vec<usize> {
@@ -95,9 +113,23 @@ fn incoming_search_uses_the_full_path_and_ranks_filename_prefixes_first() {
 }
 
 #[test]
-fn demo_has_ten_thousand_records_and_twelve_existing_previews() {
+fn demo_matches_reference_mock_media_with_twelve_existing_previews() {
     let entries = demo_entries();
     assert_eq!(entries.len(), DEMO_COUNT);
+    assert_eq!(entries.iter().filter(|entry| entry.video).count(), 200);
+    let top_tags: Vec<_> = tag_counts(&entries).into_iter().take(8).collect();
+    let expected = [
+        ("Nature", 254),
+        ("City", 120),
+        ("Travel", 81),
+        ("Night", 80),
+        ("Sunset", 67),
+        ("Mountains", 54),
+        ("Drone", 40),
+        ("Forest", 40),
+    ]
+    .map(|(tag, count)| (tag.to_owned(), count));
+    assert_eq!(top_tags, expected);
     let paths: std::collections::HashSet<_> = entries.iter().map(|entry| &entry.path).collect();
     assert_eq!(paths.len(), 12);
     assert!(paths.into_iter().all(|path| path.is_file()));

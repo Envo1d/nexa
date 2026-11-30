@@ -43,6 +43,8 @@ pub(super) struct Viewer {
     volume_bounds: gpui::Bounds<gpui::Pixels>,
     tag_bounds: gpui::Bounds<gpui::Pixels>,
     seeking: bool,
+    /// When the latest seek was requested; cleared by its first frame.
+    seek_started: Option<Instant>,
     volume_drag: bool,
     subscriptions: Vec<Subscription>,
     tag_focused: bool,
@@ -96,6 +98,7 @@ impl Viewer {
             volume_bounds: Default::default(),
             tag_bounds: Default::default(),
             seeking: false,
+            seek_started: None,
             volume_drag: false,
             subscriptions: Vec::new(),
             tag_focused: false,
@@ -254,6 +257,7 @@ impl Gallery {
                         cx,
                     )
                 });
+                self.viewer_state.seek_started = None;
                 self.viewer_state
                     .subscriptions
                     .push(cx.observe(&player, |_, _, cx| cx.notify()));
@@ -276,12 +280,20 @@ impl Gallery {
                                 "Video engine reported a recoverable playback problem"
                             ),
                             PlayerEvent::Ended if this.viewer_state.repeat => {
+                                this.viewer_state.seek_started = Some(Instant::now());
                                 entity.update(cx, |player, cx| {
                                     player.seek(Duration::ZERO, cx);
                                     player.play(cx);
                                 })
                             }
                             PlayerEvent::FrameReady => {
+                                if let Some(started) = this.viewer_state.seek_started.take() {
+                                    tracing::debug!(
+                                        operation = "media_viewer",
+                                        elapsed_ms = started.elapsed().as_millis() as u64,
+                                        "First frame after seek ready"
+                                    );
+                                }
                                 if this.viewer_state.loading {
                                     let backend = entity
                                         .read(cx)

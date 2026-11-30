@@ -1,6 +1,6 @@
 use gpui::{Context, Div, FontWeight, div, prelude::*, px, relative};
 
-use super::presentation::{action, badge, label, row, small};
+use super::presentation::{action, badge, described, label, row, small};
 use super::{ACCENT, Gallery, LINE, SURFACE, SettingsAction, icon, text};
 use crate::appearance::rgb;
 
@@ -168,9 +168,16 @@ impl Gallery {
     pub(super) fn settings_cache_card(&self, locked: bool, cx: &mut Context<Self>) -> Div {
         let card = card();
         let max = crate::thumbnails::CACHE_MAX_BYTES;
-        let usage = self.settings.cache_usage;
+        // Tauri `useCacheUsage` never reads the cache outside native data.
+        let usage = self.settings.cache_usage.filter(|_| !self.demo_session());
         let usage_label = usage.map_or_else(
-            || crate::i18n::text("Недоступно / 512 МБ").to_owned(),
+            || {
+                if self.demo_session() {
+                    text("desktopOnlyCache").to_owned()
+                } else {
+                    crate::i18n::text("Недоступно / 512 МБ").to_owned()
+                }
+            },
             |usage| {
                 let value = format!("{:.2}", usage.bytes as f64 / 1_048_576.0);
                 let value = value.trim_end_matches('0').trim_end_matches('.');
@@ -224,7 +231,7 @@ impl Gallery {
         )
         .child(self.settings_action_row(
             "clearCache",
-            "clearDescription",
+            text("clearDescription"),
             if self.settings.cache_clearing {
                 "clearingCache"
             } else {
@@ -247,6 +254,7 @@ impl Gallery {
     }
 
     pub(super) fn settings_catalog_card(&self, cx: &mut Context<Self>) -> Div {
+        let demo = self.demo_session();
         let mut content = card();
         for (index, (title, description, button)) in [
             (
@@ -265,8 +273,11 @@ impl Gallery {
         .enumerate()
         {
             let busy = self.dialog_open || self.settings.workflow.catalog_busy;
+            // Tauri `CatalogSettings` disables every action when `!native`.
+            let disabled = busy || demo;
             content = content.child(
                 row(index == 2
+                    && !demo
                     && self.settings.workflow.preview.is_none()
                     && !busy
                     && self.settings.workflow.catalog_message.is_none()
@@ -274,8 +285,11 @@ impl Gallery {
                 .child(label(title, description))
                 .child(
                     action(("catalog-action", index), button, None)
-                        .when(busy, |d| d.opacity(0.35).cursor_default())
+                        .when(disabled, |d| d.opacity(0.35).cursor_default())
                         .on_click(cx.listener(move |this, _, window, cx| {
+                            if this.demo_session() {
+                                return;
+                            }
                             if index == 2 {
                                 this.settings_choose_backup(window, cx);
                             } else {
@@ -305,14 +319,33 @@ impl Gallery {
                         .child(error),
                 )
             })
+            .when(demo, |view| {
+                view.child(
+                    div()
+                        .py(px(16.))
+                        .px(px(20.))
+                        .child(text("catalogNativeOnly")),
+                )
+            })
     }
+
     pub(super) fn settings_logs_card(&self, locked: bool, cx: &mut Context<Self>) -> Div {
         let card = card();
-        let path = self.settings.store.paths().logs.display().to_string();
+        // Tauri: `paths?.logsPath || t('logsMissing')`; the demo has no logs path.
+        let path = if self.demo_session() {
+            String::new()
+        } else {
+            self.settings.store.paths().logs.display().to_string()
+        };
+        let description = if path.is_empty() {
+            text("logsMissing")
+        } else {
+            &path
+        };
 
         card.child(self.settings_action_row(
             "applicationLogs",
-            &path,
+            description,
             "openLogs",
             SettingsAction::OpenLogs,
             locked,
@@ -327,12 +360,10 @@ impl Gallery {
         card()
             .child(
                 row(false)
-                    .child(
-                        div()
-                            .flex_1()
-                            .child(label("version", ""))
-                            .child(small(format!("Nexa {}", env!("CARGO_PKG_VERSION"))).mt(px(6.))),
-                    )
+                    .child(described(
+                        "version",
+                        &format!("Nexa {}", env!("CARGO_PKG_VERSION")),
+                    ))
                     .child(badge(&status, false)),
             )
             .child(self.settings_toggle(

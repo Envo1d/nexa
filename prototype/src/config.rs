@@ -200,6 +200,7 @@ impl Paths {
 pub(crate) struct Store {
     paths: Paths,
     config: Config,
+    persistent: bool,
 }
 
 impl Store {
@@ -210,6 +211,21 @@ impl Store {
         );
 
         Self::load_at(paths)
+    }
+
+    /// Session-only preferences for `--demo`, matching the Tauri native demo:
+    /// defaults are used, nothing is read and saving stays in memory.
+    pub(crate) fn in_memory(paths: Paths) -> Self {
+        tracing::info!(
+            persistence = false,
+            "Demo configuration uses defaults without application storage"
+        );
+
+        Self {
+            paths,
+            config: Config::default(),
+            persistent: false,
+        }
     }
 
     fn load_at(paths: Paths) -> Self {
@@ -240,7 +256,11 @@ impl Store {
             }
         };
 
-        Self { paths, config }
+        Self {
+            paths,
+            config,
+            persistent: true,
+        }
     }
 
     fn read(path: &Path) -> ConfigResult<Config> {
@@ -291,15 +311,22 @@ impl Store {
         &self.paths
     }
 
+    /// False for a `--demo` session, which must not touch application storage.
+    pub(crate) fn persistent(&self) -> bool {
+        self.persistent
+    }
+
     #[tracing::instrument(skip_all, fields(config_path = %self.paths.config.display()), err)]
     pub(crate) fn save(&mut self, config: Config) -> ConfigResult<()> {
         let locale_changed = self.config.locale != config.locale;
         let theme_changed = self.config.theme != config.theme;
 
-        Self::write(&self.paths, &config, true)?;
+        if self.persistent {
+            Self::write(&self.paths, &config, true)?;
+        }
         self.config = config;
 
-        tracing::info!("Configuration saved");
+        tracing::info!(persistent = self.persistent, "Configuration saved");
         if locale_changed {
             tracing::info!(locale = ?self.config.locale, "Interface language changed");
         }
@@ -438,6 +465,32 @@ mod tests {
 
         let reloaded = Store::load_at(paths);
         assert_eq!(reloaded.config(), &changed);
+    }
+
+    #[test]
+    fn in_memory_store_never_reads_or_writes_configuration() {
+        let directory = tempfile::tempdir().unwrap();
+        let paths = paths(directory.path());
+        std::fs::write(&paths.config, br#"{"theme":"forest"}"#).unwrap();
+        let original = std::fs::read(&paths.config).unwrap();
+
+        let mut store = Store::in_memory(paths.clone());
+        assert!(!store.persistent());
+        assert_eq!(store.config(), &Config::default());
+
+        let mut changed = store.config().clone();
+        changed.theme = Theme::Paper;
+        store.save(changed.clone()).unwrap();
+        assert_eq!(store.config(), &changed);
+        assert_eq!(std::fs::read(&paths.config).unwrap(), original);
+
+        let nested = directory.path().join("nested");
+        let mut store = Store::in_memory(Paths {
+            config: nested.join("settings.json"),
+            ..paths
+        });
+        store.save(changed).unwrap();
+        assert!(!nested.exists());
     }
 
     #[test]

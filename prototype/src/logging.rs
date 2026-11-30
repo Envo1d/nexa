@@ -4,17 +4,20 @@ use tracing_subscriber::fmt::writer::{BoxMakeWriter, MakeWriterExt};
 
 use crate::config::Mode;
 
-pub(crate) fn init(mode: Mode, directory: &Path) {
+/// `None` keeps logs on stderr only, as the Tauri native demo does.
+pub(crate) fn init(mode: Mode, directory: Option<&Path>) {
     let filename = match mode {
         Mode::Dev => "prototype.log",
         Mode::Production => "nexa-gpui.log",
     };
-    let file = std::fs::create_dir_all(directory).ok().and_then(|()| {
-        OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(directory.join(filename))
-            .ok()
+    let file = directory.and_then(|directory| {
+        std::fs::create_dir_all(directory).ok().and_then(|()| {
+            OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(directory.join(filename))
+                .ok()
+        })
     });
     let writer = match file {
         Some(file) => BoxMakeWriter::new(Mutex::new(file).and(std::io::stderr)),

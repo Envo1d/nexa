@@ -141,6 +141,15 @@ impl Gallery {
         std::mem::swap(&mut self.images_only, &mut saved.images_only);
         std::mem::swap(&mut self.sort, &mut saved.sort);
         std::mem::swap(&mut self.scroll, &mut saved.scroll);
+        // `visible` indexes `entries`; the swapped-in workspace must never be
+        // rendered with the other workspace's indices while a native page
+        // reload is still in flight.
+        self.visible = super::selection::reset_to_entries(
+            self.entries.len(),
+            &mut self.selection,
+            &mut self.selected,
+            &mut self.selection_anchor,
+        );
         self.stage = stage;
         if self.native_catalog {
             self.type_counts = if self.stage {
@@ -646,16 +655,19 @@ impl Gallery {
                     .child(
                         self.distribution_button(
                             "stage-distribute",
+                            // A no-break space keeps the phrase together, so a
+                            // narrow sidebar wraps only the count, as Tauri does.
                             &(if crate::i18n::english() {
-                                format!("Distribute selected ({count})")
+                                format!("Distribute\u{a0}selected ({count})")
                             } else {
-                                format!("Распределить выбранные ({count})")
+                                format!("Распределить\u{a0}выбранные ({count})")
                             }),
                             cx,
                         )
                         .w_full()
                         .h_auto()
-                        .min_h(px(36.0))
+                        .min_h(px(32.0))
+                        .py(px(8.0))
                         .whitespace_normal(),
                     )
                     .child(reset),
@@ -709,16 +721,19 @@ impl Gallery {
             ))
     }
 
+    /// The Incoming sidebar and selection-bar `primary-button` (`App.vue`),
+    /// disabled while nothing is selected.
     pub(super) fn distribution_button(
         &self,
         id: &'static str,
         label: &str,
         cx: &mut Context<Self>,
     ) -> super::motion::MotionDiv {
-        control(id, label, "staging", true)
-            .text_size(px(12.0))
-            .justify_center()
-            .opacity(if self.selection.is_empty() { 0.35 } else { 1.0 })
+        let disabled = self.selection.is_empty();
+
+        super::details::detail_button(id, label, "staging", true)
+            .h(px(32.0))
+            .when(disabled, |view| view.opacity(0.35).cursor_default())
             .on_click(cx.listener(|this, _, window, cx| this.open_distribution(window, cx)))
     }
 }

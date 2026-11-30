@@ -160,6 +160,32 @@ impl Gallery {
             cx.notify();
             return;
         }
+        // `useWorkspace.ts`: outside native data, or for a record without a
+        // catalog row, Delete only announces the preview.
+        let demo_delete = action == Action::Delete
+            && (!self.native_catalog || self.entries[index].native_id.is_none());
+        if demo_delete {
+            tracing::info!(
+                operation = "file_delete",
+                demo = true,
+                count = indices.len(),
+                "Delete skipped for demo records"
+            );
+            let message = if crate::i18n::english() {
+                format!(
+                    "Delete {} file(s) is a UI preview. No files were deleted.",
+                    indices.len()
+                )
+            } else {
+                format!(
+                    "Удаление файлов ({}) работает в режиме предпросмотра. Файлы не удалены.",
+                    indices.len()
+                )
+            };
+            self.toast_notice(message);
+            cx.notify();
+            return;
+        }
         if matches!(action, Action::Delete | Action::Replace | Action::Order) {
             if action == Action::Replace && (!self.stage || indices.len() != 1) {
                 return;

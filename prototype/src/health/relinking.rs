@@ -412,7 +412,7 @@ pub(super) fn confirm(
         return Err(crate::i18n::text("Файл или каталог изменился. Выберите файл заново.").into());
     }
 
-    let metadata = crate::media_metadata::query_media_metadata(
+    let metadata = crate::indexing::query_metadata(
         &prepared.file.path,
         if prepared.file.kind == "video" {
             crate::media_metadata::MediaKind::Video

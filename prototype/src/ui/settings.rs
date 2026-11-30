@@ -173,6 +173,33 @@ fn section_scroll_offset(position: f32) -> Option<f32> {
 }
 
 impl Gallery {
+    /// The `--demo` counterpart of Tauri `isNativeData() === false`: the session
+    /// keeps the demo catalog and storage-backed actions only announce a preview.
+    pub(super) fn demo_session(&self) -> bool {
+        !self.settings.store.persistent()
+    }
+
+    /// Returns true after announcing the reference preview toast in a demo session.
+    fn settings_demo_preview(&mut self, action: &str, operation: &'static str) -> bool {
+        if !self.demo_session() {
+            return false;
+        }
+
+        tracing::info!(
+            operation,
+            demo = true,
+            "Storage-backed settings action skipped in demo session"
+        );
+        self.toast_notice(
+            crate::i18n::text(
+                "{action} — предпросмотр интерфейса. Настройки и файлы не изменяются.",
+            )
+            .replace("{action}", action),
+        );
+
+        true
+    }
+
     fn apply_interface_preferences(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings.saved_appearance = [self.settings.language, self.settings.theme];
         let locale = crate::i18n::apply(self.settings.language);
@@ -283,6 +310,10 @@ impl Gallery {
         if self.dialog_open {
             return;
         }
+        if self.settings_demo_preview(text("openLogs"), "open_logs") {
+            cx.notify();
+            return;
+        }
         let path = self.settings.store.paths().logs.clone();
         match crate::config::open_directory(&path) {
             Ok(()) => tracing::info!(
@@ -297,6 +328,10 @@ impl Gallery {
 
     fn settings_clear_cache(&mut self, cx: &mut Context<Self>) {
         if self.settings.cache_clearing || self.dialog_open {
+            return;
+        }
+        if self.settings_demo_preview(text("clearCache"), "preview_cache_clear") {
+            cx.notify();
             return;
         }
 
@@ -361,7 +396,8 @@ impl Gallery {
     }
 
     fn settings_refresh_cache_usage(&mut self, cx: &mut Context<Self>) {
-        if self.settings.cache_clearing {
+        // A demo session shows the reference "desktop only" label instead.
+        if self.settings.cache_clearing || self.demo_session() {
             return;
         }
 
@@ -558,13 +594,21 @@ impl Gallery {
         if self.dialog_open {
             return;
         }
+        let action = match kind {
+            SourceKind::Library => text("scanLibrary"),
+            SourceKind::Stage => text("scanStage"),
+        };
+        if self.settings_demo_preview(action, "media_scan") {
+            cx.notify();
+            return;
+        }
         self.run_media_scan(vec![kind], cx);
     }
 
     pub(crate) fn auto_scan(&mut self, cx: &mut Context<Self>) {
         let config = self.settings.store.config();
 
-        if !config.auto_scan {
+        if !config.auto_scan || self.demo_session() {
             return;
         }
 
@@ -671,6 +715,17 @@ impl Gallery {
     }
 
     pub(super) fn reload_catalog(&mut self, cx: &mut Context<Self>) {
+        if self.demo_session() {
+            // Backstop: a demo session must never open the catalog database
+            // or switch its collections to the native catalog.
+            tracing::warn!(
+                operation = "reload_catalog",
+                demo = true,
+                "Catalog reload ignored in demo session"
+            );
+            return;
+        }
+
         let paths = self.settings.store.paths().clone();
         let config = self.settings.store.config().clone();
         let snapshot = crate::catalog_db::reload(&paths, &config);
