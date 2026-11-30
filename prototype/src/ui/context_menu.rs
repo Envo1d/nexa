@@ -51,7 +51,9 @@ struct Item {
     command: Command,
 }
 
-fn items(stage: bool, video: bool, count: usize) -> Vec<Item> {
+/// `CardContextMenu.vue`: Replace and file order need a catalog row
+/// (`item.nativeId`), so demo records never show them.
+fn items(stage: bool, video: bool, native: bool, count: usize) -> Vec<Item> {
     let mut items = vec![
         Item {
             label: crate::i18n::text(if stage {
@@ -99,7 +101,7 @@ fn items(stage: bool, video: bool, count: usize) -> Vec<Item> {
             command: Command::File(Action::CopyName),
         });
     }
-    if !stage || count == 1 {
+    if native && (!stage || count == 1) {
         items.push(Item {
             label: crate::i18n::text(if stage {
                 "Заменить в библиотеке…"
@@ -150,7 +152,7 @@ impl Gallery {
         } else {
             1
         };
-        let options = items(menu.stage, entry.video, count);
+        let options = items(menu.stage, entry.video, entry.native_id.is_some(), count);
         if key == "escape" {
             self.dismiss_card_context_menu(window, cx);
         } else if key == "enter" {
@@ -238,6 +240,8 @@ impl Gallery {
             return;
         };
         let index = menu.index;
+        let stage = menu.stage;
+        let source = menu.source.clone();
         let valid = self.stage == menu.stage
             && self
                 .entries
@@ -248,6 +252,38 @@ impl Gallery {
             return;
         }
 
+        // Modals blur a capture of this window's last presented frame
+        // (`modal_backdrop::capture`). Run the command only after a frame
+        // without the menu has been presented, or the menu appears in the
+        // backdrop of the dialog it opened.
+        cx.on_next_frame(window, move |_, window, cx| {
+            window.refresh();
+            cx.on_next_frame(window, move |this, window, cx| {
+                let still_valid = this.stage == stage
+                    && this.context_menu.is_none()
+                    && this
+                        .entries
+                        .get(index)
+                        .is_some_and(|entry| entry.path == source);
+                if still_valid {
+                    this.run_context_command(index, command, window, cx);
+                } else {
+                    tracing::debug!(
+                        operation = "card_context_menu",
+                        "Context command dropped after the collection changed"
+                    );
+                }
+            });
+        });
+    }
+
+    fn run_context_command(
+        &mut self,
+        index: usize,
+        command: Command,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match command {
             Command::File(action) => self.run_file_action(index, action, window, cx),
             Command::Metadata => self.edit_file_metadata(index, window, cx),
@@ -268,7 +304,15 @@ impl Gallery {
         let Some(menu) = self.context_menu.as_ref() else {
             return div().into_any_element();
         };
-        let valid = menu.stage == self.stage
+        // A card menu never outlives the dialog its item opened (Vue clears
+        // `context` before handling any action).
+        let modal_open = self.file_operation.is_some()
+            || self.distribution.is_some()
+            || self.tag_editor.is_some()
+            || self.settings.workflow.modal
+            || self.viewer;
+        let valid = !modal_open
+            && menu.stage == self.stage
             && window.is_window_active()
             && menu.viewport == window.viewport_size()
             && menu.focus.is_focused(window)
@@ -285,7 +329,8 @@ impl Gallery {
         } else {
             1
         };
-        let options = items(self.stage, self.entries[menu.index].video, count);
+        let entry = &self.entries[menu.index];
+        let options = items(self.stage, entry.video, entry.native_id.is_some(), count);
         let active = menu.active;
         let position = menu.position;
         let focus = menu.focus.clone();
@@ -376,10 +421,17 @@ impl Gallery {
                                         })),
                                 )
                                 .child(div().flex_1().min_w_0().child(item.label))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    cx.stop_propagation();
-                                    this.choose_context_command(item.command, window, cx);
-                                }))
+                                // Act on the left release over the item, like a native
+                                // menu, so one click runs it even when the press was
+                                // spent on hover/focus bookkeeping.
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_mouse_up(
+                                    MouseButton::Left,
+                                    cx.listener(move |this, _, window, cx| {
+                                        cx.stop_propagation();
+                                        this.choose_context_command(item.command, window, cx);
+                                    }),
+                                )
                         })),
                 ),
         )

@@ -192,3 +192,24 @@ fn edge_scrolling_and_rectangle_are_bounded_by_viewport() {
     marquee.pointer.y = marquee.viewport.origin.y + px(200.0);
     assert_eq!(marquee.scroll_speed(), 0.0);
 }
+
+#[test]
+fn switching_to_an_empty_workspace_drops_stale_positions_and_selection() {
+    // Stage had files selected; the swapped-in Library page is still empty.
+    let mut selected = std::collections::BTreeSet::from([0, 5]);
+    let (mut focus, mut anchor) = (Some(5), Some(0));
+
+    let visible = super::reset_to_entries(0, &mut selected, &mut focus, &mut anchor);
+
+    assert!(visible.is_empty());
+    assert!(selected.is_empty());
+    assert_eq!((focus, anchor), (None, None));
+
+    let mut selected = std::collections::BTreeSet::from([1, 7]);
+    let (mut focus, mut anchor) = (Some(7), Some(1));
+    let visible = super::reset_to_entries(3, &mut selected, &mut focus, &mut anchor);
+
+    assert_eq!(visible, vec![0, 1, 2]);
+    assert_eq!(selected, std::collections::BTreeSet::from([1]));
+    assert_eq!((focus, anchor), (None, Some(1)));
+}

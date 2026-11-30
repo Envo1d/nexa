@@ -83,6 +83,7 @@ impl Health {
         let mut metadata_entry = crate::catalog::demo_entries().remove(1);
         metadata_entry.details.filename = "untitled-video.mp4".into();
         metadata_entry.details.relative_path = PATHS[3].into();
+        metadata_entry.details.demo_path = Some(PATHS[3].into());
         metadata_entry.details.artist = Some("Demo artist".into());
         metadata_entry.details.copyrights = vec!["Demo collection".into()];
         metadata_entry.details.character_copyrights.clear();
@@ -326,6 +327,11 @@ impl Gallery {
                                 (crate::i18n::text("Избранное"), crate::i18n::text("Да")),
                             ]
                             .into_iter()
+                            // `details.kind === 'video'`: only the metadata
+                            // demo issue is a video.
+                            .filter(|(label, _)| {
+                                category == 3 || *label != crate::i18n::text("Название видео")
+                            })
                             .map(|(label, value)| {
                                 div()
                                     .flex()

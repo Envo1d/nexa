@@ -301,3 +301,29 @@ fn scan_indexes_a_library_file_end_to_end() {
     assert_eq!(availability, "present");
     assert_eq!(source_kind, "library");
 }
+
+#[test]
+fn metadata_extraction_works_from_a_multithreaded_apartment_worker() {
+    use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("sample.png");
+    image::RgbImage::new(32, 16).save(&path).unwrap();
+
+    // GPUI background-executor workers are already MTA, like this thread.
+    std::thread::spawn(move || {
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
+            .ok()
+            .unwrap();
+
+        let direct = crate::media_metadata::query_media_metadata(&path, MediaKind::Image);
+        assert!(direct.is_err(), "the shared extractor requires an STA");
+
+        let metadata = super::query_metadata(&path, MediaKind::Image).unwrap();
+        assert_eq!((metadata.width, metadata.height), (Some(32), Some(16)));
+
+        unsafe { CoUninitialize() };
+    })
+    .join()
+    .unwrap();
+}

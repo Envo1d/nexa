@@ -126,7 +126,7 @@ fn deleting_tag_and_character_does_not_queue_files() {
         0
     );
     assert_eq!(main.len(), 12);
-    assert_eq!(incoming.len(), 48);
+    assert_eq!(incoming.len(), 96);
 }
 
 #[test]
@@ -148,7 +148,7 @@ fn deleting_copyright_queues_only_affected_main_and_removes_its_characters() {
         expected
     );
     assert_eq!(main.len(), 12 - expected);
-    assert_eq!(incoming.len(), 48 + expected);
+    assert_eq!(incoming.len(), 96 + expected);
     assert!(main.iter().chain(incoming.iter()).all(|r| {
         !r.details.copyrights.contains(&name)
             && r.details

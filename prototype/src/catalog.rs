@@ -4,7 +4,10 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-pub(super) const DEMO_COUNT: usize = 10_000;
+/// `createMockMedia()` in `src/data/mockMedia.ts`.
+pub(super) const DEMO_COUNT: usize = 480;
+/// `useStage()` keeps the first 96 mock records as the demo Incoming queue.
+const INCOMING_DEMO_COUNT: usize = 96;
 pub(super) const MAX_OPEN_FILES: usize = 64;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -152,6 +155,21 @@ pub(super) struct EntryDetails {
     /// `media.needs_distribution`: queued again for redistribution.
     #[serde(default)]
     pub needs_distribution: bool,
+    /// Mock `item.path` shown for demo records, whose `Entry::path` is the
+    /// bundled preview image.
+    #[serde(default)]
+    pub demo_path: Option<String>,
+}
+
+impl Entry {
+    /// The file path shown to the user: the reference mock path in demo
+    /// sessions, otherwise the real file path.
+    pub(super) fn display_path(&self) -> String {
+        self.details
+            .demo_path
+            .clone()
+            .unwrap_or_else(|| self.path.display().to_string())
+    }
 }
 
 pub(super) fn demo_entries() -> Vec<Entry> {
@@ -191,28 +209,24 @@ pub(super) fn demo_entries() -> Vec<Entry> {
         .collect()
 }
 
+/// `useStage()` in `src/composables/useStage.ts`: `Capture NNN.ext` under an
+/// `Images`/`Videos` folder, with metadata and favorites cleared.
 pub(super) fn incoming_demo_entries() -> Vec<Entry> {
     demo_entries()
         .into_iter()
-        .take(48)
+        .take(INCOMING_DEMO_COUNT)
         .enumerate()
         .map(|(index, mut entry)| {
             entry.title = format!(
-                "incoming-{:03}.{}",
+                "Capture {:03}.{}",
                 index + 1,
                 entry.extension.to_lowercase()
             );
             entry.details.filename = entry.title.clone();
-            entry.details.relative_path = if index % 3 == 0 {
-                entry.title.clone()
-            } else {
-                format!(
-                    "Batch {}/{}/{}",
-                    index / 12 + 1,
-                    if entry.video { "Videos" } else { "Images" },
-                    entry.title
-                )
-            };
+            let folder = if entry.video { "Videos" } else { "Images" };
+            entry.details.relative_path = format!("{folder}/{}", entry.title);
+            entry.details.demo_path =
+                Some(format!(r"C:\Media\Nexa staging\{folder}\{}", entry.title));
             entry.tags.clear();
             entry.characters.clear();
             entry.details.character_copyrights.clear();
@@ -321,7 +335,6 @@ fn demo_details(index: usize) -> EntryDetails {
             .split(", ")
             .map(|name| (name.to_owned(), copyrights[0].clone()))
             .collect(),
-        filename,
         relative_path: String::new(),
         artist: Some(artist),
         copyrights,
@@ -336,6 +349,8 @@ fn demo_details(index: usize) -> EntryDetails {
         codec: video.then(|| "H.264 / AVC".to_owned()),
         bitrate_mbps: video.then_some(50.2),
         needs_distribution: false,
+        demo_path: Some(format!(r"C:\Media\Nexa demo\{filename}")),
+        filename,
     }
 }
 

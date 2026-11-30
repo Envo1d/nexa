@@ -249,30 +249,10 @@ impl Gallery {
         if self.viewer_state.loading && video {
             body = body.child(status(crate::i18n::text("Загрузка файла…")));
         }
-        if self.player.as_ref().is_some_and(|player| {
-            matches!(
-                player.read(cx).state(),
-                alhazen_gpui::PlayerState::Buffering
-            )
-        }) {
-            let buffering = div()
-                .px(px(16.0))
-                .py(px(10.0))
-                .rounded(px(8.0))
-                .bg(rgba(0x0a0a12c2))
-                .text_color(rgb(0xffffff))
-                .text_color(rgb(0xffffff))
-                .child(crate::i18n::text("Буферизация…"));
-            body = body.child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(buffering),
-            );
-        }
+        // No "Buffering…" label: alhazen's `Buffering` state only means a seek's
+        // target frame is still decoding (tens of milliseconds for local files).
+        // The reference label came from WebView `waiting` events, which the
+        // native engine does not have.
         if let Some(error) = self.viewer_state.error.clone() {
             body = body.child(
                 div()

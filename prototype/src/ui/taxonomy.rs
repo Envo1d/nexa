@@ -767,15 +767,21 @@ impl Gallery {
                 .flex()
                 .flex_col()
                 .gap(px(8.0))
-                .mb(px(6.0))
+                // `.taxonomy-detail-heading` margin-bottom 24px plus the
+                // `h2` line box the GPUI text height does not include.
+                .mb(px(12.0))
                 .child(
                     div()
                         .flex()
                         .items_center()
                         .gap_2()
                         .text_size(px(11.0))
-                        .text_color(rgb(category.color()))
-                        .child(icon(category.icon()).size(px(16.0)))
+                        .text_color(rgb(MUTED))
+                        .child(
+                            icon(category.icon())
+                                .size(px(16.0))
+                                .text_color(rgb(category.color())),
+                        )
                         .child(category.singular()),
                 )
                 .child(
@@ -847,15 +853,21 @@ impl Gallery {
                         .justify_end()
                         .gap_2()
                         .child(
-                            button("dictionary-cancel", crate::i18n::text("Отмена"))
-                                .text_size(px(11.0))
-                                .when(!dirty && !editor.deleting, |v| v.opacity(0.45))
-                                .on_click(cx.listener(|this, _, window, cx| {
+                            super::secondary_button(
+                                "dictionary-cancel",
+                                crate::i18n::text("Отмена"),
+                            )
+                            .when(!dirty && !editor.deleting, |v| {
+                                v.opacity(0.35).cursor_default()
+                            })
+                            .on_click(cx.listener(
+                                |this, _, window, cx| {
                                     if this.taxonomy.busy || this.taxonomy.loading {
                                         return;
                                     }
                                     this.reset_taxonomy(window, cx)
-                                })),
+                                },
+                            )),
                         )
                         .child(
                             button(
@@ -870,7 +882,7 @@ impl Gallery {
                             )
                             .text_size(px(11.0))
                             .bg(rgb(if editor.deleting { 0x8e354b } else { 0x6839ce }))
-                            .when(!can_save, |v| v.opacity(0.45))
+                            .when(!can_save, |v| v.opacity(0.35).cursor_default())
                             .on_click(cx.listener(
                                 move |this, _, window, cx| {
                                     if can_save {
@@ -880,12 +892,16 @@ impl Gallery {
                             )),
                         ),
                 )
+                // `.taxonomy-detail-links`: muted 12px row with the `files` icon.
                 .child(
                     div()
-                        .border_t_1()
-                        .border_color(rgb(LINE))
-                        .pt_3()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .mt(px(4.0))
+                        .text_size(px(12.0))
                         .text_color(rgb(MUTED))
+                        .child(icon("files").size(px(16.0)))
                         .child(if crate::i18n::english() {
                             format!("Linked files: {}", record.count)
                         } else {
@@ -893,25 +909,25 @@ impl Gallery {
                         }),
                 )
                 .when(!editor.deleting, |view| {
+                    // `.taxonomy-delete.secondary-button`: secondary surface, danger text.
                     view.child(
-                        button("dictionary-delete", "")
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .w(px(130.0))
-                            .text_size(px(11.0))
-                            .child(icon("trash").size(px(15.0)))
-                            .child(crate::i18n::text("Удалить запись"))
-                            .text_color(rgb(0xf292a7))
-                            .when(editor.busy || editor.loading, |v| v.opacity(0.45))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                if this.taxonomy.busy || this.taxonomy.loading {
-                                    return;
-                                }
-                                this.reset_taxonomy(window, cx);
-                                this.taxonomy.deleting = true;
-                                cx.notify();
-                            })),
+                        div().flex().child(
+                            super::secondary_button("dictionary-delete", "")
+                                .child(icon("trash").size(px(16.0)))
+                                .child(crate::i18n::text("Удалить запись"))
+                                .text_color(rgb(0xf292a7))
+                                .when(editor.busy || editor.loading, |v| {
+                                    v.opacity(0.35).cursor_default()
+                                })
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    if this.taxonomy.busy || this.taxonomy.loading {
+                                        return;
+                                    }
+                                    this.reset_taxonomy(window, cx);
+                                    this.taxonomy.deleting = true;
+                                    cx.notify();
+                                })),
+                        ),
                     )
                 });
             if category == Category::Copyright {
@@ -921,32 +937,52 @@ impl Gallery {
                     .iter()
                     .filter(|r| r.category == Category::Character && r.copyright == record.name)
                     .collect();
-                detail = detail.child(div().border_t_1().border_color(rgb(LINE)).pt_3().child(
-                    if crate::i18n::english() {
-                        format!("Characters · {}", related.len())
-                    } else {
-                        format!("Персонажи · {}", related.len())
-                    },
-                ));
+                // `.taxonomy-related`: heading with a muted count, then wrapping chips.
+                let heading = div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .mb(px(12.0))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(crate::i18n::text("Персонажи"))
+                    .child(
+                        div()
+                            .text_size(px(11.0))
+                            .font_weight(gpui::FontWeight::NORMAL)
+                            .text_color(rgb(MUTED))
+                            .child(related.len().to_string()),
+                    );
+                let chips_empty = related.is_empty();
+                let mut chips = div().flex().flex_wrap().gap(px(7.0));
                 for character in related {
                     let id = character.id;
-                    detail = detail.child(
-                        button(
-                            ("dictionary-related", id as u64),
-                            &format!("{} · {}", character.name, character.count),
-                        )
-                        .w(px(145.0))
-                        .text_size(px(11.0))
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            icon("person")
-                                .size(px(14.0))
-                                .text_color(rgb(Category::Character.color())),
-                        )
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
+                    chips = chips.child(
+                        super::motion::button(("dictionary-related", id as u64))
+                            .flex()
+                            .items_center()
+                            .gap(px(7.0))
+                            .max_w_full()
+                            .px(px(9.0))
+                            .py(px(7.0))
+                            .border_1()
+                            .border_color(rgb(LINE))
+                            .rounded(px(6.0))
+                            .bg(rgb(SURFACE))
+                            .cursor_pointer()
+                            .hover_colors(Some(rgb(0x242034).into()), None, None)
+                            .child(
+                                icon("person")
+                                    .size(px(14.0))
+                                    .text_color(rgb(Category::Character.color())),
+                            )
+                            .child(div().min_w_0().child(character.name.clone()))
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .text_color(rgb(MUTED))
+                                    .child(character.count.to_string()),
+                            )
+                            .on_click(cx.listener(move |this, _, window, cx| {
                                 if this.taxonomy.busy || this.taxonomy.loading {
                                     return;
                                 }
@@ -958,10 +994,27 @@ impl Gallery {
                                     .update(cx, |state, cx| state.set_value("", window, cx));
                                 this.taxonomy.selected = Some(id);
                                 this.reset_taxonomy(window, cx);
-                            },
-                        )),
+                            })),
                     );
                 }
+                let empty = chips_empty;
+                detail = detail.child(
+                    div()
+                        .border_t_1()
+                        .border_color(rgb(LINE))
+                        .mt(px(6.0))
+                        .pt(px(18.0))
+                        .child(heading)
+                        .map(|view| {
+                            if empty {
+                                view.child(div().text_color(rgb(MUTED)).child(crate::i18n::text(
+                                    "В этом копирайте пока нет персонажей.",
+                                )))
+                            } else {
+                                view.child(chips)
+                            }
+                        }),
+                );
             }
         } else {
             detail = detail.child(div().text_color(rgb(MUTED)).child(crate::i18n::text(

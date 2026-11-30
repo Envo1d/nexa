@@ -20,6 +20,30 @@ use crate::{
     media_metadata::{self, MediaKind},
 };
 
+/// Runs the shared Shell extractor on a fresh thread, as Tauri does through
+/// `spawn_blocking`. `media_metadata` needs a single-threaded COM apartment, but
+/// GPUI's background executor runs on Windows thread-pool workers that are
+/// already in the multithreaded apartment, where `CoInitializeEx` returns
+/// `RPC_E_CHANGED_MODE` and every file would fail extraction.
+pub(crate) fn query_metadata(
+    path: &Path,
+    kind: MediaKind,
+) -> Result<media_metadata::MediaMetadata, media_metadata::MetadataError> {
+    let path = path.to_path_buf();
+
+    let worker = std::thread::Builder::new()
+        .name("nexa-media-metadata".into())
+        .spawn(move || media_metadata::query_media_metadata(&path, kind))
+        .map_err(|error| {
+            tracing::error!(%error, "Metadata worker thread could not start");
+            media_metadata::MetadataError::File(error)
+        })?;
+
+    worker
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
 const BATCH: usize = 64;
 pub(crate) const EXTRACTOR_VERSION: i64 = 1;
 const MAX_DEPTH: usize = 256;
@@ -539,7 +563,7 @@ fn prepare(
             continue;
         }
 
-        let result = media_metadata::query_media_metadata(&file.path, file.kind);
+        let result = query_metadata(&file.path, file.kind);
         let stable = discover(
             file.path.clone(),
             file.path.parent().unwrap_or(Path::new("")),

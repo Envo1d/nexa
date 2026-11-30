@@ -180,6 +180,21 @@ pub(super) fn prune(
     }
 }
 
+/// Visible positions for a freshly swapped-in workspace of `len` entries, with
+/// the restored selection pruned to them, so rendering never indexes past the
+/// loaded entries while a native page reload is still pending.
+pub(super) fn reset_to_entries(
+    len: usize,
+    selected: &mut BTreeSet<usize>,
+    focus: &mut Option<usize>,
+    anchor: &mut Option<usize>,
+) -> Vec<usize> {
+    let visible: Vec<usize> = (0..len).collect();
+    prune(selected, focus, anchor, &visible);
+
+    visible
+}
+
 impl Gallery {
     pub(super) fn start_marquee(
         &mut self,

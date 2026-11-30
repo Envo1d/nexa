@@ -446,6 +446,8 @@ fn demo_pairs() -> Vec<Pair> {
                 let mut entry = entries[index].clone();
                 entry.extension = "WEBP".into();
                 entry.details.filename = format!("demo-{}-{}.webp", id + 1, side + 1);
+                // The duplicate demo keeps showing its own bundled preview path.
+                entry.details.demo_path = None;
                 entry.details.relative_path = format!(
                     "Demo/{}/{}",
                     if side == 0 { "Main" } else { "Stage" },

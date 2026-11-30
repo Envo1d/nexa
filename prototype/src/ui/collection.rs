@@ -109,6 +109,16 @@ impl Gallery {
                             .gap(px(super::layout::GAP))
                             .children((0..columns).filter_map(|column| {
                                 let &index = this.visible.get(row * columns + column)?;
+                                // Never index `entries` through a stale position.
+                                if index >= this.entries.len() {
+                                    tracing::warn!(
+                                        operation = "collection_render",
+                                        index,
+                                        entries = this.entries.len(),
+                                        "Skipped a visible position outside the loaded entries"
+                                    );
+                                    return None;
+                                }
                                 this.request_thumbnail(index);
                                 Some(
                                     this.card(index, layout.preview_height, wide, cx)

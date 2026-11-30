@@ -10,6 +10,17 @@ use crate::appearance::rgb;
 use crate::ui::{ACCENT, MUTED};
 
 impl Gallery {
+    /// Seeks the open video and records when, so the first frame after the
+    /// seek can log its decode latency.
+    pub(super) fn seek_video_to(&mut self, to: Duration, cx: &mut Context<Self>) {
+        let Some(player) = self.player.clone() else {
+            return;
+        };
+
+        self.viewer_state.seek_started = Some(Instant::now());
+        player.update(cx, |player, cx| player.seek(to, cx));
+    }
+
     pub(super) fn toggle_video(&mut self, cx: &mut Context<Self>) {
         if let Some(player) = &self.player {
             player.update(cx, |player, cx| player.toggle(cx));
@@ -56,9 +67,7 @@ impl Gallery {
                 if let Some(player) = &self.player {
                     let current = player.read(cx).position().as_secs_f64();
                     let next = (current + if key == "left" { -5.0 } else { 5.0 }).max(0.0);
-                    player.update(cx, |player, cx| {
-                        player.seek(Duration::from_secs_f64(next), cx)
-                    });
+                    self.seek_video_to(Duration::from_secs_f64(next), cx);
                 }
             }
             "up" | "down" if self.viewer_state.fullscreen => {
@@ -97,7 +106,7 @@ impl Gallery {
             .clamp(0.0, 1.0);
         if let Some(player) = &self.player {
             let duration = player.read(cx).duration().unwrap_or_default();
-            player.update(cx, |player, cx| player.seek(duration.mul_f32(ratio), cx));
+            self.seek_video_to(duration.mul_f32(ratio), cx);
         }
         self.show_video_controls(cx);
     }

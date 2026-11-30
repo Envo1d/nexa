@@ -365,7 +365,14 @@ fn browse_with(
         query.scope == Scope::Favorites,
     );
     let filtered = base.filtered(query);
-    let type_counts = query_type_counts(connection, &base)?;
+    // Like Stage, the type buttons count every active filter (scope, metadata
+    // search, tagged) except the type filter itself, so they always describe
+    // what each button would show.
+    let counted = base.filtered(&BrowseQuery {
+        kind: Kind::All,
+        ..query.clone()
+    });
+    let type_counts = query_type_counts(connection, &counted)?;
     let total = query_total(connection, &filtered)?;
     let tags = query_tags(connection, &base)?;
     let limit = limit.max(1);
@@ -1211,6 +1218,7 @@ impl MediaRow {
                 codec: self.codec.clone(),
                 bitrate_mbps: self.bitrate_bps.map(|value| value as f64 / 1_000_000.0),
                 needs_distribution: self.needs_distribution,
+                demo_path: None,
             },
         }
     }
@@ -1586,7 +1594,7 @@ mod tests {
     }
 
     #[test]
-    fn library_pages_apply_filters_and_report_base_counts() {
+    fn library_pages_apply_filters_and_report_unfiltered_type_counts() {
         let directory = tempfile::tempdir().unwrap();
         let database = directory.path().join("vault.db");
         fixture(
@@ -1691,6 +1699,67 @@ mod tests {
         assert_eq!(favorites.total, 1);
         assert_eq!(favorites.entries[0].native_id, Some(1));
         assert!(favorites.entries[0].favorite);
+    }
+
+    #[test]
+    fn library_type_counts_follow_search_and_scope_but_not_the_type_filter() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = directory.path().join("vault.db");
+        fixture(
+            &database,
+            &[
+                ("a.mp4", "video", Some(3)),
+                ("b.jpg", "image", Some(2)),
+                ("c.mp4", "video", Some(1)),
+            ],
+        );
+        {
+            // Only the image and the first video carry the "Sunset" tag.
+            let connection = Connection::open(&database).unwrap();
+            connection
+                .execute_batch(concat!(
+                    "INSERT INTO tags VALUES(2,'Sunset','sunset');",
+                    "INSERT INTO media_tags VALUES(1,2);",
+                    "INSERT INTO media_tags VALUES(2,2);",
+                ))
+                .unwrap();
+        }
+        let config = Config {
+            library_path: Some("C:/Library".into()),
+            ..Default::default()
+        };
+        let paths = paths(database);
+        let browse = |query: BrowseQuery| super::browse(&paths, &config, &query, 0, 10).unwrap();
+
+        let searched = browse(BrowseQuery {
+            search: "Sunset".into(),
+            ..Default::default()
+        });
+        assert_eq!(searched.total, 2);
+        assert_eq!(searched.type_counts, [2, 1, 1]);
+
+        // The type filter narrows the page, never its own counts.
+        let videos = browse(BrowseQuery {
+            search: "Sunset".into(),
+            kind: Kind::Video,
+            ..Default::default()
+        });
+        assert_eq!(videos.total, 1);
+        assert_eq!(videos.type_counts, [2, 1, 1]);
+
+        let unmatched = browse(BrowseQuery {
+            search: "missing".into(),
+            ..Default::default()
+        });
+        assert_eq!(unmatched.type_counts, [0, 0, 0]);
+
+        super::set_favorite(&paths, 2, true).unwrap();
+        let favorites = browse(BrowseQuery {
+            scope: Scope::Favorites,
+            search: "Sunset".into(),
+            ..Default::default()
+        });
+        assert_eq!(favorites.type_counts, [1, 0, 1]);
     }
 
     #[test]

@@ -111,9 +111,9 @@ pub(super) fn text(key: &str) -> &'static str {
         "openLogs" => crate::i18n::text("Открыть журналы"),
         "openLogsError" => crate::i18n::text("Не удалось открыть журналы: {error}"),
         "preview" => crate::i18n::text("Предпросмотр интерфейса"),
-        "previewNotice" => crate::i18n::text(
-            "Язык и тема применяются после сохранения и действуют до закрытия приложения.",
-        ),
+        "previewNotice" => {
+            crate::i18n::text("Предпросмотр · Изменения не применяются и не сохраняются.")
+        }
         "resetDefaults" => crate::i18n::text("Восстановить по умолчанию"),
         "saveChanges" => crate::i18n::text("Сохранить изменения"),
         "saveNotice" => crate::i18n::text(
@@ -153,6 +153,7 @@ pub(super) fn text(key: &str) -> &'static str {
             crate::i18n::text("Выберите цветовую тему. Применяется после сохранения.")
         }
         "themeName" => crate::i18n::text("Полночный фиолетовый"),
+        "desktopOnlyCache" => crate::i18n::text("Только в настольном приложении / 512 МБ"),
         "thumbnailCache" => crate::i18n::text("Кэш миниатюр"),
         "updates" => crate::i18n::text("Обновления"),
         "updatesDescription" => crate::i18n::text("Следите за текущей версией приложения."),

@@ -15,6 +15,12 @@ pub(super) fn small(value: impl Into<String>) -> Div {
 }
 
 pub(super) fn label(title: &str, description: &str) -> Div {
+    described(title, text(description))
+}
+
+/// A settings row title with an already-resolved description; an empty
+/// description renders no line, matching the reference `SettingsRow`.
+pub(super) fn described(title: &str, description: &str) -> Div {
     div()
         .flex_1()
         .min_w_0()
@@ -25,7 +31,9 @@ pub(super) fn label(title: &str, description: &str) -> Div {
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(text(title)),
         )
-        .child(small(text(description)).mt(px(6.0)))
+        .when(!description.is_empty(), |view| {
+            view.child(small(description.to_owned()).mt(px(6.0)))
+        })
 }
 
 pub(super) fn row(last: bool) -> Div {
@@ -150,7 +158,7 @@ impl Gallery {
             SettingsAction::OpenLogs => "folder",
             SettingsAction::ClearCache => "reset",
         };
-        row(true).child(label(title, description)).child(
+        row(true).child(described(title, description)).child(
             action(button, button, Some(name))
                 .when(locked, |view| view.opacity(0.35).cursor_default())
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -197,7 +205,9 @@ impl Gallery {
             .pt(px(16.0))
             .pb(px(24.0));
         let notice = self.settings.message.clone().unwrap_or_else(|| {
-            text(if self.settings.saved {
+            text(if self.demo_session() {
+                "previewNotice"
+            } else if self.settings.saved {
                 "saved"
             } else {
                 "saveNotice"

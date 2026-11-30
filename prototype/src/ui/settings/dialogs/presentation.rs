@@ -33,7 +33,8 @@ impl Gallery {
                             .border_color(rgb(0x6d5aa4))
                             .rounded(px(10.))
                             .bg(rgba(0xa78bfa14))
-                            .child(icon("reset").size(px(22.)).text_color(rgb(ACCENT))),
+                            // `--text-accent`.
+                            .child(icon("reset").size(px(22.)).text_color(rgb(0xd0b4fa))),
                     )
                     .child(
                         div()
@@ -107,7 +108,14 @@ impl Gallery {
                 action("update-confirm-install", "", Some("check"))
                     .with_focus(&workflow.install)
                     .px(px(18.))
-                    .bg(rgb(0x7b43d9))
+                    // `.primary-button`: accent-strong → accent-end gradient.
+                    .border_color(rgba(0))
+                    .bg(motion::Surface::gradient(
+                        120.,
+                        rgb(0x7b43d9),
+                        rgb(0x6839ce),
+                    ))
+                    .hover_colors(Some(rgb(0x925bea).into()), None, None)
                     .text_color(rgb(0xffffff))
                     .child(crate::i18n::text("Установить обновление"))
                     .on_click(
@@ -124,6 +132,13 @@ impl Gallery {
             .border_1()
             .border_color(rgb(LINE))
             .rounded(px(13.))
+            .shadow(vec![gpui::BoxShadow {
+                // `--shadow-deep`: rgb(0 0 0 / 65%).
+                color: rgba(0x000000a6).into(),
+                offset: gpui::point(px(0.), px(20.)),
+                blur_radius: px(100.),
+                spread_radius: px(0.),
+            }])
             .pt(px(6.))
             .px(px(20.))
             .pb(px(20.))
@@ -139,10 +154,6 @@ impl Gallery {
                 .line_height(px(20.4)),
             )
             .child(warning)
-            .child(
-                small(crate::i18n::text("Предпросмотр GPUI: загрузка, установка и перезапуск имитируются. Файлы приложения не изменяются."))
-                .mt(px(12.)),
-            )
             .child(footer)
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
                 if matches!(event.keystroke.key.as_str(), "enter" | "space") {

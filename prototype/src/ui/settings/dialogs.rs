@@ -128,7 +128,7 @@ impl Gallery {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.dialog_open {
+        if self.dialog_open || self.settings_catalog_demo("catalog_export") {
             return;
         }
         self.dialog_open = true;
@@ -178,7 +178,7 @@ impl Gallery {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.dialog_open {
+        if self.dialog_open || self.settings_catalog_demo("catalog_backup_inspect") {
             return;
         }
         self.dialog_open = true;
@@ -232,7 +232,10 @@ impl Gallery {
     }
 
     pub(in crate::ui) fn settings_restore(&mut self, cx: &mut Context<Self>) {
-        if self.dialog_open || !self.settings.workflow.confirmed {
+        if self.dialog_open
+            || !self.settings.workflow.confirmed
+            || self.settings_catalog_demo("catalog_restore")
+        {
             return;
         }
         let Some(preview) = self.settings.workflow.preview.take() else {
@@ -274,6 +277,30 @@ impl Gallery {
             });
         })
         .detach();
+    }
+
+    /// Tauri disables catalog backup, export and restore outside native data
+    /// and shows `catalogNativeOnly`; a demo session must never restore.
+    fn settings_catalog_demo(&mut self, operation: &'static str) -> bool {
+        if !self.demo_session() {
+            return false;
+        }
+
+        tracing::info!(
+            operation,
+            demo = true,
+            "Catalog operation skipped in demo session"
+        );
+        let workflow = &mut self.settings.workflow;
+        workflow.catalog_error = None;
+        workflow.catalog_message = Some(
+            crate::i18n::text(
+                "Резервные копии, экспорт и восстановление доступны в настольном приложении.",
+            )
+            .to_owned(),
+        );
+
+        true
     }
 
     fn settings_catalog_start(&mut self) {
@@ -334,12 +361,21 @@ impl Gallery {
 
     /// `useUpdater.check`.
     pub(in crate::ui) fn settings_check_update(&mut self, cx: &mut Context<Self>) {
+        if self.demo_session() {
+            // `useUpdater.check` outside native data.
+            self.settings.workflow.update = Update::Failed(
+                crate::i18n::text("Обновления доступны в настольном приложении.").to_owned(),
+            );
+            cx.notify();
+            return;
+        }
+
         self.check_for_updates(false, cx);
     }
 
     /// `checkOnStartup`: checks once when enabled and announces an update.
     pub(crate) fn check_updates_on_startup(&mut self, cx: &mut Context<Self>) {
-        if self.settings.workflow.startup_update_checked {
+        if self.settings.workflow.startup_update_checked || self.demo_session() {
             return;
         }
 

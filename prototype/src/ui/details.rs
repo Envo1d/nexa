@@ -78,7 +78,7 @@ impl Gallery {
         let selected = if self.selection.len() != 1 {
             None
         } else {
-            self.selected
+            self.selected.filter(|&index| index < self.entries.len())
         };
         let Some(index) = selected else {
             return panel.child(
@@ -390,7 +390,7 @@ impl Gallery {
                             .on_click(cx.listener(
                                 move |this, _, _, cx| {
                                     cx.write_to_clipboard(ClipboardItem::new_string(
-                                        this.entries[index].path.to_string_lossy().into_owned(),
+                                        this.entries[index].display_path(),
                                     ));
                                     tracing::debug!(
                                         operation = "copy_path",
@@ -400,12 +400,21 @@ impl Gallery {
                             )),
                         )
                     })
+                    // `FileDetails.vue`: a plain `secondary-button` with the `share` icon.
                     .when(self.stage, |view| {
-                        view.child(self.distribution_button(
-                            "detail-distribute",
-                            crate::i18n::text("Распределить"),
-                            cx,
-                        ))
+                        view.child(
+                            detail_button(
+                                "detail-distribute",
+                                crate::i18n::text("Распределить"),
+                                "share",
+                                false,
+                            )
+                            .on_click(
+                                cx.listener(|this, _, window, cx| {
+                                    this.open_distribution(window, cx)
+                                }),
+                            ),
+                        )
                     })
                     .when(!self.stage, |view| {
                         view.child(
@@ -650,7 +659,10 @@ pub(super) fn detail_button(
         } else {
             17.0
         })))
-        .when(!icon_only, |view| view.child(label.to_owned()))
+        // A shrinkable, centered label lets long button text wrap like CSS.
+        .when(!icon_only, |view| {
+            view.child(div().min_w_0().text_center().child(label.to_owned()))
+        })
         .when(!tooltip.is_empty(), |view| {
             view.tooltip(move |window, cx| {
                 gpui_component::tooltip::Tooltip::new(tooltip).build(window, cx)

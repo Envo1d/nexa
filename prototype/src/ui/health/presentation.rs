@@ -170,7 +170,7 @@ impl Gallery {
                         })
                         .text_size(px(11.0))
                         .line_height(px(14.0))
-                        .whitespace_nowrap(),
+                        .truncate(),
                     )
                     .child(
                         div()
@@ -349,6 +349,7 @@ impl Gallery {
                             .flex()
                             .flex_col()
                             .flex_1()
+                            .min_w_0()
                             .overflow_hidden()
                             .child(heading)
                             .child(

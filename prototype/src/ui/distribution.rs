@@ -507,16 +507,28 @@ impl Gallery {
             let end = w.position + if w.done { w.completed } else { 0 };
             let mut completed = workflow::distribution_moves(w.editing, &w.queue, end);
             completed.sort_unstable();
-            for index in completed.into_iter().rev() {
+            for &index in completed.iter().rev() {
                 self.inactive_workspace
                     .entries
                     .push(self.entries.remove(index));
             }
-            self.selection.clear();
-            self.selected = None;
-            self.selection_anchor = None;
-            self.details_open = false;
-            self.previews.clear();
+            // Tauri only empties the wizard queue on close: files still in
+            // Incoming keep their selection, distributed ones leave it.
+            if !completed.is_empty() {
+                let shift = |index: usize| {
+                    completed
+                        .binary_search(&index)
+                        .err()
+                        .map(|removed| index - removed)
+                };
+                self.selection = self.selection.iter().filter_map(|&i| shift(i)).collect();
+                self.selected = self.selected.and_then(shift);
+                self.selection_anchor = self.selection_anchor.and_then(shift);
+                if self.selected.is_none() {
+                    self.details_open = false;
+                }
+                self.previews.clear();
+            }
             self.tag_counts = crate::catalog::tag_counts(&self.entries);
             self.refilter(false, cx);
             tracing::info!(
@@ -719,11 +731,21 @@ impl Gallery {
                                 .flex_shrink_0()
                                 .rounded_lg()
                                 .overflow_hidden()
+                                // `MediaPreview` shows the card thumbnail; videos cannot
+                                // be decoded as images, so reuse the Shell thumbnail.
                                 .child(
                                     img(w
                                         .source_previews
                                         .get(&w.queue[w.position])
                                         .cloned()
+                                        .or_else(|| {
+                                            (!w.health_target)
+                                                .then(|| {
+                                                    self.previews.get(&w.queue[w.position]).cloned()
+                                                })
+                                                .flatten()
+                                        })
+                                        .or_else(|| self.thumbnails.image(&entry.path))
                                         .map(gpui::ImageSource::Render)
                                         .unwrap_or_else(|| entry.path.clone().into()))
                                     .size_full()
@@ -795,7 +817,8 @@ impl Gallery {
                             } else {
                                 crate::i18n::text("Путь во входящих")
                             },
-                            entry.details.relative_path.clone(),
+                            // `DistributionDialog.vue` shows `current.path`.
+                            entry.display_path(),
                         ))
                         .child(
                             div()
@@ -961,14 +984,15 @@ impl Gallery {
                     body = body
                         .child(note(crate::i18n::text("Автор")))
                         .child(div().h_2())
-                        .child(self.wizard_input(true, cx))
-                        .child(div().h_6());
+                        .child(self.wizard_input(true, cx));
                     if entry.video
                         || w.queue[w.position..]
                             .iter()
                             .any(|&i| self.wizard_entry(w.health_target, i).video)
                     {
+                        // `.wizard-fields` grid gap exists only between fields.
                         body = body
+                            .child(div().h_6())
                             .child(note(crate::i18n::text(if entry.video {
                                 "Название видео"
                             } else {
@@ -1737,35 +1761,48 @@ impl Gallery {
             }),
         );
         if !artist {
-            field = field.child(
-                button("wizard-add", "")
-                    .child(shell::icon("plus").size(px(18.)))
-                    .text_color(rgb(super::ACCENT))
-                    .bg(rgb(0x242034))
-                    .hover_colors(Some(rgb(0x37304d).into()), None, None)
-                    .when(disabled || state.read(cx).value().trim().is_empty(), |d| {
-                        d.opacity(0.35)
-                            .cursor_default()
-                            .hover_colors(None, None, None)
-                    })
-                    .w(px(40.))
-                    .h_full()
-                    .rounded_l(px(0.))
-                    .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
-                        window.prevent_default()
-                    })
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        let value = this
-                            .distribution
-                            .as_ref()
-                            .unwrap()
-                            .query
-                            .read(cx)
-                            .value()
-                            .to_string();
-                        this.wizard_add(value, window, cx);
-                    })),
-            );
+            // `MetadataInput.vue`: `<kbd>Enter</kbd>` while a creatable value is typed.
+            let typed = !disabled && !state.read(cx).value().trim().is_empty();
+            field = field
+                .when(typed, |field| {
+                    field.child(
+                        div()
+                            .flex_shrink_0()
+                            .mr(px(9.))
+                            .text_size(px(10.))
+                            .text_color(rgb(MUTED))
+                            .child("Enter"),
+                    )
+                })
+                .child(
+                    button("wizard-add", "")
+                        .child(shell::icon("plus").size(px(18.)))
+                        .text_color(rgb(super::ACCENT))
+                        .bg(rgb(0x242034))
+                        .hover_colors(Some(rgb(0x37304d).into()), None, None)
+                        .when(disabled || state.read(cx).value().trim().is_empty(), |d| {
+                            d.opacity(0.35)
+                                .cursor_default()
+                                .hover_colors(None, None, None)
+                        })
+                        .w(px(40.))
+                        .h_full()
+                        .rounded_l(px(0.))
+                        .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
+                            window.prevent_default()
+                        })
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            let value = this
+                                .distribution
+                                .as_ref()
+                                .unwrap()
+                                .query
+                                .read(cx)
+                                .value()
+                                .to_string();
+                            this.wizard_add(value, window, cx);
+                        })),
+                );
         }
         if let Some(name) = &w.assignment {
             let mut popup = div()

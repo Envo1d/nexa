@@ -36,6 +36,14 @@ impl Gallery {
         }
 
         let tags_height = tags.len() as f32 * row_height;
+        // Panel border (2), section `px_4` (32), scroll padding (2 + 8) and
+        // row padding (16) around the `minmax(0, 1fr)` name column.
+        let name_width = (super::layout::filter_width(viewport)
+            - 60.0
+            - usage_width
+            - count_width
+            - 2.0 * tag_gap)
+            .max(0.0);
 
         div()
             .flex()
@@ -167,8 +175,11 @@ impl Gallery {
                                                             None,
                                                         )
                                                         .child(
+                                                            // A definite width lets GPUI apply the
+                                                            // `.filter-tag-name` ellipsis instead of clipping.
                                                             div()
-                                                                .flex_1()
+                                                                .w(px(name_width))
+                                                                .flex_shrink_0()
                                                                 .min_w_0()
                                                                 .truncate()
                                                                 .text_size(px(13.0))

@@ -68,11 +68,13 @@ impl Category {
         }
     }
 
+    /// `TagsPanel.vue` `.category-*` icon colors: `--copyright-text`,
+    /// `--info`, `--character-text` and `--accent`.
     pub(crate) fn color(self) -> u32 {
         match self {
-            Self::Copyright => 0xe7bf7e,
-            Self::Artist => 0x80b8ef,
-            Self::Character => 0xe49acb,
+            Self::Copyright => 0xf0c2cd,
+            Self::Artist => 0x8bbbff,
+            Self::Character => 0xb0dfc7,
             Self::Tag => 0xa786ff,
         }
     }
