@@ -1,7 +1,7 @@
 //! Independent update window, matching `UpdaterWindow.vue`. It runs in the
 //! helper process started by `crate::updater` and polls the shared snapshot.
 
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use gpui::{
     Animation, AnimationExt, AppContext, Application, Bounds, Context, FontWeight, Render, Window,
@@ -202,10 +202,7 @@ impl Render for UpdateWindow {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(
-                        img(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../public/icon.png"))
-                            .size(px(68.)),
-                    )
+                    .child(img(crate::ui::APP_ICON).size(px(68.)))
                     .when(failed, |emblem| {
                         emblem.child(
                             div()

@@ -1,6 +1,6 @@
 use std::{
     collections::BTreeMap,
-    path::{Path, PathBuf},
+    path::PathBuf,
     time::{Duration, SystemTime},
 };
 
@@ -173,12 +173,11 @@ impl Entry {
 }
 
 pub(super) fn demo_entries() -> Vec<Entry> {
-    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/assets/previews");
     (0..DEMO_COUNT)
         .map(|index| Entry {
             native_id: None,
             title: demo_title(index).into(),
-            path: assets.join(format!("scene-{}.webp", index % 12)),
+            path: crate::demo_assets::preview_path(index),
             video: matches!(index % 12, 1 | 4 | 7 | 10 | 11),
             demo: true,
             tags: if index > 11 && index % 9 == 0 {

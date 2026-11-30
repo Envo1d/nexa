@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use gpui::{Context, Div, Window, WindowControlArea, div, img, prelude::*, px};
 use gpui_component::{Icon, IconName};
 
@@ -235,10 +233,7 @@ impl Gallery {
                     .flex_1()
                     .h_full()
                     .window_control_area(WindowControlArea::Drag)
-                    .child(
-                        img(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../public/icon.png"))
-                            .size(px(32.0)),
-                    )
+                    .child(img(crate::ui::APP_ICON).size(px(32.0)))
                     .child(
                         div()
                             .text_size(px(15.0))

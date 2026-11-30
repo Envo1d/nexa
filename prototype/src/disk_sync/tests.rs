@@ -6,16 +6,16 @@ use super::*;
 
 fn migrate(connection: &Connection) {
     for migration in [
-        include_str!("../../../src-tauri/migrations/0001_init.sql"),
-        include_str!("../../../src-tauri/migrations/0002_redistribution.sql"),
-        include_str!("../../../src-tauri/migrations/0003_stage_scan.sql"),
-        include_str!("../../../src-tauri/migrations/0004_disk_sync.sql"),
-        include_str!("../../../src-tauri/migrations/0005_duplicate_order.sql"),
-        include_str!("../../../src-tauri/migrations/0006_media_replacements.sql"),
-        include_str!("../../../src-tauri/migrations/0007_replacement_cleanup.sql"),
-        include_str!("../../../src-tauri/migrations/0008_metadata_presets.sql"),
-        include_str!("../../../src-tauri/migrations/0009_duplicate_rejections.sql"),
-        include_str!("../../../src-tauri/migrations/0010_duplicate_cache.sql"),
+        include_str!("../../migrations/0001_init.sql"),
+        include_str!("../../migrations/0002_redistribution.sql"),
+        include_str!("../../migrations/0003_stage_scan.sql"),
+        include_str!("../../migrations/0004_disk_sync.sql"),
+        include_str!("../../migrations/0005_duplicate_order.sql"),
+        include_str!("../../migrations/0006_media_replacements.sql"),
+        include_str!("../../migrations/0007_replacement_cleanup.sql"),
+        include_str!("../../migrations/0008_metadata_presets.sql"),
+        include_str!("../../migrations/0009_duplicate_rejections.sql"),
+        include_str!("../../migrations/0010_duplicate_cache.sql"),
     ] {
         connection.execute_batch(migration).unwrap();
     }

@@ -191,11 +191,22 @@ const SUPPLEMENTAL: &[(&str, &[u8])] = &[
     ),
 ];
 
+/// Embedded application icon for `img(...)`; the installed executable needs no
+/// source tree. Kept outside `icons/`, which holds only SVG glyphs.
+pub(crate) const APP_ICON: &str = "brand/nexa-icon.png";
+
+const IMAGES: &[(&str, &[u8])] = &[(APP_ICON, include_bytes!("../../assets/icon.png"))];
+
 pub(crate) struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
-        if let Some((_, bytes)) = SUPPLEMENTAL.iter().find(|(name, _)| *name == path) {
+        let embedded = SUPPLEMENTAL
+            .iter()
+            .chain(IMAGES)
+            .find(|(name, _)| *name == path);
+
+        if let Some((_, bytes)) = embedded {
             return Ok(Some(Cow::Borrowed(bytes)));
         }
 
@@ -207,6 +218,7 @@ impl AssetSource for Assets {
         assets.extend(
             SUPPLEMENTAL
                 .iter()
+                .chain(IMAGES)
                 .filter(|(name, _)| name.starts_with(path))
                 .map(|(name, _)| SharedString::from(*name)),
         );

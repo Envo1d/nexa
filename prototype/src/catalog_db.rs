@@ -1,8 +1,8 @@
 //! Active-mode catalog access.
 //!
-//! Both modes open their isolated NexaNew SQLite catalog for reading; dev only
-//! opens its `data/dev/db/vault.db` and keeps the demo catalog when that database
-//! is missing or empty. Library and Stage browsing mirror the reference page
+//! Both modes open their isolated NexaNew SQLite catalog, which
+//! `database::prepare` creates and migrates at startup (`--demo` alone uses the
+//! session demo catalog). Library and Stage browsing mirror the reference page
 //! queries: filters and ordering are applied in SQL, pages are bounded and
 //! totals are reported for the current filter. Explicit indexing scans,
 //! favorite toggles, metadata/distribution saves, preset writes and the
@@ -172,7 +172,7 @@ pub(crate) struct Snapshot {
 }
 
 impl Snapshot {
-    fn empty(error: Option<String>) -> Self {
+    pub(crate) fn empty(error: Option<String>) -> Self {
         Self {
             library: Vec::new(),
             incoming: Vec::new(),
@@ -188,29 +188,11 @@ impl Snapshot {
     }
 }
 
-/// Loads the active-mode catalog; dev keeps the demo catalog only when its
-/// isolated database is missing or empty.
-pub(crate) fn load(mode: Mode, paths: &Paths, config: &Config) -> Option<Snapshot> {
-    if mode == Mode::Dev && !paths.database.is_file() {
-        tracing::info!(
-            operation = "load_catalog",
-            "Dev catalog database missing; demo catalog retained"
-        );
-
-        return None;
-    }
-
+/// Loads the active-mode catalog after `database::prepare` created or
+/// migrated it. A failure is shown as an empty catalog with its error.
+pub(crate) fn load(mode: Mode, paths: &Paths, config: &Config) -> Snapshot {
     match read(paths, config) {
         Ok(snapshot) => {
-            if mode == Mode::Dev && snapshot.library_total == 0 && snapshot.incoming.is_empty() {
-                tracing::info!(
-                    operation = "load_catalog",
-                    "Dev catalog is empty; demo catalog retained"
-                );
-
-                return None;
-            }
-
             tracing::info!(
                 operation = "load_catalog",
                 mode = mode.label(),
@@ -220,7 +202,7 @@ pub(crate) fn load(mode: Mode, paths: &Paths, config: &Config) -> Option<Snapsho
                 "Catalog loaded"
             );
 
-            Some(snapshot)
+            snapshot
         }
         Err(error) => {
             tracing::error!(
@@ -230,7 +212,7 @@ pub(crate) fn load(mode: Mode, paths: &Paths, config: &Config) -> Option<Snapsho
                 "Catalog could not be loaded"
             );
 
-            Some(Snapshot::empty(Some(error)))
+            Snapshot::empty(Some(error))
         }
     }
 }
@@ -1536,27 +1518,31 @@ mod tests {
     }
 
     #[test]
-    fn dev_mode_keeps_demo_when_the_database_is_missing() {
-        let directory = tempfile::tempdir().unwrap();
-        let paths = paths(directory.path().join("missing.db"));
-
-        assert!(super::load(Mode::Dev, &paths, &Config::default()).is_none());
-    }
-
-    #[test]
     fn missing_database_reports_without_creating_it() {
         let directory = tempfile::tempdir().unwrap();
         let database = directory.path().join("missing.db");
-        let snapshot = super::load(
-            Mode::Production,
-            &paths(database.clone()),
-            &Config::default(),
-        )
-        .unwrap();
 
-        assert!(snapshot.library.is_empty());
-        assert!(snapshot.error.is_some());
+        for mode in [Mode::Dev, Mode::Production] {
+            let snapshot = super::load(mode, &paths(database.clone()), &Config::default());
+
+            assert!(snapshot.library.is_empty());
+            assert!(snapshot.error.is_some());
+        }
+        // Creation belongs to `database::prepare`, never to catalog reads.
         assert!(!database.exists());
+    }
+
+    #[test]
+    fn prepared_empty_catalog_loads_without_demo_fallback() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = directory.path().join("db").join("vault.db");
+        crate::database::prepare(&database).unwrap();
+
+        let snapshot = super::load(Mode::Dev, &paths(database), &Config::default());
+
+        assert!(snapshot.error.is_none());
+        assert_eq!(snapshot.library_total, 0);
+        assert!(snapshot.incoming.is_empty());
     }
 
     #[test]
@@ -1572,7 +1558,7 @@ mod tests {
             library_path: Some("C:/Library".into()),
             ..Default::default()
         };
-        let snapshot = super::load(Mode::Production, &paths(database), &config).unwrap();
+        let snapshot = super::load(Mode::Production, &paths(database), &config);
         let entry = &snapshot.library[0];
 
         assert_eq!(snapshot.library.len(), 1);

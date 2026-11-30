@@ -36,7 +36,7 @@ mod toasts;
 mod toolbar;
 mod viewer;
 
-pub(crate) use assets::Assets;
+pub(crate) use assets::{APP_ICON, Assets};
 pub(crate) use settings::run_update_window;
 
 gpui::actions!(nexa, [FocusSearch, CloseDetails, NextFocus, PreviousFocus]);

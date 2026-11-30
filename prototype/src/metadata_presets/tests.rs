@@ -16,8 +16,8 @@ fn database(directory: &std::path::Path) -> std::path::PathBuf {
     let database = directory.join("vault.db");
     let connection = Connection::open(&database).unwrap();
     for migration in [
-        include_str!("../../../src-tauri/migrations/0001_init.sql"),
-        include_str!("../../../src-tauri/migrations/0008_metadata_presets.sql"),
+        include_str!("../../migrations/0001_init.sql"),
+        include_str!("../../migrations/0008_metadata_presets.sql"),
     ] {
         connection.execute_batch(migration).unwrap();
     }

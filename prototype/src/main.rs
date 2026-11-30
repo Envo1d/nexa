@@ -5,6 +5,8 @@ mod appearance;
 mod catalog;
 mod catalog_db;
 mod config;
+mod database;
+mod demo_assets;
 mod dialogs;
 mod disk_sync;
 mod duplicates;
@@ -14,7 +16,11 @@ mod indexing;
 mod library_metadata;
 mod logging;
 mod media_files;
+#[allow(dead_code)]
+mod media_metadata;
+pub mod media_thumbnail;
 mod metadata_presets;
+mod naming;
 mod operations;
 #[allow(dead_code)]
 mod preview_cache;
@@ -25,17 +31,7 @@ mod thumbnails;
 mod ui;
 mod updater;
 mod window_state;
-
-#[path = "../../src-tauri/src/naming.rs"]
-mod naming;
-
-#[path = "../../src-tauri/src/media_metadata.rs"]
-#[allow(dead_code)]
-mod media_metadata;
-#[path = "../../src-tauri/src/media_thumbnail.rs"]
-pub mod media_thumbnail;
 #[cfg(windows)]
-#[path = "../../src-tauri/src/windows_com.rs"]
 mod windows_com;
 
 use std::{ffi::OsString, path::PathBuf};
@@ -46,7 +42,7 @@ use gpui_component::Root;
 use config::Mode;
 
 const USAGE: &str =
-    "Usage: nexa-gpui-prototype [--dev | --production | --demo] [--preview <local media files...>]";
+    "Usage: nexa [--dev | --production | --demo] [--preview <local media files...>]";
 
 #[derive(Debug)]
 struct Launch {
@@ -182,8 +178,16 @@ fn main() {
                 (config::Store::in_memory(paths), None)
             } else {
                 let store = config::Store::load(paths);
-                let catalog_seed = catalog_db::load(launch.mode, store.paths(), store.config());
-                (store, catalog_seed)
+                // Reference startup: create/migrate before any catalog access.
+                let catalog_seed = match database::prepare(&store.paths().database) {
+                    Ok(_) => catalog_db::load(launch.mode, store.paths(), store.config()),
+                    Err(error) => {
+                        tracing::error!(%error, "Catalog database could not be prepared");
+
+                        catalog_db::Snapshot::empty(Some(error.to_string()))
+                    }
+                };
+                (store, Some(catalog_seed))
             };
             let settings = store.config();
             gpui_component::init(cx);
@@ -208,7 +212,7 @@ fn main() {
                     window_bounds: Some(window_bounds),
                     display_id,
                     titlebar: Some(gpui::TitlebarOptions {
-                        title: Some("Nexa · GPUI prototype".into()),
+                        title: Some("Nexa".into()),
                         appears_transparent: true,
                         ..Default::default()
                     }),

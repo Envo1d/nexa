@@ -1,7 +1,8 @@
 [package]
-name = "nexa-gpui-prototype"
+name = "nexa"
 version = "2.16.2"
 edition = "2024"
+default-run = "nexa"
 publish = false
 
 [dependencies]
@@ -35,6 +36,7 @@ rusqlite = { version = "0.40.2", features = ["bundled", "collation"] }
 velopack = { version = "=1.2.161", features = ["public-utils"] }
 base64 = "0.23.1"
 minisign-verify = "0.3.0"
+minisign = "=0.9.1"
 
 [dev-dependencies]
 resvg = { version = "=0.45.1", default-features = false }

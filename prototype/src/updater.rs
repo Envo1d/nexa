@@ -1,8 +1,8 @@
 //! Signed Velopack updates, ported from `src-tauri/src/updater.rs`.
 //!
-//! The feed signature, package validation and cached-package verification are
-//! shared with the reference implementation; the GPUI window replaces the
-//! reference update webview.
+//! The feed signature, package validation and cached-package verification
+//! (`source.rs`, `tests.rs`) are copies of the reference implementation; the
+//! GPUI window replaces the reference update webview.
 
 use std::{path::Path, sync::mpsc};
 
@@ -13,13 +13,11 @@ use crate::config::{Locale, Theme};
 mod helper;
 mod launch;
 mod session;
-#[path = "../../src-tauri/src/updater/source.rs"]
 mod source;
 
 pub(crate) use helper::{HelperState, Phase, run as run_helper};
 
 #[cfg(test)]
-#[path = "../../src-tauri/src/updater/tests.rs"]
 mod tests;
 
 /// A verified feed entry newer than the installed package.

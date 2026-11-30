@@ -1,0 +1,98 @@
+# GPUI Windows release. Prepared inside prototype/ so it takes effect once the
+# prototype becomes the repository root; until then GitHub ignores this file.
+#
+# Pushes to main publish a PRE-RELEASE: installed copies follow the latest
+# stable release and do not receive it. A stable release (delivered to every
+# installed copy) needs a manual run with channel "stable", or turning a
+# verified pre-release into the latest release on GitHub.
+name: Windows release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "prerelease = test build only; stable = update every installed copy"
+        type: choice
+        options: [prerelease, stable]
+        default: prerelease
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-release-main
+  cancel-in-progress: false
+
+env:
+  NEXA_RELEASE_PRERELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.channel == 'stable' && 'false' || 'true' }}
+
+jobs:
+  version:
+    name: Check new release version
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Validate the Cargo version and check for a new release
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/github-release.mjs prepare
+
+  release:
+    name: Build and publish Windows release
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    env:
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Require updater signing key
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY) {
+            throw "Add the TAURI_SIGNING_PRIVATE_KEY repository secret before releasing."
+          }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.x"
+      # The native AV1 decoder (rav1d) needs NASM on PATH.
+      - uses: ilammy/setup-nasm@v1
+      - name: Run the automated checks
+        run: |
+          node --test scripts/github-release.test.mjs scripts/verify-update-signature.test.mjs
+          cargo test --locked -- --test-threads=1
+      - name: Build the Windows application and feed signer
+        run: cargo build --release --locked
+      - name: Package Velopack setup and signed update feed
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: ./scripts/build-windows.ps1 -SkipBuild
+      - name: Tag built commit and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/github-release.mjs publish
