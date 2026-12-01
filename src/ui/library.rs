@@ -82,11 +82,12 @@ impl Gallery {
             .visible
             .get(first)
             .and_then(|&index| self.entries.get(index))
-            .map(|entry| entry.path.clone());
+            .map(|entry| (entry.path.clone(), first));
 
         self.library_generation = self.library_generation.wrapping_add(1);
         let generation = self.library_generation;
         self.library_loading = true;
+        self.quiet_reload = false;
         self.library_appending = false;
         self.library_error = None;
 
@@ -136,7 +137,7 @@ impl Gallery {
     fn apply_library_page(
         &mut self,
         page: catalog_db::Page,
-        anchor: Option<PathBuf>,
+        anchor: Option<(PathBuf, usize)>,
         reset_scroll: bool,
         columns: usize,
         cx: &mut Context<Self>,
@@ -160,11 +161,12 @@ impl Gallery {
 
         if reset_scroll {
             self.scroll.scroll_to_item(0, gpui::ScrollStrategy::Top);
-        } else if let Some(path) = anchor
-            && let Some(position) = self.entries.iter().position(|entry| entry.path == path)
-        {
-            self.scroll
-                .scroll_to_item(position / columns.max(1), gpui::ScrollStrategy::Top);
+        } else if let Some(row) = collection::moved_anchor_row(
+            self.entries.iter().map(|entry| entry.path.as_path()),
+            anchor,
+            columns,
+        ) {
+            self.scroll.scroll_to_item(row, gpui::ScrollStrategy::Top);
         }
 
         tracing::debug!(

@@ -1,3 +1,5 @@
+use std::path::{Path, PathBuf};
+
 use gpui::{Context, Div, IntoElement, Stateful, Window, div, prelude::*, px, uniform_list};
 
 use super::{ACCENT, Gallery, LINE, MUTED, TEXT, shell::icon};
@@ -45,7 +47,35 @@ pub(super) fn preserved_scroll_row(
         .map(|position| position / columns.max(1))
 }
 
+/// Row to scroll to after a page reload, only when the first visible record
+/// moved. An unmoved record keeps the exact pixel offset instead of snapping.
+pub(super) fn moved_anchor_row<'a>(
+    paths: impl IntoIterator<Item = &'a Path>,
+    anchor: Option<(PathBuf, usize)>,
+    columns: usize,
+) -> Option<usize> {
+    let (path, previous) = anchor?;
+    let position = paths.into_iter().position(|item| item == path)?;
+    if position == previous {
+        return None;
+    }
+
+    Some(position / columns.max(1))
+}
+
 impl Gallery {
+    /// Whether the running page load of the open workspace is presented to the
+    /// user. A load started by switching workspaces is not.
+    fn announces_loading(&self) -> bool {
+        let loading = if self.stage {
+            self.stage_browse.loading
+        } else {
+            self.library_loading
+        };
+
+        loading && !self.quiet_reload
+    }
+
     pub(super) fn collection(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let navigation = if self.sidebar_expanded { 146.0 } else { 60.0 };
         let width = if self.collection_width > 0.0 {
@@ -62,11 +92,7 @@ impl Gallery {
             || self.images_only
             || self.tagged_only
             || self.hide_untagged;
-        let collection_loading = if self.stage {
-            self.stage_browse.loading
-        } else {
-            self.library_loading
-        };
+        let collection_loading = self.announces_loading();
         let collection_error = if self.stage {
             self.stage_browse.error.clone()
         } else {
@@ -416,10 +442,11 @@ impl Gallery {
 
     /// `.collection-status` below the collection while loading or failed.
     pub(super) fn collection_status(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let (loading, error) = if self.stage {
-            (self.stage_browse.loading, self.stage_browse.error.clone())
+        let loading = self.announces_loading();
+        let error = if self.stage {
+            self.stage_browse.error.clone()
         } else {
-            (self.library_loading, self.library_error.clone())
+            self.library_error.clone()
         };
         if !loading && error.is_none() {
             return None;

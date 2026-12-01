@@ -47,9 +47,10 @@ impl Gallery {
                     }))
             }));
         let has_options = self
-            .tag_counts
+            .known_metadata()
+            .tags
             .iter()
-            .any(|(tag, _)| !entry.tags.contains(tag));
+            .any(|tag| !entry.tags.contains(tag));
         let input = Input::new(&self.viewer_state.tag_input)
             .appearance(false)
             .h(px(38.0))
@@ -131,31 +132,17 @@ impl Gallery {
     }
 
     pub(super) fn viewer_tag_matches(&self, cx: &Context<Self>) -> Vec<String> {
-        let query = self
-            .viewer_state
-            .tag_input
-            .read(cx)
-            .value()
-            .trim()
-            .to_lowercase();
-        let Some(index) = self.selected.filter(|_| !query.is_empty()) else {
+        let query = self.viewer_state.tag_input.read(cx).value();
+        let Some(index) = self.selected.filter(|_| !query.trim().is_empty()) else {
             return Vec::new();
         };
-        let selected = &self.entries[index].tags;
-        let mut matches: Vec<_> = self
-            .tag_counts
-            .iter()
-            .filter_map(|(tag, _)| {
-                let name = tag.to_lowercase();
-                let position = name.find(&query)?;
-                (!selected
-                    .iter()
-                    .any(|selected| selected.to_lowercase() == name))
-                .then(|| (position != 0, tag.clone()))
-            })
-            .collect();
-        matches.sort_by_key(|(infix, _)| *infix);
-        matches.into_iter().take(30).map(|(_, name)| name).collect()
+
+        crate::ui::metadata_options::name_options(
+            &self.known_metadata().tags,
+            &self.entries[index].tags,
+            query.trim(),
+            30,
+        )
     }
 
     pub(super) fn viewer_tag_suggestions(&self, cx: &mut Context<Self>) -> gpui::Stateful<Div> {

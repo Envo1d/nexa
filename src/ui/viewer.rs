@@ -530,6 +530,7 @@ impl Gallery {
                             this.apply_viewer_annotations(index, favorite, tags, window, cx);
                         }
                         this.refresh_library_after_write(cx);
+                        this.refresh_dictionary(cx);
                     }
                     Err(error) => {
                         tracing::error!(

@@ -1,8 +1,9 @@
 use gpui::{Context, Div, Entity, Focusable, Window, div, img, prelude::*, px};
 use gpui_component::input::{Input, InputEvent, InputState};
 
-use super::{Gallery, LINE, MUTED, SHELL, SURFACE, TEXT, motion, shell};
+use super::{Gallery, LINE, MUTED, SHELL, SURFACE, TEXT, metadata_options, motion, shell};
 use crate::appearance::rgb;
+use crate::catalog_db::Dictionary;
 
 mod batch;
 mod metadata;
@@ -17,6 +18,8 @@ const STEPS: [&str; 6] = [
     "Сведения",
     "Подтверждение",
 ];
+
+const SUGGESTION_LIMIT: usize = 30;
 
 pub(super) struct Wizard {
     editing: bool,
@@ -38,6 +41,7 @@ pub(super) struct Wizard {
     artist: Entity<InputState>,
     title: Entity<InputState>,
     scroll: gpui::ScrollHandle,
+    suggestion_scroll: gpui::ScrollHandle,
     backdrop: Option<std::sync::Arc<gpui::RenderImage>>,
     source_previews: std::collections::HashMap<usize, std::sync::Arc<gpui::RenderImage>>,
     presets: bool,
@@ -54,6 +58,22 @@ pub(super) struct Wizard {
     _artist_subscription: gpui::Subscription,
     error: Option<String>,
     _query_subscription: gpui::Subscription,
+}
+
+impl Wizard {
+    /// Values offered by the preset editor.
+    pub(super) fn set_dictionary(&mut self, dictionary: &Dictionary) {
+        self.preset_state.catalog = [
+            dictionary.copyrights.clone(),
+            dictionary.tags.clone(),
+            dictionary
+                .characters
+                .iter()
+                .map(|(name, copyright)| format!("{name} ({copyright})"))
+                .collect(),
+            dictionary.artists.clone(),
+        ];
+    }
 }
 
 impl Gallery {
@@ -91,6 +111,35 @@ impl Gallery {
         }
     }
 
+    /// The card thumbnail of the current queue file. Videos cannot be decoded
+    /// as images, so the source file is only the last resort.
+    fn wizard_preview(&self, wizard: &Wizard, entry: &crate::catalog::Entry) -> gpui::ImageSource {
+        let index = wizard.queue[wizard.position];
+        let loaded = (!wizard.health_target)
+            .then(|| self.previews.get(&index).cloned())
+            .flatten();
+
+        wizard
+            .source_previews
+            .get(&index)
+            .cloned()
+            .or(loaded)
+            .or_else(|| self.thumbnails.image(&entry.path))
+            .map(gpui::ImageSource::Render)
+            .unwrap_or_else(|| entry.path.clone().into())
+    }
+
+    /// Asks for the thumbnail of a queue file whose card was never rendered.
+    fn request_wizard_preview(&mut self, health: bool, index: usize) {
+        let entry = self.wizard_entry(health, index);
+        if entry.demo {
+            return;
+        }
+
+        let path = entry.path.clone();
+        self.thumbnails.request(path);
+    }
+
     pub(super) fn start_metadata_wizard(
         &mut self,
         queue: Vec<usize>,
@@ -102,6 +151,7 @@ impl Gallery {
         if self.distribution.is_some() || self.tag_editor.is_some() || self.loading {
             return;
         }
+        self.request_wizard_preview(health_target, queue[0]);
         let current = self.wizard_entry(health_target, queue[0]).clone();
         let source_previews = queue
             .iter()
@@ -133,7 +183,10 @@ impl Gallery {
                 match event {
                     InputEvent::Focus => w.focused = true,
                     InputEvent::Blur => w.focused = false,
-                    InputEvent::Change => w.active = None,
+                    InputEvent::Change => {
+                        w.active = None;
+                        w.suggestion_scroll.set_offset(gpui::point(px(0.), px(0.)));
+                    }
                     _ => {}
                 }
             }
@@ -147,7 +200,10 @@ impl Gallery {
                 match event {
                     InputEvent::Focus => w.artist_focused = true,
                     InputEvent::Blur => w.artist_focused = false,
-                    InputEvent::Change => w.active = None,
+                    InputEvent::Change => {
+                        w.active = None;
+                        w.suggestion_scroll.set_offset(gpui::point(px(0.), px(0.)));
+                    }
                     _ => {}
                 }
             }
@@ -180,6 +236,7 @@ impl Gallery {
                 InputState::new(window, cx).placeholder(crate::i18n::text("Введите название видео"))
             }),
             scroll: gpui::ScrollHandle::new(),
+            suggestion_scroll: gpui::ScrollHandle::new(),
             backdrop: super::modal_backdrop::capture(window.scale_factor()),
             source_previews,
             presets: false,
@@ -210,18 +267,10 @@ impl Gallery {
                 )
             });
         }
-        if let Some(dictionary) = self.library_dictionary.clone() {
-            let state = &mut self.distribution.as_mut().unwrap().preset_state;
-            state.catalog = [
-                dictionary.copyrights,
-                dictionary.tags,
-                dictionary
-                    .characters
-                    .iter()
-                    .map(|(name, copyright)| format!("{name} ({copyright})"))
-                    .collect(),
-                dictionary.artists,
-            ];
+        if let Some(dictionary) = &self.library_dictionary
+            && let Some(wizard) = &mut self.distribution
+        {
+            wizard.set_dictionary(dictionary);
         }
         self.load_presets(cx);
         self.distribution.as_ref().unwrap().focus.focus(window);
@@ -380,6 +429,7 @@ impl Gallery {
                         return;
                     };
                     w.saving = false;
+                    let saved = result.is_ok();
                     match result {
                         Ok(()) => {
                             w.completed = count;
@@ -405,6 +455,9 @@ impl Gallery {
                             w.error = Some(localized_error(&error));
                             w.scroll.scroll_to_bottom();
                         }
+                    }
+                    if saved {
+                        this.refresh_dictionary(cx);
                     }
                     cx.notify();
                 });
@@ -457,12 +510,15 @@ impl Gallery {
             w.artist.update(cx, |s, cx| s.set_value("", window, cx));
             w.title.update(cx, |s, cx| s.set_value("", window, cx));
         }
+        let health = w.health_target;
+        let next = w.queue[w.position];
         // Keep stable queue indices until the wizard closes.
         tracing::debug!(
             operation = "distribution",
             count = completed.len(),
             "Advancing wizard queue"
         );
+        self.request_wizard_preview(health, next);
         cx.notify();
     }
 
@@ -729,26 +785,11 @@ impl Gallery {
                                 .flex_shrink_0()
                                 .rounded_lg()
                                 .overflow_hidden()
-                                // `MediaPreview` shows the card thumbnail; videos cannot
-                                // be decoded as images, so reuse the Shell thumbnail.
                                 .child(
-                                    img(w
-                                        .source_previews
-                                        .get(&w.queue[w.position])
-                                        .cloned()
-                                        .or_else(|| {
-                                            (!w.health_target)
-                                                .then(|| {
-                                                    self.previews.get(&w.queue[w.position]).cloned()
-                                                })
-                                                .flatten()
-                                        })
-                                        .or_else(|| self.thumbnails.image(&entry.path))
-                                        .map(gpui::ImageSource::Render)
-                                        .unwrap_or_else(|| entry.path.clone().into()))
-                                    .size_full()
-                                    .rounded_lg()
-                                    .object_fit(gpui::ObjectFit::Fill),
+                                    img(self.wizard_preview(w, entry))
+                                        .size_full()
+                                        .rounded_lg()
+                                        .object_fit(gpui::ObjectFit::Fill),
                                 )
                                 .child(
                                     div()
@@ -1026,7 +1067,7 @@ impl Gallery {
                                     .rounded(px(5.))
                                     .overflow_hidden()
                                     .child(
-                                        img(entry.path.clone())
+                                        img(self.wizard_preview(w, entry))
                                             .size_full()
                                             .object_fit(gpui::ObjectFit::Cover)
                                             .rounded(px(5.)),
@@ -1658,51 +1699,32 @@ impl Gallery {
         let Some(w) = &self.distribution else {
             return vec![];
         };
-        let query = if artist { &w.artist } else { &w.query }
-            .read(cx)
-            .value()
-            .to_lowercase();
-        if query.trim().is_empty() {
+        let query = if artist { &w.artist } else { &w.query }.read(cx).value();
+        let query = query.trim();
+        if query.is_empty() {
             return vec![];
         }
+
+        let known = self.known_metadata();
+        if artist {
+            return metadata_options::name_options(&known.artists, &[], query, SUGGESTION_LIMIT);
+        }
+
         let category = w.step.saturating_sub(1).min(2);
-        let mut values: Vec<String> = self
-            .entries
-            .iter()
-            .chain(self.inactive_workspace.entries.iter())
-            .flat_map(|e| {
-                if artist {
-                    e.details.artist.iter().cloned().collect()
-                } else {
-                    match category {
-                        0 => e.details.copyrights.clone(),
-                        1 => e.tags.clone(),
-                        _ => e
-                            .details
-                            .character_copyrights
-                            .iter()
-                            .filter(|(_, c)| {
-                                w.values[0]
-                                    .iter()
-                                    .any(|value| value.to_lowercase() == c.to_lowercase())
-                            })
-                            .map(|(n, c)| format!("{n} ({c})"))
-                            .collect(),
-                    }
-                }
-            })
-            .filter(|v: &String| {
-                v.to_lowercase().contains(&query)
-                    && (artist
-                        || !w.values[category]
-                            .iter()
-                            .any(|selected| selected.to_lowercase() == v.to_lowercase()))
-            })
-            .collect();
-        values.sort();
-        values.dedup();
-        values.truncate(10);
-        values
+        let selected = &w.values[category];
+        match category {
+            0 => {
+                metadata_options::name_options(&known.copyrights, selected, query, SUGGESTION_LIMIT)
+            }
+            1 => metadata_options::name_options(&known.tags, selected, query, SUGGESTION_LIMIT),
+            _ => metadata_options::character_options(
+                &known.characters,
+                &w.values[0],
+                selected,
+                query,
+                SUGGESTION_LIMIT,
+            ),
+        }
     }
 
     fn wizard_input(&self, artist: bool, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
@@ -1738,6 +1760,9 @@ impl Gallery {
                         } else {
                             (i + options.len() - 1) % options.len()
                         });
+                        if let Some(active) = w.active {
+                            w.suggestion_scroll.scroll_to_item(active);
+                        }
                         cx.stop_propagation();
                     }
                     "enter" if artist => {
@@ -1856,11 +1881,16 @@ impl Gallery {
                 .shadow_lg()
                 .flex()
                 .flex_col()
+                .max_h(px(220.))
+                .id("wizard-suggestions")
+                .overflow_y_scroll()
+                .track_scroll(&w.suggestion_scroll)
                 .occlude();
             for (i, value) in options.into_iter().enumerate() {
                 popup = popup.child(
                     button(("wizard-suggestion", i), &value)
                         .h(px(36.25))
+                        .flex_shrink_0()
                         .text_size(px(13.))
                         .font_weight(gpui::FontWeight::NORMAL)
                         .justify_start()

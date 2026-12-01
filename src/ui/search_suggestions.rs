@@ -20,15 +20,15 @@ pub(super) struct Suggestions {
 
 pub(super) fn matches(query: &str, records: &[Record]) -> Vec<Record> {
     let mut parts: Vec<_> = query.split(';').map(str::trim).collect();
-    let query = parts.pop().unwrap_or_default().to_lowercase();
+    let query = naming::name_key(parts.pop().unwrap_or_default());
     if query.is_empty() {
         return Vec::new();
     }
 
-    let existing: Vec<_> = parts.iter().map(|s| s.to_lowercase()).collect();
+    let existing: Vec<_> = parts.iter().map(|s| naming::name_key(s)).collect();
     let mut unique = BTreeMap::new();
     for record in records {
-        let name = record.name.to_lowercase();
+        let name = naming::name_key(&record.name);
         if name.contains(&query) && !existing.contains(&name) {
             unique.insert(
                 (record.category, name, record.copyright.clone()),
@@ -39,7 +39,7 @@ pub(super) fn matches(query: &str, records: &[Record]) -> Vec<Record> {
 
     let mut values: Vec<_> = unique.into_values().collect();
     values.sort_by(|a, b| {
-        let rank = |r: &Record| !r.name.to_lowercase().starts_with(&query);
+        let rank = |r: &Record| !naming::name_key(&r.name).starts_with(&query);
         rank(a)
             .cmp(&rank(b))
             .then_with(|| naming::compare_names(&a.name, &b.name))

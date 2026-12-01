@@ -184,6 +184,11 @@ impl Gallery {
             self.stage_browse.signature.clear();
         }
         self.refilter_keep_scroll(cx);
+
+        // A refresh caused by the switch itself runs behind the cached
+        // collection. Any later load announces itself again.
+        self.quiet_reload = true;
+
         tracing::info!(
             operation = "switch_workspace",
             workspace = if stage { "stage" } else { "main" },
@@ -352,11 +357,12 @@ impl Gallery {
             .visible
             .get(first)
             .and_then(|&index| self.entries.get(index))
-            .map(|entry| entry.path.clone());
+            .map(|entry| (entry.path.clone(), first));
 
         self.stage_browse.generation = self.stage_browse.generation.wrapping_add(1);
         let generation = self.stage_browse.generation;
         self.stage_browse.loading = true;
+        self.quiet_reload = false;
         self.stage_browse.appending = false;
         self.stage_browse.error = None;
 
@@ -406,7 +412,7 @@ impl Gallery {
     fn apply_stage_page(
         &mut self,
         page: StagePage,
-        anchor: Option<std::path::PathBuf>,
+        anchor: Option<(std::path::PathBuf, usize)>,
         reset_scroll: bool,
         columns: usize,
         cx: &mut Context<Self>,
@@ -430,11 +436,12 @@ impl Gallery {
 
         if reset_scroll {
             self.scroll.scroll_to_item(0, gpui::ScrollStrategy::Top);
-        } else if let Some(path) = anchor
-            && let Some(position) = self.entries.iter().position(|entry| entry.path == path)
-        {
-            self.scroll
-                .scroll_to_item(position / columns.max(1), gpui::ScrollStrategy::Top);
+        } else if let Some(row) = collection::moved_anchor_row(
+            self.entries.iter().map(|entry| entry.path.as_path()),
+            anchor,
+            columns,
+        ) {
+            self.scroll.scroll_to_item(row, gpui::ScrollStrategy::Top);
         }
 
         tracing::debug!(
