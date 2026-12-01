@@ -1,4 +1,8 @@
-use super::{fit, neighbor, video::time};
+use super::{
+    fit, neighbor,
+    speed::{SPEEDS, label},
+    video::time,
+};
 
 #[test]
 fn image_fits_both_portrait_and_landscape_without_stretching() {
@@ -30,4 +34,14 @@ fn video_time_preserves_reference_padding_hours_and_flooring() {
     assert_eq!(time(2.99), "00:02");
     assert_eq!(time(3661.9), "01:01:01");
     assert_eq!(time(-20.0), "00:00");
+}
+
+#[test]
+fn offered_video_speeds_are_supported_by_the_engine_and_labelled_compactly() {
+    assert!(SPEEDS.iter().all(|speed| (0.25..=4.0).contains(speed)));
+    assert!(SPEEDS.windows(2).all(|pair| pair[0] < pair[1]));
+    assert_eq!(
+        SPEEDS.map(label),
+        ["0.25×", "0.5×", "0.75×", "1×", "1.25×", "1.5×", "2×"]
+    );
 }

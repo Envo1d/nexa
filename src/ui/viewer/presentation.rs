@@ -674,7 +674,9 @@ impl Gallery {
             }
         }
         if key == "escape" {
-            if self.viewer_state.panel.take().is_some() {
+            if self.viewer_state.speed_open {
+                self.close_video_speed_menu(window, cx);
+            } else if self.viewer_state.panel.take().is_some() {
                 self.viewer_state.focus.focus(window);
             } else if self.viewer_state.fullscreen {
                 self.toggle_video_fullscreen(window, cx);

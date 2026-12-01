@@ -2,10 +2,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{Context, Div, MouseButton, Point, Window, div, prelude::*, px};
 
-use super::{
-    Gallery,
-    presentation::{label_button, video_icon_button as icon_button},
-};
+use super::{Gallery, presentation::video_icon_button as icon_button};
 use crate::appearance::rgb;
 use crate::ui::{ACCENT, MUTED};
 
@@ -34,6 +31,7 @@ impl Gallery {
             window.toggle_fullscreen();
         }
         self.viewer_state.panel = None;
+        self.viewer_state.speed_open = false;
         self.show_video_controls(cx);
         tracing::info!(
             operation = "viewer_fullscreen",
@@ -143,8 +141,10 @@ impl Gallery {
         let video = player.read(cx);
         let playing = video.is_playing();
         let fullscreen = self.viewer_state.fullscreen;
-        let visible = !fullscreen || !playing || Instant::now() < self.viewer_state.controls_until;
-        if fullscreen && playing && visible {
+        let speed = video.speed();
+        let held = !playing || self.viewer_state.speed_open;
+        let visible = !fullscreen || held || Instant::now() < self.viewer_state.controls_until;
+        if fullscreen && !held && visible {
             window.request_animation_frame();
         }
         if !visible {
@@ -276,23 +276,7 @@ impl Gallery {
                             ),
                     )
                     .child(div().flex_1())
-                    .child(
-                        label_button("video-speed", "1×")
-                            .keyboard_focus(false)
-                            .w(px(88.0))
-                            .h(px(36.0))
-                            .min_h(px(36.0))
-                            .py_0()
-                            .px(px(10.0))
-                            .rounded(px(7.0))
-                            .justify_between()
-                            .border_1()
-                            .border_color(rgb(crate::ui::LINE))
-                            .bg(rgb(0x1a1927))
-                            .gap(px(8.0))
-                            .when(fullscreen, |view| view.opacity(0.35))
-                            .child(crate::ui::shell::icon("down").size(px(14.0))),
-                    )
+                    .child(self.video_speed_control(speed, cx))
                     .child(
                         icon_button("video-diagnostics", "info", self.viewer_state.diagnostics)
                             .on_click(cx.listener(|this, _, _, cx| {
