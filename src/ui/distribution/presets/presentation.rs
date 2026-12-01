@@ -1002,13 +1002,7 @@ impl Gallery {
                 cx.listener(|_, _, _, cx| cx.stop_propagation()),
             )
             .when_some(state.backdrop.clone(), |d, backdrop| {
-                d.child(
-                    gpui::img(backdrop)
-                        .absolute()
-                        .inset_0()
-                        .size_full()
-                        .object_fit(gpui::ObjectFit::Fill),
-                )
+                d.child(crate::ui::modal_backdrop::layer(backdrop))
             })
             .child(panel)
     }

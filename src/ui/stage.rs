@@ -669,10 +669,10 @@ impl Gallery {
                         )
                         .w_full()
                         // 32px like the Main reset button; grows only when a
-                        // narrow sidebar wraps the label.
+                        // narrow sidebar wraps the label, keeping its padding.
                         .h_auto()
                         .min_h(px(32.0))
-                        .py_0()
+                        .py(px(6.0))
                         .whitespace_normal(),
                     )
                     .child(reset),

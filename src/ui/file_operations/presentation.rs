@@ -746,13 +746,7 @@ impl Gallery {
                 cx.listener(|this, _, window, cx| this.close_file_operation(window, cx)),
             )
             .when_some(draft.backdrop.clone(), |d, image| {
-                d.child(
-                    gpui::img(image)
-                        .absolute()
-                        .inset_0()
-                        .size_full()
-                        .object_fit(gpui::ObjectFit::Fill),
-                )
+                d.child(super::super::modal_backdrop::layer(image))
             })
             .child(panel)
     }

@@ -38,7 +38,6 @@ pub(super) struct Wizard {
     artist: Entity<InputState>,
     title: Entity<InputState>,
     scroll: gpui::ScrollHandle,
-    background: std::sync::Arc<gpui::RenderImage>,
     backdrop: Option<std::sync::Arc<gpui::RenderImage>>,
     source_previews: std::collections::HashMap<usize, std::sync::Arc<gpui::RenderImage>>,
     presets: bool,
@@ -181,7 +180,6 @@ impl Gallery {
                 InputState::new(window, cx).placeholder(crate::i18n::text("Введите название видео"))
             }),
             scroll: gpui::ScrollHandle::new(),
-            background: wizard_background(),
             backdrop: super::modal_backdrop::capture(window.scale_factor()),
             source_previews,
             presets: false,
@@ -1368,7 +1366,7 @@ impl Gallery {
             .justify_center()
             .occlude()
             .when_some(w.backdrop.clone(), |d, backdrop| {
-                d.child(img(backdrop).absolute().inset_0().size_full().object_fit(gpui::ObjectFit::Fill))
+                d.child(super::modal_backdrop::layer(backdrop))
             })
             .child(
                 div()
@@ -1379,13 +1377,7 @@ impl Gallery {
                     .flex()
                     .flex_col()
                     .bg(rgb(SHELL))
-                    .child(
-                        div()
-                            .absolute()
-                            .top_0().left_0()
-                            .size_full()
-                            .child(img(w.background.clone()).size_full().object_fit(gpui::ObjectFit::Fill)),
-                    )
+                    .child(wizard_glow(width, height))
                     .border_1()
                     .border_color(rgb(LINE))
                     .rounded(px(14.))
@@ -1404,6 +1396,7 @@ impl Gallery {
                             .child(
                                 div()
                                     .size(px(34.))
+                                    .flex_shrink_0()
                                     .rounded(px(9.))
                                     .bg(rgb(0x29203d))
                                     .flex()
@@ -1419,10 +1412,13 @@ impl Gallery {
                             .child(
                                 div()
                                     .flex_1()
+                                    .min_w_0()
+                                    .overflow_hidden()
                                     .child(
                                         heading(if w.editing { crate::i18n::text("Редактировать метаданные") } else { crate::i18n::text("Распределить в библиотеку") })
                                             .text_size(px(14.))
-                                            .line_height(px(17.)),
+                                            .line_height(px(17.))
+                                            .truncate(),
                                     )
                                     .child(div().mt(px(5.)).child(note(
                                         &(if w.done {
@@ -1440,12 +1436,13 @@ impl Gallery {
                                                 entry.details.filename
                                             ) }
                                         }),
-                                    ))),
+                                    ).line_clamp(1).text_ellipsis())),
                             )
                             .when(!w.done && !w.editing, |header| header.child(self.preset_control(window, cx)))
                             .child(
                                 motion::button("wizard-close").with_focus(&w.close_focus).focus_ring(rgb(SURFACE)).cursor_pointer().rounded(px(5.)).hover_colors(Some(crate::appearance::rgba(0xa786ff1a).into()), Some(rgb(TEXT).into()), None)
                                     .size(px(28.))
+                                    .flex_shrink_0()
                                     .flex()
                                     .items_center()
                                     .justify_center()
@@ -1895,17 +1892,23 @@ impl Gallery {
     }
 }
 
-fn wizard_background() -> std::sync::Arc<gpui::RenderImage> {
-    let pixels = image::RgbaImage::from_fn(256, 256, |x, y| {
-        let dx = (x as f32 / 255. - 0.5) / (0.5 * std::f32::consts::SQRT_2);
-        let dy = (y as f32 / 255.) / std::f32::consts::SQRT_2;
-        let amount = (1. - dx.hypot(dy) / 0.55).clamp(0., 1.) * 0.13;
-        let channel = |shift: u32| {
-            let base = ((SHELL >> shift) & 255_u32) as f32;
-            let accent = ((super::ACCENT >> shift) & 255_u32) as f32;
-            (base + (accent - base) * amount).round() as u8
-        };
-        image::Rgba([channel(0), channel(8), channel(16), 255])
-    });
-    std::sync::Arc::new(gpui::RenderImage::new(vec![image::Frame::new(pixels)]))
+/// Soft accent light at the top of the wizard. It is drawn as a blurred shadow
+/// rather than a picture, whose atlas edges would tint the panel border.
+fn wizard_glow(width: f32, height: f32) -> Div {
+    let glow_width = width * 0.5;
+    let glow_height = height * 0.4;
+
+    div()
+        .absolute()
+        .top(px(-glow_height / 2.))
+        .left(px((width - glow_width) / 2.))
+        .w(px(glow_width))
+        .h(px(glow_height))
+        .rounded_full()
+        .shadow(vec![gpui::BoxShadow {
+            color: crate::appearance::rgba((super::ACCENT << 8) | 0x21).into(),
+            offset: gpui::point(px(0.), px(0.)),
+            blur_radius: px(width * 0.14),
+            spread_radius: px(0.),
+        }])
 }

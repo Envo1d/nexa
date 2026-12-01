@@ -327,3 +327,19 @@ fn metadata_extraction_works_from_a_multithreaded_apartment_worker() {
     .join()
     .unwrap();
 }
+
+#[test]
+fn abandons_a_blocked_metadata_worker() {
+    let (release, blocked) = std::sync::mpsc::channel::<()>();
+
+    let result = super::run_bounded(std::time::Duration::from_millis(20), move || {
+        let _ = blocked.recv();
+        Ok(())
+    });
+
+    assert!(matches!(
+        result,
+        Err(crate::media_metadata::MetadataError::TimedOut)
+    ));
+    drop(release);
+}

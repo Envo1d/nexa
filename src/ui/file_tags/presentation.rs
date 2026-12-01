@@ -1,5 +1,5 @@
 use gpui::Focusable;
-use gpui::{BoxShadow, Context, Div, FontWeight, Window, div, img, point, prelude::*, px};
+use gpui::{BoxShadow, Context, Div, FontWeight, Window, div, point, prelude::*, px};
 use gpui_component::input::Input;
 
 use super::super::{ACCENT, Gallery, LINE, MUTED, SURFACE, TEXT, motion, shell::icon};
@@ -438,7 +438,7 @@ impl Gallery {
                 cx.listener(|this, _, window, cx| this.close_file_tags(window, cx)),
             )
             .when_some(e.backdrop.clone(), |d, image| {
-                d.child(img(image).absolute().inset_0().size_full())
+                d.child(super::super::modal_backdrop::layer(image))
             })
             .child(panel)
     }
