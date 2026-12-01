@@ -8,7 +8,8 @@
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    sync::mpsc::{self, RecvTimeoutError},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use rusqlite::{
@@ -19,6 +20,13 @@ use crate::{
     config::{Config, Paths},
     media_metadata::{self, MediaKind},
 };
+
+/// A Shell property handler is third-party code that may never return for a
+/// damaged or unavailable file. One such file must not stall the whole scan.
+const METADATA_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Extraction slower than this is logged, to identify scans that look stuck.
+const SLOW_METADATA: Duration = Duration::from_secs(5);
 
 /// Runs the shared Shell extractor on a fresh thread, as Tauri does through
 /// `spawn_blocking`. `media_metadata` needs a single-threaded COM apartment, but
@@ -31,17 +39,59 @@ pub(crate) fn query_metadata(
 ) -> Result<media_metadata::MediaMetadata, media_metadata::MetadataError> {
     let path = path.to_path_buf();
 
+    run_bounded(METADATA_TIMEOUT, move || {
+        media_metadata::query_media_metadata(&path, kind)
+    })
+}
+
+/// Waits for the worker at most `timeout`. A blocked Shell call cannot be
+/// cancelled safely, so an overdue worker is detached and its result discarded.
+fn run_bounded<T: Send + 'static>(
+    timeout: Duration,
+    work: impl FnOnce() -> Result<T, media_metadata::MetadataError> + Send + 'static,
+) -> Result<T, media_metadata::MetadataError> {
+    let (sender, receiver) = mpsc::sync_channel(1);
+    let started = Instant::now();
+
     let worker = std::thread::Builder::new()
         .name("nexa-media-metadata".into())
-        .spawn(move || media_metadata::query_media_metadata(&path, kind))
+        .spawn(move || {
+            // The receiver is gone only after a timeout.
+            let _ = sender.send(work());
+        })
         .map_err(|error| {
             tracing::error!(%error, "Metadata worker thread could not start");
             media_metadata::MetadataError::File(error)
         })?;
 
-    worker
-        .join()
-        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    match receiver.recv_timeout(timeout) {
+        Ok(result) => {
+            let elapsed = started.elapsed();
+
+            if elapsed >= SLOW_METADATA {
+                tracing::warn!(
+                    operation = "media_metadata",
+                    elapsed_ms = elapsed.as_millis() as u64,
+                    "Slow metadata extraction"
+                );
+            }
+
+            result
+        }
+        Err(RecvTimeoutError::Timeout) => {
+            tracing::warn!(
+                operation = "media_metadata",
+                timeout_ms = timeout.as_millis() as u64,
+                "Metadata extraction timed out; file marked failed"
+            );
+
+            Err(media_metadata::MetadataError::TimedOut)
+        }
+        Err(RecvTimeoutError::Disconnected) => match worker.join() {
+            Err(panic) => std::panic::resume_unwind(panic),
+            Ok(()) => unreachable!("metadata worker exited without a result"),
+        },
+    }
 }
 
 const BATCH: usize = 64;

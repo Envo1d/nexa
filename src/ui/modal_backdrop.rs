@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui::RenderImage;
+use gpui::{Div, RenderImage, div, img, prelude::*, px};
 use windows::{
     Graphics::{
         Capture::{Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession},
@@ -55,6 +55,22 @@ impl Drop for Capture {
         let _ = self.session.Close();
         let _ = self.pool.Close();
     }
+}
+
+/// How far the backdrop picture extends past every window edge.
+const BLEED: f32 = 2.;
+
+/// Draws a captured backdrop under a modal. GPUI keeps pictures in a shared
+/// texture atlas, so scaled edge texels mix in neighboring pictures and show as
+/// a colored outline. The picture is oversized to keep those edges off screen.
+pub(super) fn layer(image: Arc<RenderImage>) -> Div {
+    div()
+        .absolute()
+        .top(px(-BLEED))
+        .left(px(-BLEED))
+        .right(px(-BLEED))
+        .bottom(px(-BLEED))
+        .child(img(image).size_full().object_fit(gpui::ObjectFit::Fill))
 }
 
 pub(super) fn capture(scale: f32) -> Option<Arc<RenderImage>> {
@@ -167,6 +183,10 @@ fn capture_pixels(hwnd: usize) -> windows::core::Result<image::RgbaImage> {
     let session = pool.CreateCaptureSession(&item)?;
     let capture = Capture { pool, session };
     capture.session.SetIsCursorCaptureEnabled(false)?;
+    // Windows outlines a captured window in yellow unless the session opts out,
+    // which made every dialog flash. Where opting out is unsupported, fail here
+    // and keep the plain tint instead of showing the outline.
+    capture.session.SetIsBorderRequired(false)?;
     capture.session.StartCapture()?;
     let deadline = Instant::now() + Duration::from_millis(750);
     let frame = loop {

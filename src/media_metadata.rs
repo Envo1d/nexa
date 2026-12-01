@@ -67,6 +67,8 @@ pub enum MetadataError {
     NotAFile,
     #[error("Media path contains a NUL character")]
     InvalidPath,
+    #[error("Metadata extraction did not finish in time")]
+    TimedOut,
     #[cfg(windows)]
     #[error("Windows metadata operation {operation} failed ({hresult:#x})")]
     Windows {
@@ -112,6 +114,7 @@ pub fn query_media_metadata(path: &Path, kind: MediaKind) -> Result<MediaMetadat
                 MetadataError::File(_) => "file_access",
                 MetadataError::NotAFile => "not_a_file",
                 MetadataError::InvalidPath => "invalid_path",
+                MetadataError::TimedOut => "timed_out",
                 #[cfg(windows)]
                 MetadataError::Windows { .. } => "windows",
             };

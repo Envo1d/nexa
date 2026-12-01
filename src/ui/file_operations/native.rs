@@ -16,7 +16,33 @@ pub(super) fn owner(window: &gpui::Window) -> Result<usize, String> {
     }
 }
 
+/// Runs Shell work on a fresh thread that can enter a single-threaded
+/// apartment. GPUI's background workers are already multithreaded, where
+/// `CoInitializeEx` returns `RPC_E_CHANGED_MODE`.
+fn on_shell_thread<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    std::thread::Builder::new()
+        .name("nexa-shell-action".into())
+        .spawn(work)
+        .map_err(|_| "Cannot start the Windows Shell thread")?
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
 pub(super) fn prepare(path: &Path) -> Result<AgileReference<StorageFile>, String> {
+    let path = path.to_path_buf();
+
+    on_shell_thread(move || prepare_in_apartment(&path))
+}
+
+pub(super) fn open(path: &Path, reveal: bool) -> Result<(), String> {
+    let path = path.to_path_buf();
+
+    on_shell_thread(move || open_in_apartment(&path, reveal))
+}
+
+fn prepare_in_apartment(path: &Path) -> Result<AgileReference<StorageFile>, String> {
     let _apartment = crate::windows_com::Apartment::initialize()
         .map_err(|_| "Cannot initialize Windows sharing")?;
     let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(
@@ -28,7 +54,7 @@ pub(super) fn prepare(path: &Path) -> Result<AgileReference<StorageFile>, String
     AgileReference::new(&file).map_err(|_| "Cannot marshal shared file".into())
 }
 
-pub(super) fn open(path: &Path, reveal: bool) -> Result<(), String> {
+fn open_in_apartment(path: &Path, reveal: bool) -> Result<(), String> {
     use std::os::windows::ffi::OsStrExt;
     use windows::{
         Win32::UI::{
@@ -132,4 +158,32 @@ pub(super) fn show(
 
     tracing::info!("Windows share sheet opened");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
+
+    use super::on_shell_thread;
+
+    #[test]
+    fn shell_work_enters_an_apartment_from_a_multithreaded_caller() {
+        std::thread::spawn(|| {
+            // SAFETY: balanced below on this same thread.
+            unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
+                .ok()
+                .unwrap();
+
+            let result = on_shell_thread(|| {
+                crate::windows_com::Apartment::initialize()
+                    .map(drop)
+                    .map_err(|error| error.to_string())
+            });
+
+            unsafe { CoUninitialize() };
+            assert_eq!(result, Ok(()));
+        })
+        .join()
+        .unwrap();
+    }
 }
