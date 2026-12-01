@@ -1047,6 +1047,7 @@
   "Подготовка выбранных файлов…": "Preparing selected files…",
   "В полном экране: Влево / Вправо — перемотка на 5 секунд; Вверх / Вниз — громкость с шагом 5%. На паузе панель видима постоянно, после перемотки, изменения громкости или движения мыши — ненадолго.": "In fullscreen: Left / Right seek by 5 seconds; Up / Down change volume by 5%. Controls remain visible while paused and briefly after seeking, changing volume or moving the pointer.",
   "Повтор видео (R)": "Repeat video (R)",
+  "Скорость воспроизведения": "Playback speed",
   "Данные движка alhazen. Недоступные измерения отмечены знаком —. Частота физического отображения монитором не измеряется.": "alhazen engine data. Unavailable measurements show —. Physical monitor presentation rate is not measured.",
   "Язык и тема применяются после сохранения и действуют до закрытия приложения.": "Language and theme apply after saving and last until the application closes.",
   "Язык и тема применены в текущем сеансе.": "Language and theme applied to this session."

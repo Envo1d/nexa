@@ -76,6 +76,7 @@ const ICONS: &[(&str, &[u8])] = &[
     icon!("pause"),
     icon!("pen-tool"),
     icon!("play"),
+    icon!("playback-speed"),
     icon!("player-fullscreen"),
     icon!("player-fullscreen-exit"),
     icon!("plus"),

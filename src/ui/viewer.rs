@@ -8,6 +8,7 @@ use super::Gallery;
 
 mod panels;
 mod presentation;
+mod speed;
 mod video;
 
 const UNSUPPORTED: &str = "Этот формат или кодек не поддерживается просмотрщиком Nexa. Откройте файл во внешней программе.";
@@ -46,6 +47,8 @@ pub(super) struct Viewer {
     /// When the latest seek was requested; cleared by its first frame.
     seek_started: Option<Instant>,
     volume_drag: bool,
+    speed_open: bool,
+    speed_bounds: gpui::Bounds<gpui::Pixels>,
     subscriptions: Vec<Subscription>,
     tag_focused: bool,
     tag_active: Option<usize>,
@@ -100,6 +103,8 @@ impl Viewer {
             seeking: false,
             seek_started: None,
             volume_drag: false,
+            speed_open: false,
+            speed_bounds: Default::default(),
             subscriptions: Vec::new(),
             tag_focused: false,
             tag_active: None,
@@ -219,6 +224,7 @@ impl Gallery {
         self.viewer_state.loading = true;
         self.viewer_state.repeat = false;
         self.viewer_state.diagnostics = false;
+        self.viewer_state.speed_open = false;
         self.viewer_state.controls_until = Instant::now() + Duration::from_secs(2);
         self.viewer_state
             .tag_input
@@ -365,6 +371,7 @@ impl Gallery {
         self.viewer_state.subscriptions.clear();
         self.viewer_state.generation += 1;
         self.viewer_state.panel = None;
+        self.viewer_state.speed_open = false;
         if self.viewer_state.fullscreen && window.is_fullscreen() {
             window.toggle_fullscreen();
         }

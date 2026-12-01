@@ -138,6 +138,7 @@ fn application_icon_paths_resolve() {
         "pause",
         "pen-tool",
         "play",
+        "playback-speed",
         "player-fullscreen",
         "player-fullscreen-exit",
         "repeat",
