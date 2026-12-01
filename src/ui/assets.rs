@@ -1,194 +1,110 @@
 use std::borrow::Cow;
+use std::io;
 
 use gpui::{AssetSource, SharedString};
 
-// Supplemental variants from the original Tauri Lucide version, omitted by
-// gpui-component 0.5.1's default set. No locally redrawn icon geometry.
-const SUPPLEMENTAL: &[(&str, &[u8])] = &[
-    (
-        "icons/arrow-up-down.svg",
-        include_bytes!("../../assets/icons/arrow-up-down.svg"),
-    ),
-    (
-        "icons/player-fullscreen.svg",
-        include_bytes!("../../assets/icons/player-fullscreen.svg"),
-    ),
-    (
-        "icons/player-fullscreen-exit.svg",
-        include_bytes!("../../assets/icons/player-fullscreen-exit.svg"),
-    ),
-    (
-        "icons/viewer-heart-filled.svg",
-        include_bytes!("../../assets/icons/viewer-heart-filled.svg"),
-    ),
-    (
-        "icons/keyboard.svg",
-        include_bytes!("../../assets/icons/keyboard.svg"),
-    ),
-    (
-        "icons/external-link.svg",
-        include_bytes!("../../assets/icons/external-link.svg"),
-    ),
-    (
-        "icons/play.svg",
-        include_bytes!("../../assets/icons/play.svg"),
-    ),
-    (
-        "icons/pause.svg",
-        include_bytes!("../../assets/icons/pause.svg"),
-    ),
-    (
-        "icons/repeat.svg",
-        include_bytes!("../../assets/icons/repeat.svg"),
-    ),
-    (
-        "icons/volume-2.svg",
-        include_bytes!("../../assets/icons/volume-2.svg"),
-    ),
-    (
-        "icons/volume-x.svg",
-        include_bytes!("../../assets/icons/volume-x.svg"),
-    ),
-    (
-        "icons/maximize.svg",
-        include_bytes!("../../assets/icons/maximize.svg"),
-    ),
-    (
-        "icons/minimize.svg",
-        include_bytes!("../../assets/icons/minimize.svg"),
-    ),
-    (
-        "icons/arrow-left.svg",
-        include_bytes!("../../assets/icons/arrow-left.svg"),
-    ),
-    (
-        "icons/arrow-up.svg",
-        include_bytes!("../../assets/icons/arrow-up.svg"),
-    ),
-    (
-        "icons/download.svg",
-        include_bytes!("../../assets/icons/download.svg"),
-    ),
-    (
-        "icons/arrow-right.svg",
-        include_bytes!("../../assets/icons/arrow-right.svg"),
-    ),
-    (
-        "icons/plus.svg",
-        include_bytes!("../../assets/icons/plus.svg"),
-    ),
-    (
-        "icons/minus.svg",
-        include_bytes!("../../assets/icons/minus.svg"),
-    ),
-    (
-        "icons/check.svg",
-        include_bytes!("../../assets/icons/check.svg"),
-    ),
-    (
-        "icons/file-text.svg",
-        include_bytes!("../../assets/icons/file-text.svg"),
-    ),
-    (
-        "icons/database.svg",
-        include_bytes!("../../assets/icons/database.svg"),
-    ),
-    (
-        "icons/folder-input.svg",
-        include_bytes!("../../assets/icons/folder-input.svg"),
-    ),
-    (
-        "icons/git-branch.svg",
-        include_bytes!("../../assets/icons/git-branch.svg"),
-    ),
-    (
-        "icons/circle-check.svg",
-        include_bytes!("../../assets/icons/circle-check.svg"),
-    ),
-    (
-        "icons/trash-2.svg",
-        include_bytes!("../../assets/icons/trash-2.svg"),
-    ),
-    (
-        "icons/copyright.svg",
-        include_bytes!("../../assets/icons/copyright.svg"),
-    ),
-    (
-        "icons/pen-tool.svg",
-        include_bytes!("../../assets/icons/pen-tool.svg"),
-    ),
-    (
-        "icons/nav-menu.svg",
-        include_bytes!("../../assets/icons/nav-menu.svg"),
-    ),
-    (
-        "icons/nav-star.svg",
-        include_bytes!("../../assets/icons/nav-star.svg"),
-    ),
-    (
-        "icons/nav-settings.svg",
-        include_bytes!("../../assets/icons/nav-settings.svg"),
-    ),
-    (
-        "icons/share-2.svg",
-        include_bytes!("../../assets/icons/share-2.svg"),
-    ),
-    (
-        "icons/clock.svg",
-        include_bytes!("../../assets/icons/clock.svg"),
-    ),
-    (
-        "icons/film.svg",
-        include_bytes!("../../assets/icons/film.svg"),
-    ),
-    (
-        "icons/scan.svg",
-        include_bytes!("../../assets/icons/scan.svg"),
-    ),
-    (
-        "icons/square.svg",
-        include_bytes!("../../assets/icons/square.svg"),
-    ),
-    (
-        "icons/tag.svg",
-        include_bytes!("../../assets/icons/tag.svg"),
-    ),
-    (
-        "icons/circle-alert.svg",
-        include_bytes!("../../assets/icons/circle-alert.svg"),
-    ),
-    (
-        "icons/loader-circle.svg",
-        include_bytes!("../../assets/icons/loader-circle.svg"),
-    ),
-    (
-        "icons/files.svg",
-        include_bytes!("../../assets/icons/files.svg"),
-    ),
-    (
-        "icons/video.svg",
-        include_bytes!("../../assets/icons/video.svg"),
-    ),
-    (
-        "icons/image.svg",
-        include_bytes!("../../assets/icons/image.svg"),
-    ),
-    (
-        "icons/layout-grid.svg",
-        include_bytes!("../../assets/icons/layout-grid.svg"),
-    ),
-    (
-        "icons/list.svg",
-        include_bytes!("../../assets/icons/list.svg"),
-    ),
-    (
-        "icons/rotate-ccw.svg",
-        include_bytes!("../../assets/icons/rotate-ccw.svg"),
-    ),
-    (
-        "icons/user-round.svg",
-        include_bytes!("../../assets/icons/user-round.svg"),
-    ),
+/// Embeds one original glyph from `assets/icons/` under the `icons/` path that
+/// `gpui_component::IconName::path` and `Icon::path` resolve.
+macro_rules! icon {
+    ($name:literal) => {
+        (
+            concat!("icons/", $name, ".svg"),
+            include_bytes!(concat!("../../assets/icons/", $name, ".svg")) as &[u8],
+        )
+    };
+}
+
+// Nexa's own icon set: every glyph the application and the gpui-component
+// widgets it uses request. No third-party icon bundle is embedded.
+const ICONS: &[(&str, &[u8])] = &[
+    icon!("arrow-left"),
+    icon!("arrow-right"),
+    icon!("arrow-up"),
+    icon!("arrow-up-down"),
+    icon!("asterisk"),
+    icon!("calendar"),
+    icon!("case-sensitive"),
+    icon!("check"),
+    icon!("chevron-down"),
+    icon!("chevron-left"),
+    icon!("chevron-right"),
+    icon!("chevron-up"),
+    icon!("chevrons-up-down"),
+    icon!("circle-alert"),
+    icon!("circle-check"),
+    icon!("circle-x"),
+    icon!("clock"),
+    icon!("close"),
+    icon!("copy"),
+    icon!("copyright"),
+    icon!("database"),
+    icon!("download"),
+    icon!("ellipsis"),
+    icon!("external-link"),
+    icon!("eye"),
+    icon!("file-text"),
+    icon!("files"),
+    icon!("film"),
+    icon!("folder"),
+    icon!("folder-input"),
+    icon!("git-branch"),
+    icon!("heart"),
+    icon!("image"),
+    icon!("inbox"),
+    icon!("info"),
+    icon!("inspector"),
+    icon!("keyboard"),
+    icon!("layout-grid"),
+    icon!("list"),
+    icon!("loader"),
+    icon!("loader-circle"),
+    icon!("maximize"),
+    icon!("menu"),
+    icon!("minimize"),
+    icon!("minus"),
+    icon!("nav-menu"),
+    icon!("nav-settings"),
+    icon!("nav-star"),
+    icon!("panel-bottom"),
+    icon!("panel-bottom-open"),
+    icon!("panel-left"),
+    icon!("panel-left-close"),
+    icon!("panel-left-open"),
+    icon!("panel-right"),
+    icon!("panel-right-close"),
+    icon!("panel-right-open"),
+    icon!("pause"),
+    icon!("pen-tool"),
+    icon!("play"),
+    icon!("player-fullscreen"),
+    icon!("player-fullscreen-exit"),
+    icon!("plus"),
+    icon!("repeat"),
+    icon!("replace"),
+    icon!("resize-corner"),
+    icon!("rotate-ccw"),
+    icon!("scan"),
+    icon!("search"),
+    icon!("settings"),
+    icon!("share-2"),
+    icon!("sort-ascending"),
+    icon!("sort-descending"),
+    icon!("square"),
+    icon!("star"),
+    icon!("tag"),
+    icon!("trash-2"),
+    icon!("triangle-alert"),
+    icon!("undo-2"),
+    icon!("user"),
+    icon!("user-round"),
+    icon!("video"),
+    icon!("viewer-heart-filled"),
+    icon!("volume-2"),
+    icon!("volume-x"),
+    icon!("window-close"),
+    icon!("window-maximize"),
+    icon!("window-minimize"),
+    icon!("window-restore"),
 ];
 
 /// Embedded application icon for `img(...)`; the installed executable needs no
@@ -201,27 +117,29 @@ pub(crate) struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
-        let embedded = SUPPLEMENTAL
-            .iter()
-            .chain(IMAGES)
-            .find(|(name, _)| *name == path);
-
-        if let Some((_, bytes)) = embedded {
-            return Ok(Some(Cow::Borrowed(bytes)));
+        if path.is_empty() {
+            return Ok(None);
         }
 
-        gpui_component_assets::Assets.load(path)
+        let embedded = ICONS.iter().chain(IMAGES).find(|(name, _)| *name == path);
+
+        match embedded {
+            Some((_, bytes)) => Ok(Some(Cow::Borrowed(bytes))),
+            None => Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("could not find asset at path \"{path}\""),
+            )
+            .into()),
+        }
     }
 
     fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
-        let mut assets = gpui_component_assets::Assets.list(path)?;
-        assets.extend(
-            SUPPLEMENTAL
-                .iter()
-                .chain(IMAGES)
-                .filter(|(name, _)| name.starts_with(path))
-                .map(|(name, _)| SharedString::from(*name)),
-        );
+        let assets = ICONS
+            .iter()
+            .chain(IMAGES)
+            .filter(|(name, _)| name.starts_with(path))
+            .map(|(name, _)| SharedString::from(*name))
+            .collect();
 
         Ok(assets)
     }

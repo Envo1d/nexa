@@ -88,4 +88,4 @@ Report bugs and request features through **[GitHub Issues](https://github.com/En
 
 ## License
 
-Nexa is distributed under the **[MIT License](LICENSE)**. Copyright (c) 2026 Envo1d. Bundled icons: [LICENSE-icons](LICENSE-icons). Video playback: [NOTICE-alhazen](NOTICE-alhazen).
+Nexa is distributed under the **[MIT License](LICENSE)**. Copyright (c) 2026 Envo1d. Video playback: [NOTICE-alhazen](NOTICE-alhazen).

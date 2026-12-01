@@ -598,6 +598,9 @@ impl Gallery {
             "reset",
             false,
         )
+        // Same box as the Main sidebar's reset button (`filters.rs`).
+        .h(px(32.0))
+        .py_0()
         .justify_center()
         .text_size(px(11.0))
         .on_click(cx.listener(|this, _, window, cx| {
@@ -665,9 +668,11 @@ impl Gallery {
                             cx,
                         )
                         .w_full()
+                        // 32px like the Main reset button; grows only when a
+                        // narrow sidebar wraps the label.
                         .h_auto()
                         .min_h(px(32.0))
-                        .py(px(8.0))
+                        .py_0()
                         .whitespace_normal(),
                     )
                     .child(reset),
