@@ -23,6 +23,7 @@ mod filters;
 mod health;
 mod layout;
 mod library;
+mod metadata_options;
 mod modal_backdrop;
 mod motion;
 mod search_suggestions;
@@ -100,6 +101,9 @@ pub(super) struct Gallery {
     library_has_more: bool,
     library_type_counts: [usize; 3],
     library_loading: bool,
+    /// The running page load was started by a workspace switch, so the cached
+    /// collection stays on screen without any loading presentation.
+    quiet_reload: bool,
     library_appending: bool,
     library_error: Option<String>,
     library_generation: u64,
@@ -363,6 +367,7 @@ impl Gallery {
             library_has_more,
             library_type_counts: type_counts,
             library_loading: false,
+            quiet_reload: false,
             library_appending: false,
             library_error: None,
             library_generation: 0,
@@ -420,22 +425,11 @@ impl Gallery {
     }
 
     fn refresh_search_catalog(&mut self) {
-        self.search_suggestions.catalog = crate::taxonomy::Catalog::default();
-        if !self.stage {
-            if let Some(dictionary) = &self.library_dictionary {
-                self.search_suggestions
-                    .catalog
-                    .seed(dictionary.suggestions());
-            } else {
-                self.search_suggestions.catalog.refresh(self.entries.iter());
-            }
-            if !self.native_catalog {
-                self.search_suggestions
-                    .catalog
-                    .records
-                    .extend(self.taxonomy.catalog.records.iter().cloned());
-            }
-        }
+        self.search_suggestions.catalog = if self.stage {
+            crate::taxonomy::Catalog::default()
+        } else {
+            self.suggestion_catalog()
+        };
     }
 
     fn collection_query(&self) -> String {

@@ -342,9 +342,10 @@ impl Gallery {
                     .trim()
                     .is_empty()
                 && self
-                    .tag_counts
+                    .known_metadata()
+                    .tags
                     .iter()
-                    .any(|(tag, _)| !self.entries[index].tags.contains(tag));
+                    .any(|tag| !self.entries[index].tags.contains(tag));
             if show_suggestions {
                 body = body.child(self.viewer_tag_suggestions(cx));
             }

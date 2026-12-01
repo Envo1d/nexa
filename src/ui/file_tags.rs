@@ -103,18 +103,14 @@ impl Gallery {
 
     fn file_tag_matches(&self, cx: &Context<Self>) -> Vec<String> {
         let editor = self.tag_editor.as_ref().unwrap();
-        let query = crate::naming::name_key(editor.query.read(cx).value().trim());
-        let mut options = self
-            .tag_counts
-            .iter()
-            .map(|(tag, _)| tag.clone())
-            .collect::<Vec<_>>();
-        options.sort_by(|a, b| crate::naming::compare_names(a, b));
-        options.dedup_by(|a, b| crate::naming::name_key(a) == crate::naming::name_key(b));
-        options.retain(|tag| crate::naming::name_key(tag).contains(&query));
-        options.sort_by_key(|tag| usize::from(!crate::naming::name_key(tag).starts_with(&query)));
-        options.truncate(30);
-        options
+        let query = editor.query.read(cx).value();
+
+        super::metadata_options::name_options(
+            &self.known_metadata().tags,
+            &editor.draft,
+            query.trim(),
+            30,
+        )
     }
 
     fn add_file_tag(&mut self, value: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
@@ -192,6 +188,7 @@ impl Gallery {
                 match result {
                     Ok(()) => {
                         this.finish_file_tags(window, cx);
+                        this.refresh_dictionary(cx);
                         this.refresh_library_after_write(cx);
                     }
                     Err(error) => {

@@ -1,7 +1,8 @@
 use gpui::{AppContext, Context, Entity, Focusable, Window};
 use gpui_component::input::{InputEvent, InputState};
 
-use super::Gallery;
+use super::{Gallery, metadata_options::ranked};
+use crate::naming::name_key;
 
 #[derive(Clone, Default, Debug, PartialEq)]
 struct Metadata {
@@ -843,32 +844,40 @@ impl Gallery {
             &e.queries[field]
         }
         .read(cx)
-        .value()
-        .to_lowercase();
-        if query.trim().is_empty() {
+        .value();
+        let query = query.trim();
+        if query.is_empty() {
             return vec![];
         }
         // The reference manager receives the explicit catalog, not the wizard's
         // library-derived fallback. The isolated demo has no explicit catalog.
         let catalog = &self.distribution.as_ref().unwrap().preset_state.catalog[field];
-        let mut options: Vec<String> = catalog
-            .iter()
-            .filter(|s| {
-                let character_allowed = field != 2
-                    || e.metadata.values[0]
-                        .iter()
-                        .any(|c| super::metadata::belongs_to(s, c));
-                let unselected = field == 3
-                    || !e.metadata.values[field]
-                        .iter()
-                        .any(|selected| selected.eq_ignore_ascii_case(s));
-                character_allowed && unselected && s.to_lowercase().contains(query.trim())
-            })
-            .cloned()
-            .collect();
-        options.sort_by_key(|s| !s.to_lowercase().starts_with(query.trim()));
-        options.truncate(30);
-        options
+        let candidates = catalog.iter().filter(|value| {
+            let character_allowed = field != 2
+                || e.metadata.values[0]
+                    .iter()
+                    .any(|copyright| super::metadata::belongs_to(value, copyright));
+            let selected = field != 3
+                && e.metadata.values[field]
+                    .iter()
+                    .any(|selected| name_key(selected) == name_key(value));
+
+            character_allowed && !selected
+        });
+
+        // A character is searched by its name, not by its copyright suffix.
+        ranked(candidates, query, |value| {
+            let name = (field == 2)
+                .then(|| super::metadata::character_parts(value, &e.metadata.values[0]))
+                .flatten()
+                .map(|(name, _)| name);
+
+            name.unwrap_or(value.as_str())
+        })
+        .into_iter()
+        .take(30)
+        .cloned()
+        .collect()
     }
 
     fn preset_add(
@@ -998,14 +1007,7 @@ fn limited_name(value: &str) -> String {
 }
 
 fn matching_presets<'a>(entries: &'a [Preset], query: &str) -> Vec<&'a Preset> {
-    let query = query.trim().to_lowercase();
-    let mut matches: Vec<_> = entries
-        .iter()
-        .filter(|p| p.name.to_lowercase().contains(&query))
-        .collect();
-    matches.sort_by_key(|p| !p.name.to_lowercase().starts_with(&query));
-
-    matches
+    ranked(entries, query.trim(), |preset| preset.name.as_str())
 }
 
 mod presentation;

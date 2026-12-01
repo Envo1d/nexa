@@ -188,6 +188,11 @@ impl Snapshot {
     }
 }
 
+/// Reads the complete dictionary used by metadata suggestions.
+pub(crate) fn load_dictionary(paths: &Paths) -> Result<Dictionary, String> {
+    Dictionary::load(&open_read(paths)?)
+}
+
 /// Loads the active-mode catalog after `database::prepare` created or
 /// migrated it. A failure is shown as an empty catalog with its error.
 pub(crate) fn load(mode: Mode, paths: &Paths, config: &Config) -> Snapshot {

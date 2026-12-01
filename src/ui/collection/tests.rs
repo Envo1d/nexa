@@ -1,4 +1,6 @@
-use super::{first_visible_position, preserved_scroll_row};
+use std::path::{Path, PathBuf};
+
+use super::{first_visible_position, moved_anchor_row, preserved_scroll_row};
 
 #[test]
 fn first_visible_position_converts_pixel_offset_to_grid_position() {
@@ -42,4 +44,20 @@ fn preserved_scroll_row_uses_the_first_survivor_or_nearest_predecessor() {
         preserved_scroll_row(&previous, &next, -300.0, 1, 100.0),
         Some(1)
     );
+}
+
+#[test]
+fn reload_scrolls_only_when_the_first_visible_record_moved() {
+    let paths = [
+        Path::new("a"),
+        Path::new("b"),
+        Path::new("c"),
+        Path::new("d"),
+    ];
+    let anchor = |name: &str, position| Some((PathBuf::from(name), position));
+
+    assert_eq!(moved_anchor_row(paths, anchor("c", 2), 2), None);
+    assert_eq!(moved_anchor_row(paths, anchor("d", 2), 2), Some(1));
+    assert_eq!(moved_anchor_row(paths, anchor("missing", 0), 2), None);
+    assert_eq!(moved_anchor_row(paths, None, 2), None);
 }

@@ -257,11 +257,7 @@ impl Gallery {
                 },
             );
             let focus = cx.focus_handle();
-            let mut catalog = crate::taxonomy::Catalog::default();
-            catalog.refresh(self.inactive_workspace.entries.iter());
-            catalog
-                .records
-                .extend(self.taxonomy.catalog.records.iter().cloned());
+            let catalog = self.suggestion_catalog();
             let source =
                 (action == Action::Replace).then(|| Choice::demo(self.entries[indices[0]].clone()));
             self.file_operation = Some(Draft {
