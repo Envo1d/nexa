@@ -10,7 +10,7 @@ gpui = { version = "=0.2.2", default-features = false, features = ["windows-mani
 gpui-component = { version = "=0.5.1", default-features = false }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "tiff", "avif"] }
 webp = { version = "0.3.1", default-features = false }
-sha2 = "0.11.1"
+sha2 = "0.11.3"
 async-channel = "2.5.0"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
@@ -20,10 +20,10 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tempfile = "3.27"
 chrono = "=0.4.45"
 caseless = "=0.2.2"
-unicode-normalization = "=0.1.25"
+unicode-normalization = "=0.1.26"
 raw-window-handle = "0.6.2"
 windows-collections = "0.3.2"
-alhazen-gpui = { version = "=0.7.1", default-features = false, features = [
+alhazen-gpui = { version = "=0.7.3", default-features = false, features = [
     "native",
     "media-foundation",
     "audio-output",
@@ -31,11 +31,11 @@ alhazen-gpui = { version = "=0.7.1", default-features = false, features = [
     "native-mp3",
 ] }
 directories = "6.0.0"
-rusqlite = { version = "0.40.2", features = ["bundled", "collation"] }
+rusqlite = { version = "0.43.0", features = ["bundled", "collation"] }
 velopack = { version = "=1.2.161", features = ["public-utils"] }
 base64 = "0.23.1"
 minisign-verify = "0.3.0"
-minisign = "=0.9.1"
+minisign = "=0.10.0"
 
 [dev-dependencies]
 resvg = { version = "=0.45.1", default-features = false }
