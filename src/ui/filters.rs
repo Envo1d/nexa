@@ -1,4 +1,4 @@
-use gpui::{Context, Div, FontWeight, Stateful, Window, div, prelude::*, px};
+use gpui::{Context, Div, Stateful, Window, div, prelude::*, px};
 use gpui_component::scroll::{Scrollbar, ScrollbarShow};
 
 use super::{ACCENT, Gallery, LINE, MUTED, SURFACE, shell::control};
@@ -302,9 +302,6 @@ impl Gallery {
                         .py_0()
                         .justify_center()
                         .text_size(px(11.0))
-                        .font_weight(FontWeight::MEDIUM)
-                        .rounded(px(6.0))
-                        .bg(rgb(0x1a1827))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.reset_filters(window, cx);
                         })),

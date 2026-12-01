@@ -1,44 +1,28 @@
-# Supplemental Lucide Icons
+# Nexa Icons
 
-The application uses `gpui-component::Icon` and `IconName` with the official
-`gpui-component-assets = 0.5.1` resource bundle. These files provide only
-reference variants absent from that release's default icon set:
+Every SVG glyph in this folder is an original Nexa drawing. The application
+embeds them through `src/ui/assets.rs`; no third-party icon bundle is shipped.
 
-- `tag.svg`
-- `circle-alert.svg`
-- `files.svg`
-- `video.svg`
-- `image.svg`
-- `layout-grid.svg`
-- `list.svg`
-- `rotate-ccw.svg`
-- `user-round.svg`
-- `clock.svg`
-- `film.svg`
-- `scan.svg`
-- `square.svg`
-- `share-2.svg`
-- `copyright.svg`
-- `pen-tool.svg`
-- `trash-2.svg`
-- `nav-menu.svg`, `nav-star.svg`, `nav-settings.svg`: sidebar-specific reference variants
+## Style
 
-Geometry was extracted without redrawing from the exported `__iconData.node`
-values in `@lucide/vue` 1.52.0, the exact version in the reference
-`package-lock.json`. The downloaded package's SHA-512 integrity was checked
-against that lockfile. Vue-only node keys were omitted; 24x24 viewBox,
-currentColor, 2-pixel stroke, round caps/joins and all original geometric
-attributes are preserved. See [the upstream license](../../LICENSE-icons).
+- 24x24 `viewBox`, `currentColor`, 2-pixel stroke, round caps and joins.
+- Live area 3–21; outline circles use `r=9`, containers use 2.5–3 corner radii.
+- Dots and small markers are filled circles; the play/pause transport controls
+  and `viewer-heart-filled` are solid.
+- Spinners (`loader`, `loader-circle`) are symmetric around the center so they
+  can be rotated in place.
 
-The Rust asset provider embeds these files and delegates all other resource
-paths to `gpui-component-assets`. Its tests parse and rasterize both sets with
-resvg 0.45.1, the renderer version already used by the pinned GPUI release,
-and assert nonempty alpha coverage. There are no runtime icon downloads or
-frontend/package-install requirements.
+## Coverage
 
-PLAN-376 (2026-11-05) adds keyboard/external/playback/volume/repeat/fullscreen icons extracted from the same installed @lucide/vue __iconData.node export. player-fullscreen and player-fullscreen-exit avoid collisions with native window-control icon names. viewer-heart-filled uses the reference heart geometry with currentColor fill for the favorite state.
+The set provides the paths of every `gpui_component::IconName` variant that the
+gpui-component 0.5.1 widgets or the application request (for example
+`chevron-down`, `window-close`, `panel-left-open`), plus the application's own
+names (`nav-*`, `player-fullscreen*`, `viewer-heart-filled`, `folder-input`,
+...). Before using another `IconName` variant, add its SVG here and list it in
+`assets.rs`; the asset tests fail when a file is not embedded or an embedded
+file does not render.
 
-`loader-circle.svg` (toast spinner) uses the `LoaderCircle` node from the same `@lucide/vue` export.
-
-2026-11-29: `arrow-up.svg` (Lucide ArrowUp, the reference `up` icon for the back-to-top and order buttons) was added for parity; the `staging` icon now uses the existing `folder-input.svg` (Lucide FolderInput) instead of the bundled Inbox.
-2026-11-29: `download.svg` (Lucide Download) was added for the reference update-available toast icon.
+`nav-menu`, `nav-star` and `nav-settings` currently share their geometry with
+`menu`, `star` and `settings`; `player-fullscreen*` share theirs with
+`maximize`/`minimize`. They stay separate files so sidebar and player glyphs
+can diverge without touching widget icons.
