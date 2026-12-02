@@ -20,6 +20,8 @@ const STEPS: [&str; 6] = [
 ];
 
 const SUGGESTION_LIMIT: usize = 30;
+/// Five 36.25px rows plus 5px padding and a 1px border on each side.
+const ARTIST_SUGGESTIONS_MAX_HEIGHT: f32 = 5. * 36.25 + 12.;
 
 pub(super) struct Wizard {
     editing: bool,
@@ -1235,7 +1237,7 @@ impl Gallery {
             steps = steps.child(
                 motion::button(("wizard-step", i))
                     .keyboard_focus(!w.done)
-                    .focus_ring(rgb(SURFACE))
+                    .quiet_focus()
                     .cursor_pointer()
                     .relative()
                     .flex()
@@ -1525,7 +1527,7 @@ impl Gallery {
                     })
                     .when(w.queue.len() > 1 && !w.done && !w.editing, |d| {
                         d.child(
-                            motion::button("wizard-retain").keyboard_focus(true).focus_ring(rgb(SURFACE)).cursor_pointer()
+                            motion::button("wizard-retain").keyboard_focus(true).quiet_focus().cursor_pointer()
                             .mx(px(22.)).py_3().border_t_1().border_color(rgb(LINE)).flex().items_center().justify_between().gap_4().flex_shrink_0()
                             .child(div().flex_1().text_size(px(13.)).line_height(px(16.)).child(nexa_util::i18n::text("Сохранять введённые сведения между файлами"))
                                 .child(div().mt_1().text_size(px(11.)).text_color(rgb(MUTED)).child(nexa_util::i18n::text("Произведения, автор, персонажи, теги и название видео"))))
@@ -1885,11 +1887,13 @@ impl Gallery {
             );
             field = field.child(popup);
         } else if focused && !options.is_empty() && !disabled {
+            // Artist suggestions open below the input; tag-like fields keep them above.
             let mut popup = div()
                 .absolute()
                 .left_0()
                 .right_0()
-                .bottom(px(46.))
+                .when(artist, |d| d.top(px(44.)))
+                .when(!artist, |d| d.bottom(px(46.)))
                 .p(px(5.))
                 .bg(rgb(0x1a1827))
                 .border_1()
@@ -1898,7 +1902,11 @@ impl Gallery {
                 .shadow_lg()
                 .flex()
                 .flex_col()
-                .max_h(px(220.))
+                .max_h(px(if artist {
+                    ARTIST_SUGGESTIONS_MAX_HEIGHT
+                } else {
+                    220.
+                }))
                 .id("wizard-suggestions")
                 .overflow_y_scroll()
                 .track_scroll(&w.suggestion_scroll)
@@ -1933,7 +1941,12 @@ impl Gallery {
                         })),
                 );
             }
-            field = field.child(popup);
+            // Opening below the input overlaps later siblings, so paint the artist list late.
+            field = if artist {
+                field.child(gpui::deferred(popup).with_priority(1))
+            } else {
+                field.child(popup)
+            };
         }
         field
     }
