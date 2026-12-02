@@ -4028,17 +4028,120 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 name = "nexa"
 version = "3.1.2"
 dependencies = [
+ "gpui",
+ "gpui-component",
+ "nexa-appearance",
+ "nexa-catalog",
+ "nexa-platform",
+ "nexa-ui",
+ "nexa-updater",
+ "nexa-util",
+ "raw-window-handle",
+ "tracing",
+ "velopack",
+ "winresource",
+]
+
+[[package]]
+name = "nexa-appearance"
+version = "0.0.0"
+dependencies = [
+ "gpui",
+ "gpui-component",
+ "serde_json",
+]
+
+[[package]]
+name = "nexa-catalog"
+version = "0.0.0"
+dependencies = [
+ "chrono",
+ "image",
+ "nexa-platform",
+ "nexa-util",
+ "rusqlite",
+ "serde",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "nexa-library"
+version = "0.0.0"
+dependencies = [
+ "async-channel 2.5.0",
+ "gpui",
+ "image",
+ "nexa-catalog",
+ "nexa-media",
+ "nexa-platform",
+ "nexa-util",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "tracing",
+ "unicode-normalization",
+ "windows 0.62.2",
+]
+
+[[package]]
+name = "nexa-media"
+version = "0.0.0"
+dependencies = [
+ "image",
+ "nexa-platform",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "webp",
+ "windows 0.62.2",
+]
+
+[[package]]
+name = "nexa-platform"
+version = "0.0.0"
+dependencies = [
+ "directories",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "tracing-subscriber",
+ "windows 0.62.2",
+]
+
+[[package]]
+name = "nexa-sign"
+version = "0.0.0"
+dependencies = [
+ "base64 0.23.1",
+ "minisign",
+ "minisign-verify",
+ "tempfile",
+]
+
+[[package]]
+name = "nexa-ui"
+version = "0.0.0"
+dependencies = [
  "alhazen-gpui",
  "async-channel 2.5.0",
- "base64 0.23.1",
- "caseless",
  "chrono",
- "directories",
  "gpui",
  "gpui-component",
  "image",
- "minisign",
- "minisign-verify",
+ "nexa-appearance",
+ "nexa-catalog",
+ "nexa-library",
+ "nexa-media",
+ "nexa-platform",
+ "nexa-updater",
+ "nexa-util",
  "raw-window-handle",
  "resvg",
  "rusqlite",
@@ -4046,15 +4149,39 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "tempfile",
- "thiserror 2.0.21",
  "tracing",
- "tracing-subscriber",
  "unicode-normalization",
- "velopack",
- "webp",
  "windows 0.62.2",
  "windows-collections 0.3.2",
- "winresource",
+]
+
+[[package]]
+name = "nexa-updater"
+version = "0.0.0"
+dependencies = [
+ "base64 0.23.1",
+ "minisign-verify",
+ "nexa-platform",
+ "nexa-util",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "tracing",
+ "velopack",
+ "windows 0.62.2",
+]
+
+[[package]]
+name = "nexa-util"
+version = "0.0.0"
+dependencies = [
+ "caseless",
+ "gpui-component",
+ "serde_json",
+ "tracing",
+ "unicode-normalization",
+ "windows 0.62.2",
 ]
 
 [[package]]

@@ -1,45 +1,16 @@
 // Prevents an additional console window on Windows in release, like the reference.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod appearance;
-mod catalog;
-mod catalog_db;
-mod config;
-mod database;
-mod demo_assets;
-mod dialogs;
-mod disk_sync;
-mod duplicates;
-mod health;
-mod i18n;
-mod indexing;
-mod library_metadata;
-mod logging;
-mod media_files;
-#[allow(dead_code)]
-mod media_metadata;
-pub mod media_thumbnail;
-mod metadata_presets;
-mod naming;
-mod operations;
-#[allow(dead_code)]
-mod preview_cache;
-mod replacement;
-mod single_instance;
-mod taxonomy;
-mod thumbnails;
-mod ui;
-mod updater;
-mod window_state;
-#[cfg(windows)]
-mod windows_com;
-
 use std::{ffi::OsString, path::PathBuf};
 
 use gpui::{App, AppContext, Application, WindowOptions, px, size};
 use gpui_component::Root;
 
-use config::Mode;
+use nexa_appearance as appearance;
+use nexa_catalog::{catalog, catalog_db, database};
+use nexa_platform::{config, config::Mode, logging, single_instance};
+use nexa_ui::{self as ui, window_state};
+use nexa_util::i18n;
 
 const USAGE: &str =
     "Usage: nexa [--dev | --production | --demo] [--preview <local media files...>]";
@@ -106,7 +77,7 @@ fn main() {
 
         if arguments.next().as_deref() == Some(std::ffi::OsStr::new("--nexa-update-ui")) {
             if let Some(session) = arguments.next() {
-                updater::run_helper(session.into());
+                nexa_updater::run_helper(session.into(), ui::run_update_window);
             }
 
             return;
@@ -220,8 +191,14 @@ fn main() {
                 },
                 move |window, cx| {
                     let view = cx.new(|cx| {
-                        let mut gallery =
-                            ui::Gallery::new(window, cx, launch.mode, store, catalog_seed);
+                        let mut gallery = ui::Gallery::new(
+                            window,
+                            cx,
+                            env!("CARGO_PKG_VERSION"),
+                            launch.mode,
+                            store,
+                            catalog_seed,
+                        );
                         gallery.preview_local_files(launch.preview_paths, window, cx);
                         if !launch.demo {
                             gallery.auto_scan(cx);

@@ -1,11 +1,29 @@
 [package]
 name = "nexa"
 version = "3.1.2"
-edition = "2024"
+edition.workspace = true
 default-run = "nexa"
+publish.workspace = true
+
+[workspace]
+members = ["crates/*"]
+# Plain `cargo build` and `cargo test` cover every crate, including `nexa-sign`.
+default-members = [".", "crates/*"]
+
+[workspace.package]
+edition = "2024"
 publish = false
 
-[dependencies]
+[workspace.dependencies]
+nexa-appearance = { path = "crates/nexa-appearance" }
+nexa-catalog = { path = "crates/nexa-catalog" }
+nexa-library = { path = "crates/nexa-library" }
+nexa-media = { path = "crates/nexa-media" }
+nexa-platform = { path = "crates/nexa-platform" }
+nexa-ui = { path = "crates/nexa-ui" }
+nexa-updater = { path = "crates/nexa-updater" }
+nexa-util = { path = "crates/nexa-util" }
+
 gpui = { version = "=0.2.2", default-features = false, features = ["windows-manifest"] }
 gpui-component = { version = "=0.5.1", default-features = false }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "tiff", "avif"] }
@@ -36,17 +54,26 @@ velopack = { version = "=1.2.161", features = ["public-utils"] }
 base64 = "0.23.1"
 minisign-verify = "0.3.0"
 minisign = "=0.10.0"
-
-[dev-dependencies]
 resvg = { version = "=0.45.1", default-features = false }
-
-[target.'cfg(windows)'.dependencies]
+winresource = "0.1"
 windows = { version = "0.62.2", features = ["Win32_Globalization", "Storage_Streams", "Win32_UI_Shell_Common", "ApplicationModel_DataTransfer", "Storage", "Foundation", "Win32_Graphics_Gdi", "Win32_UI_Shell", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Storage_EnhancedStorage", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_Security", "Win32_System_SystemServices", "Win32_UI_Input_KeyboardAndMouse", "Graphics_Capture", "Graphics_DirectX_Direct3D11", "Win32_System_WinRT", "Win32_System_WinRT_Graphics_Capture", "Win32_System_WinRT_Direct3D11", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common"] }
 
+[dependencies]
+nexa-appearance.workspace = true
+nexa-catalog.workspace = true
+nexa-platform.workspace = true
+nexa-ui.workspace = true
+nexa-updater.workspace = true
+nexa-util.workspace = true
+
+gpui.workspace = true
+gpui-component.workspace = true
+raw-window-handle.workspace = true
+tracing.workspace = true
+velopack.workspace = true
+
 [target.'cfg(windows)'.build-dependencies]
-winresource = "0.1"
-
-
+winresource.workspace = true
 
 [profile.dev.package.rav1d]
 opt-level = 3

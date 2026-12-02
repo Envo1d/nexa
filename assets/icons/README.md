@@ -1,7 +1,7 @@
 # Nexa Icons
 
 Every SVG glyph in this folder is an original Nexa drawing. The application
-embeds them through `src/ui/assets.rs`; no third-party icon bundle is shipped.
+embeds them through `crates/nexa-ui/src/assets.rs`; no third-party icon bundle is shipped.
 
 ## Style
 
