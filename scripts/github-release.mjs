@@ -3,6 +3,8 @@ import { appendFileSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { cargoVersion } from "./cargo-version.mjs";
+
 // Adapted from the Tauri 2.x github-release.mjs for the GPUI application:
 // the version comes from Cargo.toml, artifacts from target/release/bundle and
 // NEXA_RELEASE_PRERELEASE=true publishes a pre-release that installed copies
@@ -12,10 +14,6 @@ const releaseNotes =
 
 const prereleaseNotes =
   "Test build. Installed copies do not update to pre-releases; install it with Nexa-win-x64-Setup.exe on a test machine. Settings, the catalog and media folders are kept.";
-
-export function cargoVersion(cargoToml) {
-  return cargoToml.match(/\[package\][\s\S]*?^version\s*=\s*"([^"]+)"/m)?.[1];
-}
 
 class ReleaseVersionUnavailableError extends Error {}
 

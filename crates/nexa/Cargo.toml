@@ -1,0 +1,23 @@
+[package]
+name = "nexa"
+version.workspace = true
+edition.workspace = true
+default-run = "nexa"
+publish.workspace = true
+
+[dependencies]
+nexa-appearance.workspace = true
+nexa-catalog.workspace = true
+nexa-platform.workspace = true
+nexa-ui.workspace = true
+nexa-updater.workspace = true
+nexa-util.workspace = true
+
+gpui.workspace = true
+gpui-component.workspace = true
+raw-window-handle.workspace = true
+tracing.workspace = true
+velopack.workspace = true
+
+[target.'cfg(windows)'.build-dependencies]
+winresource.workspace = true

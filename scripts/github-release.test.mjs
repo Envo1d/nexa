@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
+import { cargoVersion } from "./cargo-version.mjs";
 import {
-  cargoVersion,
   githubApi,
   inspectRelease,
   prepareRelease,
@@ -390,12 +390,21 @@ test("stable publication is marked latest and not a pre-release", async () => {
   assert.ok(edit.includes("--latest"));
 });
 
-test("reads the package version from Cargo.toml", () => {
+test("reads the workspace package version from Cargo.toml", () => {
   assert.equal(
     cargoVersion(
-      '[package]\nname = "nexa"\nversion = "2.17.0"\n\n[dependencies]\nfoo = { version = "1.0.0" }\n',
+      '[workspace]\nmembers = ["crates/*"]\n\n[workspace.package]\n# release\nversion = "2.17.0"\n\n[workspace.dependencies]\nfoo = { version = "1.0.0" }\n',
     ),
     "2.17.0",
   );
-  assert.equal(cargoVersion("[dependencies]\n"), undefined);
+  assert.equal(
+    cargoVersion('[workspace.package]\r\nversion = "2.17.1"\r\n'),
+    "2.17.1",
+  );
+  assert.equal(
+    cargoVersion(
+      '[workspace.package]\nedition = "2024"\n\n[package]\nversion = "1.0.0"\n',
+    ),
+    undefined,
+  );
 });

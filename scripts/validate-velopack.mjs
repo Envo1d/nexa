@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve, join } from "node:path";
 
+import { cargoVersion } from "./cargo-version.mjs";
 import { verifyUpdateSignature } from "./verify-update-signature.mjs";
 
 const directory = resolve(process.argv[2]);
@@ -11,9 +12,7 @@ const directory = resolve(process.argv[2]);
 // Cargo.toml is the release version source.
 const cargo = readFileSync(new URL("../Cargo.toml", import.meta.url), "utf8");
 
-const expectedVersion = cargo.match(
-  /\[package\][\s\S]*?^version\s*=\s*"([^"]+)"/m,
-)?.[1];
+const expectedVersion = cargoVersion(cargo);
 
 const feedBytes = readFileSync(join(directory, "releases.win-x64.json"));
 

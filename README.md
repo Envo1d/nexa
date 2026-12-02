@@ -52,7 +52,7 @@ cd nexa
 cargo run --locked -- --dev
 ```
 
-The repository is a Cargo workspace: the root package is the application and its libraries and the update-feed signer live in `crates/`.
+The repository root is a virtual Cargo workspace: the application (`crates/nexa`), its libraries and the update-feed signer live in `crates/`.
 
 Launch modes:
 
@@ -82,7 +82,7 @@ Installer builds require .NET 8, NASM and the updater signing key matching `upda
 
 ### Releases
 
-The version in `Cargo.toml` is the release version. Pushing to `main` runs the Windows release workflow when that version is higher than the latest stable release: it runs the tests, builds, signs and publishes a **pre-release** that installed copies do not receive. Publish a stable release (delivered to every installation) with a manual run using `channel: stable`, or by marking a verified pre-release as the latest release on GitHub. CI requires the `TAURI_SIGNING_PRIVATE_KEY` repository secret and its optional `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+The `[workspace.package]` version in the root `Cargo.toml` is the release version. Pushing to `main` runs the Windows release workflow when that version is higher than the latest stable release: it runs the tests, builds, signs and publishes a **pre-release** that installed copies do not receive. Publish a stable release (delivered to every installation) with a manual run using `channel: stable`, or by marking a verified pre-release as the latest release on GitHub. CI requires the `TAURI_SIGNING_PRIVATE_KEY` repository secret and its optional `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
 
 ## Feedback
 

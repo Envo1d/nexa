@@ -22,7 +22,11 @@ try {
     node scripts/validate-release.mjs
     if ($LASTEXITCODE -ne 0) { throw "Release version validation failed" }
 
-    $releaseVersion = (Select-String -LiteralPath $manifestPath -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+    # The same single source as scripts/cargo-version.mjs: [workspace.package].
+    $workspacePackage = (Get-Content -LiteralPath $manifestPath -Raw) -split '(?m)^(?=\[)' |
+        Where-Object { $_.StartsWith("[workspace.package]") }
+    if ($workspacePackage -notmatch '(?m)^version\s*=\s*"([^"]+)"') { throw "Cargo.toml has no [workspace.package] version" }
+    $releaseVersion = $Matches[1]
 
     if (-not $env:TAURI_SIGNING_PRIVATE_KEY) {
         if (-not (Test-Path -LiteralPath $SigningKeyPath -PathType Leaf)) {
