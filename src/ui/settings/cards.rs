@@ -405,7 +405,7 @@ impl Gallery {
                                 ),
                         )
                         .child(
-                            action("settings-install-update", "", None)
+                            action("settings-install-update", "", Some("download"))
                                 .when(locked || busy, |view| view.opacity(0.35).cursor_default())
                                 .child(text("installVersion").replace("{version}", &version))
                                 .on_click(cx.listener(|this, _, window, cx| {

@@ -450,7 +450,9 @@ impl Gallery {
         workflow.update_confirmation = Some(version);
         workflow.return_focus = window.focused(cx);
         workflow.modal = true;
-        workflow.cancel.focus(window);
+        // Focus the panel so no button shows a focus frame until Tab is pressed;
+        // Enter and Space still cancel.
+        workflow.focus.focus(window);
         cx.notify();
     }
 

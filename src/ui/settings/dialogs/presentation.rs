@@ -1,6 +1,6 @@
 use gpui::{Context, Div, FontWeight, Window, div, img, prelude::*, px};
 
-use super::super::super::{ACCENT, Gallery, LINE, TEXT, motion, shell::icon};
+use super::super::super::{ACCENT, Gallery, LINE, MUTED, TEXT, motion, shell::icon};
 use super::super::presentation::{action, small};
 use crate::appearance::{rgb, rgba};
 
@@ -41,9 +41,19 @@ impl Gallery {
                             .child(crate::i18n::text("Установить обновление?")),
                     ),
             )
-            .child(action("update-confirm-close", "", Some("close")).on_click(
-                cx.listener(|this, _, window, cx| this.settings_close_modal(window, cx)),
-            ));
+            .child(
+                action("update-confirm-close", "", None)
+                    .size(px(28.))
+                    .p_0()
+                    .border_0()
+                    .bg(rgba(0))
+                    .text_color(rgb(MUTED))
+                    .hover_colors(Some(rgba(0xa786ff1a).into()), Some(rgb(TEXT).into()), None)
+                    .child(icon("close").size(px(18.)))
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.settings_close_modal(window, cx)),
+                    ),
+            );
         let release = div()
             .flex()
             .items_center()
@@ -226,7 +236,7 @@ impl Gallery {
                     .mt(px(4.))
                     .flex_shrink_0()
                     .border_1()
-                    .border_color(rgb(super::super::MUTED))
+                    .border_color(rgb(MUTED))
                     .rounded(px(2.))
                     .bg(rgb(if self.settings.workflow.confirmed {
                         ACCENT

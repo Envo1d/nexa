@@ -79,7 +79,8 @@ pub(super) fn action(
             };
             view.child(icon(name).size(px(size)))
         })
-        .child(text(title))
+        // An empty label child would still take a flex gap next to the icon.
+        .when(!title.is_empty(), |view| view.child(text(title)))
 }
 
 impl Gallery {
