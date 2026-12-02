@@ -1,16 +1,14 @@
-[package]
-name = "nexa"
-version = "3.1.2"
-edition.workspace = true
-default-run = "nexa"
-publish.workspace = true
-
 [workspace]
 members = ["crates/*"]
-# Plain `cargo build` and `cargo test` cover every crate, including `nexa-sign`.
-default-members = [".", "crates/*"]
+# Plain `cargo build` and `cargo test` cover every crate, including `nexa-sign`;
+# `cargo run` picks `nexa` through its `default-run`.
+default-members = ["crates/*"]
+resolver = "3"
 
 [workspace.package]
+# The application release version: `crates/nexa` inherits it and the release
+# scripts read it from here.
+version = "3.1.2"
 edition = "2024"
 publish = false
 
@@ -57,23 +55,6 @@ minisign = "=0.10.0"
 resvg = { version = "=0.45.1", default-features = false }
 winresource = "0.1"
 windows = { version = "0.62.2", features = ["Win32_Globalization", "Storage_Streams", "Win32_UI_Shell_Common", "ApplicationModel_DataTransfer", "Storage", "Foundation", "Win32_Graphics_Gdi", "Win32_UI_Shell", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Storage_EnhancedStorage", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_Security", "Win32_System_SystemServices", "Win32_UI_Input_KeyboardAndMouse", "Graphics_Capture", "Graphics_DirectX_Direct3D11", "Win32_System_WinRT", "Win32_System_WinRT_Graphics_Capture", "Win32_System_WinRT_Direct3D11", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common"] }
-
-[dependencies]
-nexa-appearance.workspace = true
-nexa-catalog.workspace = true
-nexa-platform.workspace = true
-nexa-ui.workspace = true
-nexa-updater.workspace = true
-nexa-util.workspace = true
-
-gpui.workspace = true
-gpui-component.workspace = true
-raw-window-handle.workspace = true
-tracing.workspace = true
-velopack.workspace = true
-
-[target.'cfg(windows)'.build-dependencies]
-winresource.workspace = true
 
 [profile.dev.package.rav1d]
 opt-level = 3
