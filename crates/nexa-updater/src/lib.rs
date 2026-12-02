@@ -1,4 +1,4 @@
-//! Signed Velopack updates, ported from `src-tauri/src/updater.rs`.
+//! Signed Velopack updates, ported from the removed reference updater.
 //!
 //! The feed signature, package validation and cached-package verification
 //! (`source.rs`, `tests.rs`) are copies of the reference implementation; the

@@ -1,5 +1,5 @@
-//! Single main-window instance per storage mode, matching the Tauri reference
-//! `tauri-plugin-single-instance` behavior: a repeated launch activates the
+//! Single main-window instance per storage mode, matching the previous
+//! version's behavior: a repeated launch activates the
 //! existing main window and exits without opening configuration or the catalog.
 //!
 //! The first instance owns a mode-scoped named mutex and runs a hidden
@@ -12,7 +12,7 @@ use crate::config::Mode;
 const IDENTIFIER: &str = "com.envo1d.nexanew.gpui";
 
 /// Session-local mutex name; dev and production may run side by side, like
-/// the Tauri production host and its unregistered native demo.
+/// the reference production host and its unregistered native demo.
 pub(crate) fn mutex_name(mode: Mode) -> String {
     format!("Local\\{IDENTIFIER}.{}", mode.label())
 }

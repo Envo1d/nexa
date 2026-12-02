@@ -1,6 +1,6 @@
-// Release version check for the GPUI build, adapted from the Tauri 2.x
+// Release version check for the GPUI build, adapted from the previous 2.x
 // validate-release.mjs. `[workspace.package]` in the root Cargo.toml is the
-// only version source; the Tauri package.json/tauri.conf.json are not read.
+// only version source; no JavaScript package manifest is read.
 import { readFileSync } from "node:fs";
 
 import { cargoVersion } from "./cargo-version.mjs";

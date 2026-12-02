@@ -12,7 +12,7 @@
 
 Nexa brings your media library, incoming files and metadata into one workspace. It is a native **Rust** application built with **GPUI**, stores library records in SQLite and supports optional synchronization of filenames and folders with saved metadata.
 
-Version 3 replaces the earlier Tauri/Vue implementation (2.x) and keeps its settings, catalog and media folders. The previous Tauri sources remain available in the Git history; the original application is at **[Envo1d/media-viewer](https://github.com/Envo1d/media-viewer)**.
+Version 3 replaces the earlier 2.x implementation and keeps its settings, catalog and media folders. The previous sources remain available in the Git history; the original application is at **[Envo1d/media-viewer](https://github.com/Envo1d/media-viewer)**.
 
 ## Features
 
@@ -78,11 +78,13 @@ node --test scripts/github-release.test.mjs scripts/verify-update-signature.test
 ./scripts/build-windows.ps1
 ```
 
-Installer builds require .NET 8, NASM and the updater signing key matching `updater.pub`. The script builds the release executable, downloads a pinned, checksum-verified Velopack CLI into `target/`, packages `Nexa-win-x64-Setup.exe` and signs the update feed with the bundled `nexa-sign` tool. It reads the key from `%LOCALAPPDATA%\NexaNew\signing\updater.key`, `-SigningKeyPath`, or `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PATH` (password: `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`). Artifacts are written to `target/release/bundle/velopack/<version>/`.
+Installer builds require .NET 8, NASM and the updater signing key matching `updater.pub`. The script builds the release executable, downloads a pinned, checksum-verified Velopack CLI into `target/`, packages `Nexa-win-x64-Setup.exe` and signs the update feed with the bundled `nexa-sign` tool. It reads the key from `%LOCALAPPDATA%\NexaNew\signing\updater.key`, `-SigningKeyPath`, or `NEXA_SIGNING_PRIVATE_KEY` / `NEXA_SIGNING_PRIVATE_KEY_PATH` (password: `NEXA_SIGNING_PRIVATE_KEY_PASSWORD`). Artifacts are written to `target/release/bundle/velopack/<version>/`.
+
+`cargo run --locked -p nexa-sign -- generate` creates a new key pair in `%LOCALAPPDATA%\NexaNew\signing\` (`--output-dir` overrides it): `updater.key`, `updater.pub` and a random password in `updater.password.txt`. It never overwrites existing files. Back up the key and password, copy the new `updater.pub` over the repository file and update the CI secrets. Copies installed with the previous public key reject feeds signed with the new key and must be reinstalled manually.
 
 ### Releases
 
-The `[workspace.package]` version in the root `Cargo.toml` is the release version. Pushing to `main` runs the Windows release workflow when that version is higher than the latest stable release: it runs the tests, builds, signs and publishes a **pre-release** that installed copies do not receive. Publish a stable release (delivered to every installation) with a manual run using `channel: stable`, or by marking a verified pre-release as the latest release on GitHub. CI requires the `TAURI_SIGNING_PRIVATE_KEY` repository secret and its optional `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+The `[workspace.package]` version in the root `Cargo.toml` is the release version. Pushing to `main` runs the Windows release workflow when that version is higher than the latest stable release: it runs the tests, builds, signs and publishes a **pre-release** that installed copies do not receive. Publish a stable release (delivered to every installation) with a manual run using `channel: stable`, or by marking a verified pre-release as the latest release on GitHub. CI requires the `NEXA_SIGNING_PRIVATE_KEY` repository secret and its optional `NEXA_SIGNING_PRIVATE_KEY_PASSWORD`.
 
 ## Feedback
 

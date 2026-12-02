@@ -173,7 +173,7 @@ fn section_scroll_offset(position: f32) -> Option<f32> {
 }
 
 impl Gallery {
-    /// The `--demo` counterpart of Tauri `isNativeData() === false`: the session
+    /// The `--demo` counterpart of the previous version's `isNativeData() === false`: the session
     /// keeps the demo catalog and storage-backed actions only announce a preview.
     pub(super) fn demo_session(&self) -> bool {
         !self.settings.store.persistent()

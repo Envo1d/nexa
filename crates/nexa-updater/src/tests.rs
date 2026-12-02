@@ -1,6 +1,7 @@
 use std::{ffi::OsString, fs, path::Path};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
+use minisign_verify::PublicKey;
 use sha2::{Digest, Sha256};
 use velopack::VelopackAsset;
 
@@ -60,7 +61,20 @@ fn updater_waits_for_current_process_and_keeps_logs_outside_replaceable_files() 
 }
 
 #[test]
+fn embedded_trusted_key_decodes() {
+    assert!(source::trusted_key().is_ok());
+}
+
+#[test]
 fn verifies_signed_release_and_rejects_tampered_feed() {
+    // Signed with the signer's throwaway key, so rotating the release key
+    // never requires signing test data with it.
+    let key_text = source::decode_text(include_str!(
+        "../../nexa-sign/src/fixtures/throwaway-public-key.txt"
+    ))
+    .unwrap();
+    let public_key = PublicKey::decode(&key_text).unwrap();
+
     // Base64 preserves the exact signed bytes across Git newline conversion.
     let json = String::from_utf8(
         STANDARD
@@ -71,7 +85,10 @@ fn verifies_signed_release_and_rejects_tampered_feed() {
 
     let signature = include_str!("fixtures/feed.sig");
 
-    let feed = source::verify_feed(&json, signature).unwrap();
+    // The release key must not accept a feed signed by any other key.
+    assert!(source::verify_feed(&json, signature).is_err());
+
+    let feed = source::verify_feed_with(&public_key, &json, signature).unwrap();
 
     assert_eq!(feed.Assets.len(), 1);
     assert_eq!(feed.Assets[0].PackageId, "Nexa");
@@ -79,7 +96,7 @@ fn verifies_signed_release_and_rejects_tampered_feed() {
     let tampered = json.replace("2.2.1", "9.9.9");
 
     assert_ne!(json, tampered);
-    assert!(source::verify_feed(&tampered, signature).is_err());
+    assert!(source::verify_feed_with(&public_key, &tampered, signature).is_err());
 }
 
 #[test]

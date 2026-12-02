@@ -23,13 +23,23 @@ fn invalid(reason: impl ToString) -> Error {
     Error::InvalidPackage(reason.to_string())
 }
 
-fn decode_text(encoded: &str) -> Result<String, Error> {
+pub(super) fn decode_text(encoded: &str) -> Result<String, Error> {
     String::from_utf8(STANDARD.decode(encoded.trim()).map_err(invalid)?).map_err(invalid)
 }
 
-pub(super) fn verify_feed(json: &str, signature: &str) -> Result<VelopackAssetFeed, Error> {
-    let public_key = PublicKey::decode(&decode_text(PUBLIC_KEY)?).map_err(invalid)?;
+pub(super) fn trusted_key() -> Result<PublicKey, Error> {
+    PublicKey::decode(&decode_text(PUBLIC_KEY)?).map_err(invalid)
+}
 
+pub(super) fn verify_feed(json: &str, signature: &str) -> Result<VelopackAssetFeed, Error> {
+    verify_feed_with(&trusted_key()?, json, signature)
+}
+
+pub(super) fn verify_feed_with(
+    public_key: &PublicKey,
+    json: &str,
+    signature: &str,
+) -> Result<VelopackAssetFeed, Error> {
     let signature = Signature::decode(&decode_text(signature)?).map_err(invalid)?;
 
     public_key

@@ -1,4 +1,4 @@
-//! Embeds the reference Nexa icon (the root assets/icon.ico, copied from the Tauri app) into the Windows executable.
+//! Embeds the reference Nexa icon (the root assets/icon.ico, copied from the previous app) into the Windows executable.
 
 /// Relative to this package directory, where Cargo runs the build script.
 const ICON: &str = "../../assets/icon.ico";

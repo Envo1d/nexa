@@ -18,7 +18,7 @@ const USAGE: &str =
 #[derive(Debug)]
 struct Launch {
     mode: Mode,
-    /// Session-only demo matching the Tauri native demo: dev paths, demo
+    /// Session-only demo matching the reference native demo: dev paths, demo
     /// catalog, no configuration or catalog storage and no background services.
     demo: bool,
     preview_paths: Vec<PathBuf>,
@@ -119,7 +119,7 @@ fn main() {
         "Starting GPUI application"
     );
 
-    // The native demo opens no storage and, like the Tauri demo, does not
+    // The native demo opens no storage and, like the reference demo, does not
     // register as the single instance.
     let _instance = if launch.demo {
         None

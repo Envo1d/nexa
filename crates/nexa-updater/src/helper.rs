@@ -1,4 +1,4 @@
-//! Independent update process, ported from `src-tauri/src/updater/helper.rs`.
+//! Independent update process, ported from the removed reference updater.
 //!
 //! A copy of the executable runs outside the replaceable installation, shows
 //! the GPUI update window, waits for the main process to commit the handoff,

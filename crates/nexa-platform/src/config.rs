@@ -1,10 +1,10 @@
 //! Persistent GPUI preferences and application storage locations.
 //!
-//! The configuration layout mirrors the Tauri reference (`src-tauri/src/config.rs`).
+//! The configuration layout mirrors the previous version's.
 //! Two modes match the reference host directories: `dev` scopes `settings.json`,
 //! the database, logs and thumbnails under the `dev` subdirectory, while
 //! `production` uses the root `ProjectDirs` locations and therefore the same
-//! settings, database and logs as the Tauri production host.
+//! settings, database and logs as the reference production host.
 
 use std::{
     fs,
@@ -23,7 +23,7 @@ const PROJECT_APPLICATION: &str = "NexaNew";
 
 type ConfigResult<T> = Result<T, String>;
 
-/// Storage mode matching the Tauri dev-scoped and production directories.
+/// Storage mode matching the reference dev-scoped and production directories.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Dev,
@@ -193,7 +193,7 @@ impl Paths {
         self.config.with_file_name(WINDOW_STATE_FILE)
     }
 
-    /// Safety backups live beside the database, matching the Tauri restore flow.
+    /// Safety backups live beside the database, matching the reference restore flow.
     pub fn backups(&self) -> PathBuf {
         self.database
             .parent()
@@ -219,7 +219,7 @@ impl Store {
         Self::load_at(paths)
     }
 
-    /// Session-only preferences for `--demo`, matching the Tauri native demo:
+    /// Session-only preferences for `--demo`, matching the reference native demo:
     /// defaults are used, nothing is read and saving stays in memory.
     pub fn in_memory(paths: Paths) -> Self {
         tracing::info!(
@@ -424,7 +424,7 @@ mod tests {
     }
 
     #[test]
-    fn production_paths_match_tauri_storage() {
+    fn production_paths_match_nexa_new_storage() {
         let dirs = ProjectDirs::from(PROJECT_QUALIFIER, PROJECT_ORGANIZATION, PROJECT_APPLICATION)
             .unwrap();
         let paths = Paths::resolve(Mode::Production).unwrap();
@@ -440,7 +440,7 @@ mod tests {
     }
 
     #[test]
-    fn dev_paths_use_the_tauri_dev_scope() {
+    fn dev_paths_use_the_nexa_new_dev_scope() {
         let dirs = ProjectDirs::from(PROJECT_QUALIFIER, PROJECT_ORGANIZATION, PROJECT_APPLICATION)
             .unwrap();
         let paths = Paths::resolve(Mode::Dev).unwrap();

@@ -4,7 +4,7 @@ use tracing_subscriber::fmt::writer::{BoxMakeWriter, MakeWriterExt};
 
 use crate::config::Mode;
 
-/// `None` keeps logs on stderr only, as the Tauri native demo does.
+/// `None` keeps logs on stderr only, as the reference native demo does.
 pub fn init(mode: Mode, directory: Option<&Path>) {
     let filename = match mode {
         Mode::Dev => "prototype.log",

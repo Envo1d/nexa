@@ -3,7 +3,7 @@ use rusqlite::{Connection, params};
 use super::{DatabaseError, Migration, checksum, migrate, migrations, open, prepare};
 
 /// History rows written by SQLx 0.9 (`Migrator::run`, SQL canonicalized to LF
-/// as in the Tauri app) for `migrations/`, recorded 2026-11-30 with a
+/// as in the previous app) for `migrations/`, recorded 2026-11-30 with a
 /// one-off sqlx program against a scratch database.
 const SQLX_HISTORY: [(i64, &str, &str); 10] = [
     (

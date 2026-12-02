@@ -1,4 +1,4 @@
-//! Update handoff files, ported from `src-tauri/src/updater/helper/session.rs`.
+//! Update handoff files, ported from the removed reference updater.
 
 use std::{
     fs,

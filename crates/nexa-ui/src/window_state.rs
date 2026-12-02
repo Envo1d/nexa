@@ -1,5 +1,5 @@
-//! Main window size/position persistence, matching the Tauri reference
-//! `tauri-plugin-window-state` (`SIZE | POSITION`) for the GPUI host.
+//! Main window size/position persistence, matching the previous
+//! version's window-state plugin (`SIZE | POSITION`) for the GPUI host.
 //!
 //! Geometry is stored in GPUI logical pixels together with the display it was
 //! on. GPUI expresses a window's logical coordinates with the scale factor of

@@ -1,7 +1,7 @@
 //! Reference-parity media indexing for the active-mode catalog.
 //!
 //! Discovery, technical extraction, batching and missing-file reconciliation
-//! mirror `src-tauri/src/stage/scanning.rs`. Shell and filesystem work never run
+//! mirror the previous version's scanning module. Shell and filesystem work never run
 //! inside a write transaction, and an incomplete traversal never marks unseen
 //! records as missing.
 
@@ -26,7 +26,7 @@ const METADATA_TIMEOUT: Duration = Duration::from_secs(30);
 /// Extraction slower than this is logged, to identify scans that look stuck.
 const SLOW_METADATA: Duration = Duration::from_secs(5);
 
-/// Runs the shared Shell extractor on a fresh thread, as Tauri does through
+/// Runs the shared Shell extractor on a fresh thread, as the previous version does through
 /// `spawn_blocking`. `media_metadata` needs a single-threaded COM apartment, but
 /// GPUI's background executor runs on Windows thread-pool workers that are
 /// already in the multithreaded apartment, where `CoInitializeEx` returns

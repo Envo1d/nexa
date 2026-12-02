@@ -571,7 +571,7 @@ impl Gallery {
                     .entries
                     .push(self.entries.remove(index));
             }
-            // Tauri only empties the wizard queue on close: files still in
+            // The previous version only empties the wizard queue on close: files still in
             // Incoming keep their selection, distributed ones leave it.
             if !completed.is_empty() {
                 let shift = |index: usize| {
