@@ -38,10 +38,12 @@ pub(super) enum Event {
     Ready {
         path: PathBuf,
         image: Arc<RenderImage>,
+        generation: u64,
     },
     Failed {
         path: PathBuf,
         reason: String,
+        generation: u64,
     },
 }
 
@@ -52,6 +54,13 @@ pub(super) struct Thumbnails {
     queue: VecDeque<PathBuf>,
     pending: HashSet<PathBuf>,
     failed: HashSet<PathBuf>,
+    /// Paths whose in-memory image may belong to a different file than the one
+    /// now stored at the path (disk synchronization renames files). Such an
+    /// image keeps showing until the next request replaces it, so cards do not
+    /// flash a placeholder.
+    stale: HashSet<PathBuf>,
+    /// Bumped by `invalidate`; results of jobs started earlier are discarded.
+    generation: u64,
     running: usize,
     generated: Arc<AtomicU64>,
     sender: async_channel::Sender<Event>,
@@ -69,6 +78,8 @@ impl Thumbnails {
                 queue: VecDeque::new(),
                 pending: HashSet::new(),
                 failed: HashSet::new(),
+                stale: HashSet::new(),
+                generation: 0,
                 running: 0,
                 generated: Arc::new(AtomicU64::new(0)),
                 sender,
@@ -86,7 +97,8 @@ impl Thumbnails {
     }
 
     pub(super) fn request(&mut self, path: PathBuf) {
-        if self.images.contains_key(&path)
+        let refresh = self.stale.contains(&path);
+        if (self.images.contains_key(&path) && !refresh)
             || self.pending.contains(&path)
             || self.failed.contains(&path)
             || self.queue.iter().any(|queued| queued == &path)
@@ -111,7 +123,8 @@ impl Thumbnails {
                 break;
             };
 
-            if self.images.contains_key(&path)
+            let refresh = self.stale.contains(&path);
+            if (self.images.contains_key(&path) && !refresh)
                 || self.pending.contains(&path)
                 || self.failed.contains(&path)
             {
@@ -120,6 +133,7 @@ impl Thumbnails {
 
             self.pending.insert(path.clone());
             self.running += 1;
+            let generation = self.generation;
 
             let cache = self.cache.clone();
             let generated = self.generated.clone();
@@ -132,10 +146,12 @@ impl Thumbnails {
                         Ok(image) => Event::Ready {
                             path: job_path,
                             image,
+                            generation,
                         },
                         Err(reason) => Event::Failed {
                             path: job_path,
                             reason,
+                            generation,
                         },
                     };
 
@@ -157,12 +173,27 @@ impl Thumbnails {
         cx: &mut Context<Gallery>,
     ) -> Option<(PathBuf, String)> {
         match event {
-            Event::Ready { path, image } => {
+            Event::Ready {
+                path,
+                image,
+                generation,
+            } => {
                 self.pending.remove(&path);
                 self.running = self.running.saturating_sub(1);
 
-                if self.images.insert(path.clone(), image).is_none() {
-                    self.order.push_back(path.clone());
+                if generation != self.generation {
+                    // The file at this path may have been replaced while the
+                    // job ran; the next request extracts it again.
+                    cx.drop_image(image, None);
+                    self.pump();
+                    cx.notify();
+                    return None;
+                }
+
+                self.stale.remove(&path);
+                match self.images.insert(path.clone(), image) {
+                    Some(previous) => cx.drop_image(previous, None),
+                    None => self.order.push_back(path.clone()),
                 }
 
                 while self.order.len() > MAX_IN_MEMORY {
@@ -184,9 +215,20 @@ impl Thumbnails {
                 cx.notify();
                 None
             }
-            Event::Failed { path, reason } => {
+            Event::Failed {
+                path,
+                reason,
+                generation,
+            } => {
                 self.pending.remove(&path);
                 self.running = self.running.saturating_sub(1);
+
+                if generation != self.generation {
+                    self.pump();
+                    cx.notify();
+                    return None;
+                }
+
                 self.failed.insert(path.clone());
                 tracing::warn!(
                     path = %path.display(),
@@ -200,6 +242,22 @@ impl Thumbnails {
         }
     }
 
+    /// Marks every cached image as possibly belonging to another file after a
+    /// catalog reload (a reorder or rename moves content between paths). The
+    /// images stay on screen and are replaced as cards request them again;
+    /// earlier session failures are retried.
+    pub(super) fn invalidate(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        self.stale = self.images.keys().cloned().collect();
+        self.failed.clear();
+        self.queue.clear();
+        tracing::debug!(
+            operation = "thumbnail_invalidate",
+            images = self.stale.len(),
+            "Card thumbnails marked for refresh"
+        );
+    }
+
     pub(super) fn clear(&mut self, cx: &mut App) {
         for (_, image) in self.images.drain() {
             cx.drop_image(image, None);
@@ -207,6 +265,8 @@ impl Thumbnails {
 
         self.order.clear();
         self.queue.clear();
+        self.stale.clear();
+        self.generation = self.generation.wrapping_add(1);
     }
 }
 
