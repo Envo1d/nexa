@@ -72,6 +72,10 @@ pub(crate) fn run(
     crate::replacement::recover(&mut connection)?;
 
     if !config.sync_structure {
+        tracing::info!(
+            operation = "disk_sync",
+            "Disk synchronization skipped: structure synchronization is off"
+        );
         status.running = false;
         report(&status);
 

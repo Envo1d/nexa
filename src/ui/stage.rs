@@ -203,30 +203,46 @@ impl Gallery {
         snapshot: crate::catalog_db::Snapshot,
         cx: &mut Context<Self>,
     ) {
+        // The snapshot holds the unfiltered first pages. When a native catalog
+        // is already on screen, its filtered collection stays rendered until
+        // the page reload below replaces it, so a search, filter or sort never
+        // flashes the whole catalog.
+        let keep_open_entries = self.native_catalog;
+        let keep_library = keep_open_entries && !self.stage;
+        let keep_stage = keep_open_entries && self.stage;
+
         self.release_previews(cx);
 
         for (_, image) in self.inactive_workspace.previews.drain() {
             cx.drop_image(image, None);
         }
 
+        // Disk synchronization and ordering move content between paths, so a
+        // thumbnail cached under a path may now belong to another file.
+        self.thumbnails.invalidate();
+
         let library = snapshot.library;
         let library_total = snapshot.library_total;
         let library_counts = snapshot.library_type_counts;
-        self.library_tags = snapshot.library_tags;
         self.library_dictionary = Some(snapshot.dictionary);
         self.native_catalog = true;
-        self.library_total = library_total;
-        self.library_has_more = library_total > library.len();
-        self.library_type_counts = library_counts;
+        if !keep_library {
+            self.library_tags = snapshot.library_tags;
+            self.library_total = library_total;
+            self.library_has_more = library_total > library.len();
+            self.library_type_counts = library_counts;
+        }
         self.library_error = None;
         self.library_generation = self.library_generation.wrapping_add(1);
         self.library_loading = false;
         self.library_appending = false;
         self.library_signature.clear();
-        self.stage_browse.total = snapshot.incoming_total;
         self.stage_browse.queue_total = snapshot.incoming_queue_total;
-        self.stage_browse.type_counts = snapshot.incoming_type_counts;
-        self.stage_browse.has_more = snapshot.incoming_total > snapshot.incoming.len();
+        if !keep_stage {
+            self.stage_browse.total = snapshot.incoming_total;
+            self.stage_browse.type_counts = snapshot.incoming_type_counts;
+            self.stage_browse.has_more = snapshot.incoming_total > snapshot.incoming.len();
+        }
         self.stage_browse.loading = false;
         self.stage_browse.appending = false;
         self.stage_browse.error = None;
@@ -234,12 +250,14 @@ impl Gallery {
         self.stage_browse.signature =
             crate::catalog_db::StageQuery::default().signature(self.settings.store.config());
 
-        if self.stage {
-            self.entries = snapshot.incoming;
-            self.inactive_workspace.entries = library;
-        } else {
-            self.entries = library;
-            self.inactive_workspace.entries = snapshot.incoming;
+        if !keep_open_entries {
+            if self.stage {
+                self.entries = snapshot.incoming;
+                self.inactive_workspace.entries = library;
+            } else {
+                self.entries = library;
+                self.inactive_workspace.entries = snapshot.incoming;
+            }
         }
 
         self.selection.clear();
@@ -251,19 +269,34 @@ impl Gallery {
         self.details_open = false;
         self.viewer = false;
         self.player = None;
-        self.tag_counts = if self.stage {
-            catalog::tag_counts(&self.entries)
+        if keep_open_entries {
+            // `visible` still indexes the kept entries; the page reload swaps
+            // both together and keeps the first visible record in place.
+            let target = self.entries.len().max(PAGE_SIZE);
+            if self.stage {
+                self.stage_browse.signature =
+                    self.stage_query().signature(self.settings.store.config());
+                self.start_stage_browse(target, false, cx);
+            } else {
+                self.library_signature =
+                    self.library_query().signature(self.settings.store.config());
+                self.start_library_browse(target, false, cx);
+            }
         } else {
-            self.library_tags.clone()
-        };
+            self.tag_counts = if self.stage {
+                catalog::tag_counts(&self.entries)
+            } else {
+                self.library_tags.clone()
+            };
 
-        if self.stage {
-            self.type_counts = self.stage_browse.type_counts;
-            self.refilter_stage_native(Some(true), cx);
-        } else {
-            self.type_counts = library_counts;
-            let target = self.entries.len().max(crate::catalog_db::PAGE_SIZE);
-            self.start_library_browse(target, true, cx);
+            if self.stage {
+                self.type_counts = self.stage_browse.type_counts;
+                self.refilter_stage_native(Some(true), cx);
+            } else {
+                self.type_counts = library_counts;
+                let target = self.entries.len().max(PAGE_SIZE);
+                self.start_library_browse(target, true, cx);
+            }
         }
 
         tracing::info!(
