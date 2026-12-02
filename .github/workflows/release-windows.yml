@@ -68,10 +68,10 @@ jobs:
       - name: Require updater signing key
         shell: pwsh
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          NEXA_SIGNING_PRIVATE_KEY: ${{ secrets.NEXA_SIGNING_PRIVATE_KEY }}
         run: |
-          if (-not $env:TAURI_SIGNING_PRIVATE_KEY) {
-            throw "Add the TAURI_SIGNING_PRIVATE_KEY repository secret before releasing."
+          if (-not $env:NEXA_SIGNING_PRIVATE_KEY) {
+            throw "Add the NEXA_SIGNING_PRIVATE_KEY repository secret before releasing."
           }
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-dotnet@v5
@@ -88,8 +88,8 @@ jobs:
       - name: Package Velopack setup and signed update feed
         shell: pwsh
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          NEXA_SIGNING_PRIVATE_KEY: ${{ secrets.NEXA_SIGNING_PRIVATE_KEY }}
+          NEXA_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.NEXA_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: ./scripts/build-windows.ps1 -SkipBuild
       - name: Tag built commit and publish the release
         env:

@@ -1,9 +1,9 @@
-# Velopack release for the GPUI build, adapted from the Tauri 2.x release script.
+# Velopack release for the GPUI build, adapted from the previous release script.
 # The package keeps the reference id, executable name, channel and signed feed,
 # so installed Nexa copies update in place. WebView2 is not required.
 # Only repository files are used. The feed is signed by the repository's own
-# `nexa-sign` tool, which writes the same signature as `tauri signer sign` and
-# reads the same TAURI_SIGNING_PRIVATE_KEY(_PATH/_PASSWORD) variables.
+# `nexa-sign` tool, which writes the same signature as the legacy signer CLI and
+# reads the same NEXA_SIGNING_PRIVATE_KEY(_PATH/_PASSWORD) variables.
 # Requirements: Rust/MSVC, .NET 8 (Velopack CLI) and Node.js for the validators.
 param(
     [string]$SigningKeyPath = (Join-Path $env:LOCALAPPDATA "NexaNew\signing\updater.key"),
@@ -15,7 +15,7 @@ $ErrorActionPreference = "Stop"
 $rootPath = Split-Path -Parent $PSScriptRoot
 $manifestPath = Join-Path $rootPath "Cargo.toml"
 $previousLocation = Get-Location
-$previousKeyPath = $env:TAURI_SIGNING_PRIVATE_KEY_PATH
+$previousKeyPath = $env:NEXA_SIGNING_PRIVATE_KEY_PATH
 
 try {
     Set-Location -LiteralPath $rootPath
@@ -28,11 +28,11 @@ try {
     if ($workspacePackage -notmatch '(?m)^version\s*=\s*"([^"]+)"') { throw "Cargo.toml has no [workspace.package] version" }
     $releaseVersion = $Matches[1]
 
-    if (-not $env:TAURI_SIGNING_PRIVATE_KEY) {
+    if (-not $env:NEXA_SIGNING_PRIVATE_KEY) {
         if (-not (Test-Path -LiteralPath $SigningKeyPath -PathType Leaf)) {
-            throw "Updater signing key not found. Supply -SigningKeyPath or TAURI_SIGNING_PRIVATE_KEY."
+            throw "Updater signing key not found. Supply -SigningKeyPath or NEXA_SIGNING_PRIVATE_KEY."
         }
-        $env:TAURI_SIGNING_PRIVATE_KEY_PATH = $SigningKeyPath
+        $env:NEXA_SIGNING_PRIVATE_KEY_PATH = $SigningKeyPath
     }
 
     if (-not $SkipBuild) {
@@ -70,7 +70,7 @@ try {
     }
     & (Join-Path $PSScriptRoot "velopack.ps1") @packArguments
 
-    # Writes releases.win-x64.json.sig exactly like `tauri signer sign --app-version`.
+    # Writes releases.win-x64.json.sig in the update-feed signature format.
     $feedPath = Join-Path $outputPath "releases.win-x64.json"
     & (Join-Path $targetPath "release\nexa-sign.exe") --app-version $releaseVersion $feedPath
     if ($LASTEXITCODE -ne 0) { throw "Velopack feed signing failed" }
@@ -80,6 +80,6 @@ try {
 
     Write-Host "Velopack setup and signed update feed: $outputPath"
 } finally {
-    $env:TAURI_SIGNING_PRIVATE_KEY_PATH = $previousKeyPath
+    $env:NEXA_SIGNING_PRIVATE_KEY_PATH = $previousKeyPath
     Set-Location -LiteralPath $previousLocation.Path
 }

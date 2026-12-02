@@ -1,4 +1,4 @@
-//! Updater launch, ported from `src-tauri/src/updater/launch.rs`.
+//! Updater launch, ported from the removed reference updater.
 
 use std::{ffi::OsString, path::Path};
 

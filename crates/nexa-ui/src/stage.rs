@@ -699,7 +699,7 @@ impl Gallery {
                         self.distribution_button(
                             "stage-distribute",
                             // A no-break space keeps the phrase together, so a
-                            // narrow sidebar wraps only the count, as Tauri does.
+                            // narrow sidebar wraps only the count, as the previous version does.
                             &(if nexa_util::i18n::english() {
                                 format!("Distribute\u{a0}selected ({count})")
                             } else {

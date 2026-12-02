@@ -1,4 +1,4 @@
-// Adapted from the Tauri 2.x validate-velopack.mjs: the version comes from
+// Adapted from the previous validate-velopack.mjs: the version comes from
 // Cargo.toml and the key from updater.pub in the repository root.
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";

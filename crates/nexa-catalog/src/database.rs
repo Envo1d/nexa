@@ -1,9 +1,9 @@
 //! Catalog database creation and schema migrations.
 //!
-//! Port of the Tauri reference `src-tauri/src/database.rs`, which used
+//! Port of the previous version's database module, which used
 //! `sqlx::migrate!("./migrations")`. The embedded `migrations/*.sql` are
 //! applied and recorded exactly like SQLx 0.9 does for SQLite, so a catalog
-//! migrated by the Tauri app is recognized as up to date and the reverse:
+//! migrated by the previous app is recognized as up to date and the reverse:
 //!
 //! - history lives in `_sqlx_migrations` (same `CREATE TABLE` statement);
 //! - each migration runs in its own transaction together with its history row

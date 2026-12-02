@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 
 import { cargoVersion } from "./cargo-version.mjs";
 
-// Adapted from the Tauri 2.x github-release.mjs for the GPUI application:
+// Adapted from the previous github-release.mjs for the GPUI application:
 // the version comes from Cargo.toml, artifacts from target/release/bundle and
 // NEXA_RELEASE_PRERELEASE=true publishes a pre-release that installed copies
 // do not receive (their feed follows the latest stable release).

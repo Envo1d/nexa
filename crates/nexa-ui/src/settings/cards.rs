@@ -168,7 +168,7 @@ impl Gallery {
     pub(super) fn settings_cache_card(&self, locked: bool, cx: &mut Context<Self>) -> Div {
         let card = card();
         let max = nexa_library::thumbnails::CACHE_MAX_BYTES;
-        // Tauri `useCacheUsage` never reads the cache outside native data.
+        // The previous version's `useCacheUsage` never reads the cache outside native data.
         let usage = self.settings.cache_usage.filter(|_| !self.demo_session());
         let usage_label = usage.map_or_else(
             || {
@@ -273,7 +273,7 @@ impl Gallery {
         .enumerate()
         {
             let busy = self.dialog_open || self.settings.workflow.catalog_busy;
-            // Tauri `CatalogSettings` disables every action when `!native`.
+            // The previous version's `CatalogSettings` disables every action when `!native`.
             let disabled = busy || demo;
             content = content.child(
                 row(index == 2
@@ -331,7 +331,7 @@ impl Gallery {
 
     pub(super) fn settings_logs_card(&self, locked: bool, cx: &mut Context<Self>) -> Div {
         let card = card();
-        // Tauri: `paths?.logsPath || t('logsMissing')`; the demo has no logs path.
+        // Previous version: `paths?.logsPath || t('logsMissing')`; the demo has no logs path.
         let path = if self.demo_session() {
             String::new()
         } else {
