@@ -1,0 +1,36 @@
+[package]
+name = "nexa-ui"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+nexa-appearance.workspace = true
+nexa-catalog.workspace = true
+nexa-library.workspace = true
+nexa-media.workspace = true
+nexa-platform.workspace = true
+nexa-updater.workspace = true
+nexa-util.workspace = true
+
+alhazen-gpui.workspace = true
+async-channel.workspace = true
+chrono.workspace = true
+gpui.workspace = true
+gpui-component.workspace = true
+image.workspace = true
+raw-window-handle.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+tracing.workspace = true
+unicode-normalization.workspace = true
+
+[dev-dependencies]
+resvg.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true
+windows-collections.workspace = true

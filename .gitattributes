@@ -2,4 +2,4 @@
 * text=auto eol=lf
 
 # Keep embedded migration checksums independent of Git checkout settings.
-migrations/*.sql text eol=lf
+crates/nexa-catalog/migrations/*.sql text eol=lf

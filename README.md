@@ -52,6 +52,8 @@ cd nexa
 cargo run --locked -- --dev
 ```
 
+The repository is a Cargo workspace: the root package is the application and its libraries and the update-feed signer live in `crates/`.
+
 Launch modes:
 
 - `--dev` (default for debug builds): isolated `dev` settings, logs, cache and catalog under the NexaNew folders.
@@ -59,14 +61,14 @@ Launch modes:
 - `--production` (default for release builds): the real NexaNew settings and catalog.
 - `--preview <files...>`: open up to 64 local media files in the viewer.
 
-The catalog database is created and migrated at startup from `migrations/`, with SQLx-compatible history.
+The catalog database is created and migrated at startup from `crates/nexa-catalog/migrations/`, with SQLx-compatible history.
 
 ### Validation
 
 ```powershell
 cargo fmt --check
-cargo clippy --all-targets --locked -- -D warnings
-cargo test --locked -- --test-threads=1
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked -- --test-threads=1
 node --test scripts/github-release.test.mjs scripts/verify-update-signature.test.mjs
 ```
 
