@@ -157,6 +157,7 @@ pub(super) struct MotionDiv {
     keyboard_focus: bool,
     selected: bool,
     focus_ring_background: Option<Rgba>,
+    quiet_focus: bool,
     focus_handle: Option<gpui::FocusHandle>,
 }
 
@@ -172,6 +173,7 @@ pub(super) fn button(id: impl Into<ElementId>) -> MotionDiv {
         keyboard_focus: false,
         selected: false,
         focus_ring_background: None,
+        quiet_focus: false,
         focus_handle: None,
     }
 }
@@ -185,6 +187,12 @@ impl MotionDiv {
 
     pub(super) fn focus_ring(mut self, background: Rgba) -> Self {
         self.focus_ring_background = Some(background);
+        self
+    }
+
+    /// Keeps the element focusable for the keyboard but draws no focus outline.
+    pub(super) fn quiet_focus(mut self) -> Self {
+        self.quiet_focus = true;
         self
     }
 
@@ -257,7 +265,11 @@ impl RenderOnce for MotionDiv {
                     .clone()
             });
             let ring_background = self.focus_ring_background;
+            let quiet = self.quiet_focus;
             self.element = self.element.track_focus(&focus).focus(move |style| {
+                if quiet {
+                    return style;
+                }
                 let mut shadows = vec![gpui::BoxShadow {
                     color: nexa_appearance::rgba(0xa786ff80).into(),
                     offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
@@ -279,7 +291,7 @@ impl RenderOnce for MotionDiv {
                         .shadow(shadows)
                 }
             });
-            if ring_background.is_some() && focus.is_focused(window) {
+            if !quiet && ring_background.is_some() && focus.is_focused(window) {
                 self.element = self.element.relative().child(
                     div()
                         .absolute()
