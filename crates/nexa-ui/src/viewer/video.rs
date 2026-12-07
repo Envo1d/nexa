@@ -6,6 +6,8 @@ use super::{Gallery, presentation::video_icon_button as icon_button};
 use crate::{ACCENT, MUTED};
 use nexa_appearance::rgb;
 
+const RESUME_LIMIT: Duration = Duration::from_secs(1);
+
 impl Gallery {
     /// Seeks the open video and records when, so the first frame after the
     /// seek can log its decode latency.
@@ -15,12 +17,72 @@ impl Gallery {
         };
 
         self.viewer_state.seek_started = Some(Instant::now());
-        player.update(cx, |player, cx| player.seek(to, cx));
+        player.update(cx, |player, cx| player.seek_to(to, cx));
+    }
+
+    /// Pauses for the length of a progress-bar drag, so sound does not run
+    /// ahead of the picture while each position is still being decoded.
+    fn begin_seek_drag(&mut self, position: Point<gpui::Pixels>, cx: &mut Context<Self>) {
+        let playing = self
+            .player
+            .clone()
+            .filter(|player| player.read(cx).playing(cx));
+        if let Some(player) = playing {
+            player.update(cx, |player, cx| player.toggle_playback(cx));
+            self.viewer_state.resume_after_seek = true;
+        }
+
+        self.viewer_state.seeking = true;
+        self.seek_video_pointer(position, cx);
+    }
+
+    pub(super) fn end_seek_drag(&mut self, cx: &mut Context<Self>) {
+        if !self.viewer_state.seeking {
+            return;
+        }
+        self.viewer_state.seeking = false;
+
+        let Some(requested) = self.viewer_state.seek_started else {
+            self.resume_after_seek(cx);
+            return;
+        };
+
+        // A seek may produce no frame (at the very end), so do not wait forever.
+        let generation = self.viewer_state.generation;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(RESUME_LIMIT).await;
+            let _ = this.update(cx, |this, cx| {
+                let still_waiting = this.viewer_state.generation == generation
+                    && this.viewer_state.seek_started == Some(requested);
+                if still_waiting {
+                    tracing::warn!(
+                        operation = "media_viewer",
+                        "No frame after seek, resuming playback"
+                    );
+                    this.resume_after_seek(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Continues playback a drag paused, unless another drag is in progress.
+    pub(super) fn resume_after_seek(&mut self, cx: &mut Context<Self>) {
+        if self.viewer_state.seeking || !self.viewer_state.resume_after_seek {
+            return;
+        }
+        self.viewer_state.resume_after_seek = false;
+
+        if let Some(player) = &self.player {
+            player.update(cx, |player, cx| player.play(cx));
+        }
     }
 
     pub(super) fn toggle_video(&mut self, cx: &mut Context<Self>) {
+        // The user's own choice replaces a pending resume.
+        self.viewer_state.resume_after_seek = false;
         if let Some(player) = &self.player {
-            player.update(cx, |player, cx| player.toggle(cx));
+            player.update(cx, |player, cx| player.toggle_playback(cx));
         }
         self.show_video_controls(cx);
     }
@@ -63,19 +125,18 @@ impl Gallery {
             }
             "left" | "right" if self.viewer_state.fullscreen => {
                 if let Some(player) = &self.player {
-                    let current = player.read(cx).position().as_secs_f64();
+                    let current = player.read(cx).elapsed(cx).as_secs_f64();
                     let next = (current + if key == "left" { -5.0 } else { 5.0 }).max(0.0);
                     self.seek_video_to(Duration::from_secs_f64(next), cx);
                 }
             }
             "up" | "down" if self.viewer_state.fullscreen => {
                 if let Some(player) = &self.player {
-                    let volume = (player.read(cx).volume()
-                        + if key == "up" { 0.05 } else { -0.05 })
-                    .clamp(0.0, 1.0);
+                    let volume = (player.read(cx).level() + if key == "up" { 0.05 } else { -0.05 })
+                        .clamp(0.0, 1.0);
                     player.update(cx, |player, cx| {
-                        player.set_muted(false, cx);
-                        player.set_volume(volume, cx);
+                        player.change_muted(false, cx);
+                        player.change_volume(volume, cx);
                     });
                 }
             }
@@ -87,7 +148,10 @@ impl Gallery {
 
     fn mute_video(&mut self, cx: &mut Context<Self>) {
         if let Some(player) = &self.player {
-            player.update(cx, |player, cx| player.set_muted(!player.is_muted(), cx));
+            player.update(cx, |player, cx| {
+                let muted = player.muted();
+                player.change_muted(!muted, cx);
+            });
         }
     }
 
@@ -103,7 +167,7 @@ impl Gallery {
         let ratio = (f32::from(position.x - bounds.origin.x) / f32::from(bounds.size.width))
             .clamp(0.0, 1.0);
         if let Some(player) = &self.player {
-            let duration = player.read(cx).duration().unwrap_or_default();
+            let duration = player.read(cx).total_duration(cx).unwrap_or_default();
             self.seek_video_to(duration.mul_f32(ratio), cx);
         }
         self.show_video_controls(cx);
@@ -122,8 +186,8 @@ impl Gallery {
             .clamp(0.0, 1.0);
         if let Some(player) = &self.player {
             player.update(cx, |player, cx| {
-                player.set_volume(volume, cx);
-                player.set_muted(false, cx);
+                player.change_volume(volume, cx);
+                player.change_muted(false, cx);
             });
         }
         self.show_video_controls(cx);
@@ -139,9 +203,9 @@ impl Gallery {
             return div();
         };
         let video = player.read(cx);
-        let playing = video.is_playing();
+        let playing = video.playing(cx);
         let fullscreen = self.viewer_state.fullscreen;
-        let speed = video.speed();
+        let speed = video.rate(cx);
         let held = !playing || self.viewer_state.speed_open;
         let visible = !fullscreen || held || Instant::now() < self.viewer_state.controls_until;
         if fullscreen && !held && visible {
@@ -150,18 +214,14 @@ impl Gallery {
         if !visible {
             return div();
         }
-        let duration = video.duration().unwrap_or_default().as_secs_f64();
-        let position = video.position().as_secs_f64();
+        let duration = video.total_duration(cx).unwrap_or_default().as_secs_f64();
+        let position = video.elapsed(cx).as_secs_f64();
         let progress = if duration > 0.0 {
             (position / duration) as f32
         } else {
             0.0
         };
-        let volume = if video.is_muted() {
-            0.0
-        } else {
-            video.volume()
-        };
+        let volume = if video.muted() { 0.0 } else { video.level() };
         let toolbar_width = if fullscreen {
             width
         } else {
@@ -208,8 +268,7 @@ impl Gallery {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
-                            this.viewer_state.seeking = true;
-                            this.seek_video_pointer(event.position, cx);
+                            this.begin_seek_drag(event.position, cx);
                             cx.stop_propagation();
                         }),
                     ),
@@ -305,8 +364,7 @@ impl Gallery {
         let stats = self
             .player
             .as_ref()
-            .and_then(|player| player.read(cx).player())
-            .map(|player| player.stats());
+            .map(|player| player.read(cx).frame_stats(cx));
         let rows = vec![
             (nexa_util::i18n::text("FPS файла"), "—".to_owned()),
             (nexa_util::i18n::text("Кадров композитору / с"), "—".into()),
@@ -314,8 +372,7 @@ impl Gallery {
             (
                 nexa_util::i18n::text("Пропущено / всего кадров"),
                 stats
-                    .as_ref()
-                    .map(|stats| format!("{} / —", stats.frames_dropped))
+                    .map(|stats| format!("{} / {}", stats.dropped, stats.total))
                     .unwrap_or_else(|| "— / —".into()),
             ),
             (nexa_util::i18n::text("Буфер впереди"), "— s".into()),
@@ -329,8 +386,11 @@ impl Gallery {
                 .child(div().flex_1().text_color(rgb(MUTED)).child(label))
                 .child(value)
         });
-        let note = div().mt(px(10.0)).line_height(px(18.0)).text_color(rgb(MUTED))
-            .child(nexa_util::i18n::text("Данные движка alhazen. Недоступные измерения отмечены знаком —. Частота физического отображения монитором не измеряется."));
+        let note = div()
+            .mt(px(10.0))
+            .line_height(px(18.0))
+            .text_color(rgb(MUTED))
+            .child(nexa_util::i18n::text("Данные движка cadence. Недоступные измерения отмечены знаком —. Частота физического отображения монитором не измеряется."));
 
         div()
             .absolute()

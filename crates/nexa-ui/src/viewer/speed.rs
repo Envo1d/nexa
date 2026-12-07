@@ -140,7 +140,7 @@ impl Gallery {
             return;
         };
 
-        player.update(cx, |player, cx| player.set_speed(speed, cx));
+        player.update(cx, |player, cx| player.change_rate(speed, cx));
         tracing::info!(
             operation = "viewer_speed",
             speed,

@@ -1,12 +1,15 @@
 use std::time::{Duration, Instant};
 
-use alhazen_gpui::{PlayerConfig, PlayerEvent, Source, VideoPlayer};
 use gpui::{AppContext, Context, Entity, FocusHandle, Point, Subscription, Window, point};
 use gpui_component::input::{InputEvent, InputState};
 
 use super::Gallery;
+use cadence_gpui::VideoPlayerEvent;
+
+pub(crate) use player::{Player, prewarm};
 
 mod panels;
+mod player;
 mod presentation;
 mod speed;
 mod video;
@@ -44,6 +47,9 @@ pub(super) struct Viewer {
     volume_bounds: gpui::Bounds<gpui::Pixels>,
     tag_bounds: gpui::Bounds<gpui::Pixels>,
     seeking: bool,
+    /// Playback was paused by a progress-bar drag and resumes once the frame
+    /// at the released position is on screen.
+    resume_after_seek: bool,
     /// When the latest seek was requested; cleared by its first frame.
     seek_started: Option<Instant>,
     volume_drag: bool,
@@ -102,6 +108,7 @@ impl Viewer {
             volume_bounds: Default::default(),
             tag_bounds: Default::default(),
             seeking: false,
+            resume_after_seek: false,
             seek_started: None,
             volume_drag: false,
             speed_open: false,
@@ -175,8 +182,7 @@ impl Gallery {
 
         self.player
             .as_ref()
-            .and_then(|player| player.read(cx).metadata())
-            .and_then(|metadata| metadata.title)
+            .and_then(|player| player.read(cx).media_title(cx))
             .filter(|title| !title.trim().is_empty())
             .unwrap_or_else(|| nexa_util::i18n::text("Видео").into())
     }
@@ -224,6 +230,8 @@ impl Gallery {
         self.viewer_state.natural = None;
         self.viewer_state.loading = true;
         self.viewer_state.repeat = false;
+        self.viewer_state.seeking = false;
+        self.viewer_state.resume_after_seek = false;
         self.viewer_state.diagnostics = false;
         self.viewer_state.speed_open = false;
         self.viewer_state.controls_until = Instant::now() + Duration::from_secs(2);
@@ -253,73 +261,8 @@ impl Gallery {
                         .into(),
                 );
             } else {
-                let source = Source::File(entry.path.clone());
-                let player = cx.new(|cx| {
-                    VideoPlayer::new(
-                        source,
-                        PlayerConfig {
-                            autoplay: true,
-                            ..Default::default()
-                        },
-                        cx,
-                    )
-                });
-                self.viewer_state.seek_started = None;
-                self.viewer_state
-                    .subscriptions
-                    .push(cx.observe(&player, |_, _, cx| cx.notify()));
-                self.viewer_state.subscriptions.push(cx.subscribe(
-                    &player,
-                    |this, entity, event, cx| {
-                        match event {
-                            PlayerEvent::Error(_) => {
-                                if this.viewer_state.error.is_none() {
-                                    this.viewer_state.error =
-                                        Some(nexa_util::i18n::text(UNSUPPORTED).into());
-                                    tracing::error!(
-                                        operation = "media_viewer",
-                                        "Video playback failed"
-                                    );
-                                }
-                            }
-                            PlayerEvent::Warning(_) => tracing::warn!(
-                                operation = "media_viewer",
-                                "Video engine reported a recoverable playback problem"
-                            ),
-                            PlayerEvent::Ended if this.viewer_state.repeat => {
-                                this.viewer_state.seek_started = Some(Instant::now());
-                                entity.update(cx, |player, cx| {
-                                    player.seek(Duration::ZERO, cx);
-                                    player.play(cx);
-                                })
-                            }
-                            PlayerEvent::FrameReady => {
-                                if let Some(started) = this.viewer_state.seek_started.take() {
-                                    tracing::debug!(
-                                        operation = "media_viewer",
-                                        elapsed_ms = started.elapsed().as_millis() as u64,
-                                        "First frame after seek ready"
-                                    );
-                                }
-                                if this.viewer_state.loading {
-                                    let backend = entity
-                                        .read(cx)
-                                        .player()
-                                        .and_then(|player| player.stats().video_backend);
-                                    tracing::info!(
-                                        operation = "media_viewer",
-                                        backend,
-                                        "First video frame ready"
-                                    );
-                                }
-                                this.viewer_state.loading = false;
-                            }
-                            _ => {}
-                        }
-                        cx.notify();
-                    },
-                ));
-                self.player = Some(player);
+                let path = entry.path.clone();
+                player::open(self, path, cx);
             }
         } else {
             let path = entry.path.clone();
@@ -361,6 +304,65 @@ impl Gallery {
                 });
             })
             .detach();
+        }
+        cx.notify();
+    }
+
+    /// Shows an opened engine player and follows its events.
+    fn attach_video_player(&mut self, player: Entity<Player>, cx: &mut Context<Self>) {
+        self.viewer_state.seek_started = None;
+        self.viewer_state
+            .subscriptions
+            .push(cx.observe(&player, |_, _, cx| cx.notify()));
+        self.viewer_state.subscriptions.push(cx.subscribe(
+            &player,
+            |this, entity, event: &VideoPlayerEvent, cx| {
+                match event {
+                    VideoPlayerEvent::Warning(_)
+                    | VideoPlayerEvent::AudioLost(_)
+                    | VideoPlayerEvent::DecoderChanged { .. } => tracing::warn!(
+                        operation = "media_viewer",
+                        "Video engine reported a recoverable playback problem"
+                    ),
+                    VideoPlayerEvent::Ended if this.viewer_state.repeat => {
+                        this.viewer_state.seek_started = Some(Instant::now());
+                        entity.update(cx, |player, cx| player.restart(cx))
+                    }
+                    VideoPlayerEvent::FrameReady(_) => {
+                        if let Some(started) = this.viewer_state.seek_started.take() {
+                            tracing::debug!(
+                                operation = "media_viewer",
+                                elapsed_ms = started.elapsed().as_millis() as u64,
+                                "First frame after seek ready"
+                            );
+                        }
+                        if this.viewer_state.loading {
+                            let backend = entity.read(cx).decoder_name(cx);
+                            tracing::info!(
+                                operation = "media_viewer",
+                                backend,
+                                "First video frame ready"
+                            );
+                        }
+                        this.viewer_state.loading = false;
+                        this.resume_after_seek(cx);
+                    }
+                    _ => {}
+                }
+                cx.notify();
+            },
+        ));
+        self.player = Some(player);
+    }
+
+    fn fail_video(&mut self, cx: &mut Context<Self>) {
+        // Opening fails before any player exists.
+        if self.player.is_none() {
+            self.viewer_state.loading = false;
+        }
+        if self.viewer_state.error.is_none() {
+            self.viewer_state.error = Some(nexa_util::i18n::text(UNSUPPORTED).into());
+            tracing::error!(operation = "media_viewer", "Video playback failed");
         }
         cx.notify();
     }

@@ -1,0 +1,14 @@
+Third-party notices
+
+Video playback is provided by cadence-engine
+(https://github.com/Envo1d/cadence-engine), licensed under MIT OR Apache-2.0.
+
+cadence-engine decodes VP9 with vp9-mt (https://crates.io/crates/vp9-mt):
+
+Copyright 2026 Mohamed A.
+
+vp9-mt is a modified version of rusty_vp9 0.1.1
+(https://github.com/Remade-With-Rust/remade_ffmpeg_rs), by Mata Network
+(https://www.mata.network), licensed under the Apache License, Version 2.0.
+The modifications are listed in CHANGES.md and are also licensed under the
+Apache License, Version 2.0.
