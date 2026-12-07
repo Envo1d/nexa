@@ -263,7 +263,7 @@ impl Gallery {
                 let dimensions = self
                     .player
                     .as_ref()
-                    .and_then(|player| player.read(cx).video_size())
+                    .and_then(|player| player.read(cx).frame_size(cx))
                     .or(if entry.demo {
                         entry.details.resolution
                     } else {

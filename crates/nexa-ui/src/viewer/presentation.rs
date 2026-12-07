@@ -240,7 +240,7 @@ impl Gallery {
                             this.toggle_video(cx);
                         }
                     }))
-                    .child(alhazen_gpui::video_view(player.clone()).size_full()),
+                    .child(player.clone()),
             );
         } else if !video && self.viewer_state.error.is_none() {
             body = body.child(self.viewer_image_canvas(index, (left, top, w, h), cx));
@@ -249,7 +249,7 @@ impl Gallery {
         if self.viewer_state.loading && video {
             body = body.child(status(nexa_util::i18n::text("Загрузка файла…")));
         }
-        // No "Buffering…" label: alhazen's `Buffering` state only means a seek's
+        // No "Buffering…" label: a pending seek only means its
         // target frame is still decoding (tens of milliseconds for local files).
         // The reference label came from WebView `waiting` events, which the
         // native engine does not have.
@@ -376,7 +376,7 @@ impl Gallery {
                         }
                     }
                     if event.pressed_button.is_none() {
-                        this.viewer_state.seeking = false;
+                        this.end_seek_drag(cx);
                         this.viewer_state.volume_drag = false;
                     }
                     if this.viewer_state.seeking {
@@ -392,9 +392,9 @@ impl Gallery {
             )
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _, _, _| {
+                cx.listener(|this, _, _, cx| {
                     this.viewer_state.drag = None;
-                    this.viewer_state.seeking = false;
+                    this.end_seek_drag(cx);
                     this.viewer_state.volume_drag = false;
                 }),
             )

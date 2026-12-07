@@ -163,7 +163,7 @@ pub struct Gallery {
     reload_generation: u64,
     viewer: bool,
     viewer_state: viewer::Viewer,
-    player: Option<Entity<alhazen_gpui::VideoPlayer>>,
+    player: Option<Entity<viewer::Player>>,
     toasts: toasts::Toasts,
     toast_timer_pending: bool,
     collection_focus: FocusHandle,
@@ -179,6 +179,10 @@ impl Gallery {
         store: nexa_platform::config::Store,
         catalog_seed: Option<nexa_catalog::catalog_db::Snapshot>,
     ) -> Self {
+        if store.persistent() {
+            viewer::prewarm();
+        }
+
         let search = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(nexa_util::i18n::text("Метаданные через точку с запятой"))

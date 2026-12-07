@@ -8,7 +8,7 @@ resolver = "3"
 [workspace.package]
 # The application release version: `crates/nexa` inherits it and the release
 # scripts read it from here.
-version = "3.1.4"
+version = "3.2.0"
 edition = "2024"
 publish = false
 
@@ -39,13 +39,8 @@ caseless = "=0.2.2"
 unicode-normalization = "=0.1.26"
 raw-window-handle = "0.6.2"
 windows-collections = "0.3.2"
-alhazen-gpui = { version = "=0.7.3", default-features = false, features = [
-    "native",
-    "media-foundation",
-    "audio-output",
-    "native-aac",
-    "native-mp3",
-] }
+# Video engine (ADR-174): cadence `main`, pinned by revision.
+cadence-gpui = { git = "https://github.com/Envo1d/cadence-engine", rev = "c58b22d68fd41b8b9d056d6524e74b29abad8251" }
 directories = "6.0.0"
 rusqlite = { version = "0.43.0", features = ["bundled", "collation"] }
 velopack = { version = "=1.2.161", features = ["public-utils"] }
@@ -60,4 +55,11 @@ windows = { version = "0.62.2", features = ["Win32_Globalization", "Storage_Stre
 opt-level = 3
 
 [profile.dev.package.vp9-mt]
+opt-level = 3
+
+# Software decoders used by cadence.
+[profile.dev.package.oxideav-h264]
+opt-level = 3
+
+[profile.dev.package.vp8-decoder]
 opt-level = 3

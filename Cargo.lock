@@ -45,47 +45,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "alhazen-core"
-version = "0.7.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5ffd22736fe6a91123fca0631cf800cb934499b7e6b19938790640786727d7ed"
-dependencies = [
- "claxon",
- "cpal",
- "crossbeam-channel",
- "fast_image_resize",
- "lewton",
- "libc",
- "log",
- "opus-pure",
- "oxideav-prores",
- "oximedia-codec",
- "rav1d",
- "rayon",
- "re_mp4",
- "rtrb",
- "rubato",
- "rusty_aac",
- "rusty_mp3",
- "thiserror 2.0.21",
- "url",
- "vp9-mt",
- "windows 0.62.2",
- "yuv",
-]
-
-[[package]]
-name = "alhazen-gpui"
-version = "0.7.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8040c407a75ea6da5b3a16974954d31ce15a6a34e8a8601dd772afad3084c2a6"
-dependencies = [
- "alhazen-core",
- "gpui",
- "image",
-]
-
-[[package]]
 name = "aligned"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -537,6 +496,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1254ebf6529f3763c491acfb5ab6e960809e3c75a38584cc664f8c5667fb7107"
 
 [[package]]
+name = "audio-output"
+version = "0.1.0"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=c58b22d68fd41b8b9d056d6524e74b29abad8251#c58b22d68fd41b8b9d056d6524e74b29abad8251"
+dependencies = [
+ "cpal",
+ "engine-audio",
+ "engine-core",
+ "engine-sync",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "audioadapter"
 version = "5.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -682,9 +653,6 @@ name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
-dependencies = [
- "serde_core",
-]
 
 [[package]]
 name = "bitstream-io"
@@ -869,6 +837,37 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
+name = "cadence"
+version = "0.1.0"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=c58b22d68fd41b8b9d056d6524e74b29abad8251#c58b22d68fd41b8b9d056d6524e74b29abad8251"
+dependencies = [
+ "codec-av1",
+ "codec-h264",
+ "codec-prores",
+ "codec-vp8",
+ "codec-vp9",
+ "engine-codec",
+ "engine-core",
+ "engine-io",
+ "engine-media",
+ "engine-player",
+ "engine-video",
+ "platform-windows",
+ "video-renderer",
+]
+
+[[package]]
+name = "cadence-gpui"
+version = "0.1.0"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=c58b22d68fd41b8b9d056d6524e74b29abad8251#c58b22d68fd41b8b9d056d6524e74b29abad8251"
+dependencies = [
+ "async-channel 2.5.0",
+ "cadence",
+ "gpui",
+ "image",
+]
+
+[[package]]
 name = "calloop"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -984,6 +983,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "chardetng"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "13de944a44b5064ee5d3a5ceccc49a41bfec50f2580e66f82e87703acdb88b53"
+dependencies = [
+ "cfg-if",
+ "encoding_rs",
+ "memchr",
+]
+
+[[package]]
 name = "chrono"
 version = "0.4.45"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1082,6 +1092,69 @@ dependencies = [
  "core-graphics-types 0.2.0",
  "libc",
  "objc",
+]
+
+[[package]]
+name = "codec-av1"
+version = "0.1.0"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=c58b22d68fd41b8b9d056d6524e74b29abad8251#c58b22d68fd41b8b9d056d6524e74b29abad8251"
+dependencies = [
+ "engine-codec",
+ "engine-core",
+ "engine-media",
+ "engine-video",
+ "libc",
+ "rav1d",
+]
+
+[[package]]
+name = "codec-h264"
+version = "0.1.0"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=c58b22d68fd41b8b9d056d6524e74b29abad8251#c58b22d68fd41b8b9d056d6524e74b29abad8251"
+dependencies = [
+ "engine-codec",
+ "engine-core",
+ "engine-media",
+ "engine-video",
+ "oxideav-core",
+ "oxideav-h264",
+]
+
+[[package]]
+name = "codec-prores"
+version = "0.1.0"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=c58b22d68fd41b8b9d056d6524e74b29abad8251#c58b22d68fd41b8b9d056d6524e74b29abad8251"
+dependencies = [
+ "engine-codec",
+ "engine-core",
+ "engine-media",
+ "engine-video",
+ "oxideav-core",
+ "oxideav-prores",
+]
+
+[[package]]
+name = "codec-vp8"
+version = "0.1.0"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=c58b22d68fd41b8b9d056d6524e74b29abad8251#c58b22d68fd41b8b9d056d6524e74b29abad8251"
+dependencies = [
+ "engine-codec",
+ "engine-core",
+ "engine-media",
+ "engine-video",
+ "vp8-decoder",
+]
+
+[[package]]
+name = "codec-vp9"
+version = "0.1.0"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=c58b22d68fd41b8b9d056d6524e74b29abad8251#c58b22d68fd41b8b9d056d6524e74b29abad8251"
+dependencies = [
+ "engine-codec",
+ "engine-core",
+ "engine-media",
+ "engine-video",
+ "vp9-mt",
 ]
 
 [[package]]
@@ -1415,15 +1488,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "crossbeam-channel"
-version = "0.5.17"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "98b0cc327b5bc766e7fda9c9260cc0fa81b43a8e240440422dff70788e3f9ef1"
-dependencies = [
- "crossbeam-utils",
-]
-
-[[package]]
 name = "crossbeam-deque"
 version = "0.8.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1668,15 +1732,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "document-features"
-version = "0.2.12"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d4b8a88685455ed29a21542a33abd9cb6510b6b129abadabdcef0f4c55bc8f61"
-dependencies = [
- "litrs",
-]
-
-[[package]]
 name = "downcast-rs"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1760,6 +1815,126 @@ name = "endi"
 version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "66b7e2430c6dff6a955451e2cfc438f09cea1965a9d6f87f7e3b90decc014099"
+
+[[package]]
+name = "engine-audio"
+version = "0.1.0"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=c58b22d68fd41b8b9d056d6524e74b29abad8251#c58b22d68fd41b8b9d056d6524e74b29abad8251"
+dependencies = [
+ "engine-core",
+ "rubato",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "engine-codec"
+version = "0.1.0"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=c58b22d68fd41b8b9d056d6524e74b29abad8251#c58b22d68fd41b8b9d056d6524e74b29abad8251"
+dependencies = [
+ "claxon",
+ "engine-audio",
+ "engine-core",
+ "engine-media",
+ "engine-video",
+ "lewton",
+ "opus-rs",
+ "rusty_aac",
+ "rusty_mp3",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "engine-core"
+version = "0.1.0"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=c58b22d68fd41b8b9d056d6524e74b29abad8251#c58b22d68fd41b8b9d056d6524e74b29abad8251"
+
+[[package]]
+name = "engine-demux"
+version = "0.1.0"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=c58b22d68fd41b8b9d056d6524e74b29abad8251#c58b22d68fd41b8b9d056d6524e74b29abad8251"
+dependencies = [
+ "engine-core",
+ "engine-io",
+ "engine-media",
+ "miniz_oxide 0.8.9",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "engine-io"
+version = "0.1.0"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=c58b22d68fd41b8b9d056d6524e74b29abad8251#c58b22d68fd41b8b9d056d6524e74b29abad8251"
+
+[[package]]
+name = "engine-media"
+version = "0.1.0"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=c58b22d68fd41b8b9d056d6524e74b29abad8251#c58b22d68fd41b8b9d056d6524e74b29abad8251"
+dependencies = [
+ "engine-core",
+]
+
+[[package]]
+name = "engine-pipeline"
+version = "0.1.0"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=c58b22d68fd41b8b9d056d6524e74b29abad8251#c58b22d68fd41b8b9d056d6524e74b29abad8251"
+dependencies = [
+ "engine-audio",
+ "engine-codec",
+ "engine-core",
+ "engine-demux",
+ "engine-io",
+ "engine-media",
+ "engine-subtitle",
+ "engine-sync",
+ "engine-video",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "engine-player"
+version = "0.1.0"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=c58b22d68fd41b8b9d056d6524e74b29abad8251#c58b22d68fd41b8b9d056d6524e74b29abad8251"
+dependencies = [
+ "audio-output",
+ "engine-audio",
+ "engine-codec",
+ "engine-core",
+ "engine-io",
+ "engine-media",
+ "engine-pipeline",
+ "engine-subtitle",
+ "engine-sync",
+ "engine-video",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "engine-subtitle"
+version = "0.1.0"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=c58b22d68fd41b8b9d056d6524e74b29abad8251#c58b22d68fd41b8b9d056d6524e74b29abad8251"
+dependencies = [
+ "chardetng",
+ "encoding_rs",
+ "engine-core",
+ "engine-media",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "engine-sync"
+version = "0.1.0"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=c58b22d68fd41b8b9d056d6524e74b29abad8251#c58b22d68fd41b8b9d056d6524e74b29abad8251"
+dependencies = [
+ "engine-core",
+]
+
+[[package]]
+name = "engine-video"
+version = "0.1.0"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=c58b22d68fd41b8b9d056d6524e74b29abad8251#c58b22d68fd41b8b9d056d6524e74b29abad8251"
+dependencies = [
+ "engine-core",
+]
 
 [[package]]
 name = "enum-iterator"
@@ -1921,19 +2096,6 @@ name = "fallible-streaming-iterator"
 version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
-
-[[package]]
-name = "fast_image_resize"
-version = "6.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f056f6b866ac980e0ebf973c6579170fa03285cb79d448435bd4d8fa2a74b511"
-dependencies = [
- "cfg-if",
- "document-features",
- "num-traits",
- "rayon",
- "thiserror 2.0.21",
-]
 
 [[package]]
 name = "fastrand"
@@ -3506,7 +3668,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "777b48df9aaab155475a83a7df3070395ea1ac6902f5cd062b8f2b028075c030"
 dependencies = [
  "byteorder",
- "ogg",
  "tinyvec",
 ]
 
@@ -3589,12 +3750,6 @@ name = "litemap"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
-
-[[package]]
-name = "litrs"
-version = "1.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "02b614978e47ce529faee66579f2b2fe19c94aa96d910a6a9a8043b2b02d8175"
 
 [[package]]
 name = "lock_api"
@@ -3778,16 +3933,6 @@ checksum = "d89e7ee0cfbedfc4da3340218492196241d89eefb6dab27de5df917a6d2e78cf"
 dependencies = [
  "cfg-if",
  "digest 0.10.7",
-]
-
-[[package]]
-name = "md-5"
-version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "69b6441f590336821bb897fb28fc622898ccceb1d6cea3fde5ea86b090c4de98"
-dependencies = [
- "cfg-if",
- "digest 0.11.3",
 ]
 
 [[package]]
@@ -4026,7 +4171,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "nexa"
-version = "3.1.4"
+version = "3.2.0"
 dependencies = [
  "gpui",
  "gpui-component",
@@ -4129,8 +4274,8 @@ dependencies = [
 name = "nexa-ui"
 version = "0.0.0"
 dependencies = [
- "alhazen-gpui",
  "async-channel 2.5.0",
+ "cadence-gpui",
  "chrono",
  "gpui",
  "gpui-component",
@@ -4386,7 +4531,6 @@ dependencies = [
  "num-bigint",
  "num-integer",
  "num-traits",
- "serde",
 ]
 
 [[package]]
@@ -4621,15 +4765,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ogg"
-version = "0.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6951b4e8bf21c8193da321bcce9c9dd2e13c858fe078bf9054a288b419ae5d6e"
-dependencies = [
- "byteorder",
-]
-
-[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4656,7 +4791,7 @@ dependencies = [
  "getrandom 0.3.4",
  "hkdf",
  "hmac",
- "md-5 0.10.6",
+ "md-5",
  "num",
  "num-bigint-dig",
  "pbkdf2",
@@ -4693,10 +4828,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 
 [[package]]
-name = "opus-pure"
-version = "0.2.6"
+name = "opus-rs"
+version = "0.1.42"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5698f600b1e6ade6b0122e8de6f94c30cb2d15cd74df2e0e34ebaeca3c6ba7f7"
+checksum = "bafbcaf2ed381cdf68ced4ed8d16517de90ffd7424e36f0b9e45d67fbe30b1f9"
 
 [[package]]
 name = "ordered-stream"
@@ -4706,24 +4841,6 @@ checksum = "9aa2b01e1d916879f73a53d01d1d6cee68adbb31d6d9177a8cfce093cced1d50"
 dependencies = [
  "futures-core",
  "pin-project-lite",
-]
-
-[[package]]
-name = "oxiarc-core"
-version = "0.4.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7105e98c1e12eb2d8a4e003419455b13747f5b31d02740f451f5413491d1cf84"
-dependencies = [
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "oxiarc-deflate"
-version = "0.4.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5e1fff603e1bd7c3afd1b480fc4343dd27be81cf23c8ef04e408a4494dc8ff22"
-dependencies = [
- "oxiarc-core",
 ]
 
 [[package]]
@@ -4738,6 +4855,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxideav-h264"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2f504d8bac39342a928b0744555ccfed0784ba0dc6ae81532d1823c9cc0770a1"
+dependencies = [
+ "oxideav-core",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "oxideav-prores"
 version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4745,53 +4872,6 @@ checksum = "cc234011fb6aa95051ea4d7309f21b895663c14aee97347882e3358beab912f5"
 dependencies = [
  "oxideav-core",
 ]
-
-[[package]]
-name = "oximedia-codec"
-version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a525a4ed018d3ed3aeebd553cffe0eb7c5a925976df8c06b4bd6ea2f519cbd0f"
-dependencies = [
- "bytes",
- "md-5 0.11.0",
- "oxiarc-deflate",
- "oximedia-core",
- "oximedia-io",
- "oximedia-simd",
- "rayon",
- "thiserror 2.0.21",
- "tracing",
-]
-
-[[package]]
-name = "oximedia-core"
-version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1f2d8bde14f183cb87532586e5302646c0ba4ae9e6cb5cc49cb48a565d18f832"
-dependencies = [
- "bitflags 2.13.2",
- "crossbeam-deque",
- "serde",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "oximedia-io"
-version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "550d892a0d21329ab01979417c74e2ddfac8f3d046c8ad23d94cbd9815a12bd4"
-dependencies = [
- "async-trait",
- "bytes",
- "oximedia-core",
- "tokio",
-]
-
-[[package]]
-name = "oximedia-simd"
-version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "454c8301a208c9416e9bbc15573b34ecfa4ad803bf6af41df9338dceea9946ae"
 
 [[package]]
 name = "parking"
@@ -4961,6 +5041,18 @@ name = "pkg-config"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
+
+[[package]]
+name = "platform-windows"
+version = "0.1.0"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=c58b22d68fd41b8b9d056d6524e74b29abad8251#c58b22d68fd41b8b9d056d6524e74b29abad8251"
+dependencies = [
+ "engine-codec",
+ "engine-core",
+ "engine-media",
+ "engine-video",
+ "windows 0.62.2",
+]
 
 [[package]]
 name = "png"
@@ -5454,20 +5546,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "re_mp4"
-version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "63d71dca1bc07c053ed67ccfd0b52df652192a6541fbdf85cc3d46142e20d709"
-dependencies = [
- "byteorder",
- "bytes",
- "num-rational",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "read-fonts"
 version = "0.41.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5656,12 +5734,6 @@ dependencies = [
  "libc",
  "windows-sys 0.61.2",
 ]
-
-[[package]]
-name = "rtrb"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5974e397833d890f2f74963408e0d4a6cd8eda2f6a445ae06750291b5d7a997e"
 
 [[package]]
 name = "rubato"
@@ -5910,15 +5982,15 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "rusty_aac"
-version = "1.1.2"
+version = "2.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7e04c29725b2f5c77bdd84f4f2ef65e902714d1b15ffe8afc8e02c3cecb2b680"
+checksum = "4acb2ed3ca485ac7d9e141756f5d9a010ab351635a99ab49980f9e411c5686ed"
 
 [[package]]
 name = "rusty_mp3"
-version = "1.0.0"
+version = "1.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2bc136ac5835a05cd84a7cb8ec91d2ad8e87f7c9120c5c322fb1a7089ccd54d4"
+checksum = "c1741bfe603a47c4bb263f00d4f8d65a97ae4a970a26287f1c38ff00aa9a52ae"
 
 [[package]]
 name = "rustybuzz"
@@ -6986,23 +7058,9 @@ dependencies = [
  "bytes",
  "libc",
  "mio",
- "parking_lot",
  "pin-project-lite",
- "signal-hook-registry",
  "socket2",
- "tokio-macros",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "tokio-macros"
-version = "2.7.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "78773a2a397f451582ce068015985c33193cf6dea8b74d2a639fe457b2f07b0e"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.10",
 ]
 
 [[package]]
@@ -7641,6 +7699,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
+name = "video-renderer"
+version = "0.1.0"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=c58b22d68fd41b8b9d056d6524e74b29abad8251#c58b22d68fd41b8b9d056d6524e74b29abad8251"
+dependencies = [
+ "engine-video",
+ "platform-windows",
+ "raw-window-handle",
+ "thiserror 2.0.21",
+ "windows 0.62.2",
+]
+
+[[package]]
 name = "visibility"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7650,6 +7720,12 @@ dependencies = [
  "quote",
  "syn 2.0.119",
 ]
+
+[[package]]
+name = "vp8-decoder"
+version = "0.1.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7011d3a4631e53d8384affbae3a64d40434740d546ec618e31080eb433ebe3e0"
 
 [[package]]
 name = "vp9-mt"
@@ -8771,16 +8847,6 @@ dependencies = [
  "quote",
  "syn 3.0.10",
  "synstructure",
-]
-
-[[package]]
-name = "yuv"
-version = "0.8.21"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c2145858fb536669bf8eef4ddfdd3dee3504239af508c4468705c4dc4d518112"
-dependencies = [
- "num-traits",
- "rayon",
 ]
 
 [[package]]
