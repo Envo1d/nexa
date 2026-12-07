@@ -45,7 +45,6 @@ pub(super) struct Wizard {
     scroll: gpui::ScrollHandle,
     suggestion_scroll: gpui::ScrollHandle,
     backdrop: Option<std::sync::Arc<gpui::RenderImage>>,
-    source_previews: std::collections::HashMap<usize, std::sync::Arc<gpui::RenderImage>>,
     presets: bool,
     preset_state: presets::State,
     save_preset_focus: gpui::FocusHandle,
@@ -125,11 +124,7 @@ impl Gallery {
             .then(|| self.previews.get(&index).cloned())
             .flatten();
 
-        wizard
-            .source_previews
-            .get(&index)
-            .cloned()
-            .or(loaded)
+        loaded
             .or_else(|| self.thumbnails.image(&entry.path))
             .map(gpui::ImageSource::Render)
             .unwrap_or_else(|| entry.path.clone().into())
@@ -159,22 +154,6 @@ impl Gallery {
         }
         self.request_wizard_preview(health_target, queue[0]);
         let current = self.wizard_entry(health_target, queue[0]).clone();
-        let source_previews = queue
-            .iter()
-            .filter_map(|&index| {
-                let source = image::open(&self.wizard_entry(health_target, index).path).ok()?;
-                let mut pixels = source
-                    .resize_to_fill(440, 330, image::imageops::FilterType::Triangle)
-                    .to_rgba8();
-                for pixel in pixels.pixels_mut() {
-                    pixel.0.swap(0, 2);
-                }
-                Some((
-                    index,
-                    std::sync::Arc::new(gpui::RenderImage::new(vec![image::Frame::new(pixels)])),
-                ))
-            })
-            .collect();
         let query = cx.new(|cx| {
             InputState::new(window, cx).placeholder(nexa_util::i18n::text("Добавить значение…"))
         });
@@ -245,7 +224,6 @@ impl Gallery {
             scroll: gpui::ScrollHandle::new(),
             suggestion_scroll: gpui::ScrollHandle::new(),
             backdrop: super::modal_backdrop::capture(window.scale_factor()),
-            source_previews,
             presets: false,
             preset_state: presets::State::new(window, cx),
             save_preset_focus: cx.focus_handle().tab_stop(true),
@@ -802,7 +780,7 @@ impl Gallery {
                                     img(self.wizard_preview(w, entry))
                                         .size_full()
                                         .rounded_lg()
-                                        .object_fit(gpui::ObjectFit::Fill),
+                                        .object_fit(gpui::ObjectFit::Cover),
                                 )
                                 .child(
                                     div()

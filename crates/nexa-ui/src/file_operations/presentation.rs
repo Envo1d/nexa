@@ -116,7 +116,7 @@ impl Gallery {
                 body = body.child(version_panel(
                     nexa_util::i18n::text("Новая версия · Входящие"),
                     &source.entry,
-                    self.show_previews,
+                    self.replacement_preview(&source.entry),
                     false,
                     cx,
                 ));
@@ -124,7 +124,7 @@ impl Gallery {
             if let Some(main) = draft.main.as_ref() {
                 let main_entry = &main.entry;
                 body = body
-                    .child(version_panel(nexa_util::i18n::text("Текущая версия · Библиотека"), main_entry, self.show_previews, true, cx))
+                    .child(version_panel(nexa_util::i18n::text("Текущая версия · Библиотека"), main_entry, self.replacement_preview(main_entry), true, cx))
                     .child(operation_button("replacement-another", nexa_util::i18n::text("Выбрать другой файл")).w_full().on_click(cx.listener(|this, _, _, cx| {
                         if this
                             .file_operation
@@ -303,7 +303,9 @@ impl Gallery {
                             .h_auto()
                             .p(px(10.))
                             .rounded(px(8.))
-                            .child(replacement_file(entry, self.show_previews).w_full())
+                            .child(
+                                replacement_file(entry, self.replacement_preview(entry)).w_full(),
+                            )
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if this
                                     .file_operation
@@ -746,6 +748,23 @@ impl Gallery {
             .child(panel)
     }
 
+    /// The card thumbnail of a listed file. Demo records are plain images.
+    fn replacement_preview(
+        &self,
+        entry: &nexa_catalog::catalog::Entry,
+    ) -> Option<gpui::ImageSource> {
+        if !self.show_previews {
+            return None;
+        }
+        if entry.demo {
+            return Some(entry.path.clone().into());
+        }
+
+        self.thumbnails
+            .image(&entry.path)
+            .map(gpui::ImageSource::Render)
+    }
+
     fn operation_file_row(&self, index: usize) -> Div {
         div()
             .flex()
@@ -808,7 +827,7 @@ fn order_arrow(
 fn version_panel(
     title: &str,
     entry: &nexa_catalog::catalog::Entry,
-    previews: bool,
+    preview: Option<gpui::ImageSource>,
     main: bool,
     cx: &mut Context<Gallery>,
 ) -> Div {
@@ -828,7 +847,7 @@ fn version_panel(
                 .child(title.to_owned()),
         )
         .child(
-            replacement_file(entry, previews).child(
+            replacement_file(entry, preview).child(
                 operation_button(
                     if main {
                         "preview-main-version"
@@ -846,7 +865,10 @@ fn version_panel(
         )
 }
 
-fn replacement_file(entry: &nexa_catalog::catalog::Entry, previews: bool) -> Div {
+fn replacement_file(
+    entry: &nexa_catalog::catalog::Entry,
+    preview: Option<gpui::ImageSource>,
+) -> Div {
     let resolution = entry
         .details
         .resolution
@@ -903,9 +925,9 @@ fn replacement_file(entry: &nexa_catalog::catalog::Entry, previews: bool) -> Div
                 .overflow_hidden()
                 .relative()
                 .bg(rgb(0x10101a))
-                .when(previews, |d| {
+                .when_some(preview, |d, preview| {
                     d.child(
-                        gpui::img(entry.path.clone())
+                        gpui::img(preview)
                             .size_full()
                             .object_fit(gpui::ObjectFit::Contain),
                     )

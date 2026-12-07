@@ -315,14 +315,27 @@ impl Gallery {
             return;
         }
         let path = self.settings.store.paths().logs.clone();
-        match nexa_platform::config::open_directory(&path) {
-            Ok(()) => tracing::info!(
-                operation = "open_logs",
-                path = %path.display(),
-                "Logs directory open requested"
-            ),
-            Err(error) => self.settings_result(Err(error), "open_logs"),
-        }
+        // The Shell needs a single-threaded apartment, which GPUI's workers
+        // cannot enter, and it may block, which the UI thread must not.
+        let task = cx.background_executor().spawn(async move {
+            std::thread::spawn(move || nexa_platform::config::open_directory(&path))
+                .join()
+                .unwrap_or_else(|_| Err("Windows could not open the logs directory".into()))
+        });
+
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                match result {
+                    Ok(()) => {
+                        tracing::info!(operation = "open_logs", "Logs directory open requested")
+                    }
+                    Err(error) => this.settings_result(Err(error), "open_logs"),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
         cx.notify();
     }
 
@@ -728,16 +741,32 @@ impl Gallery {
 
         let paths = self.settings.store.paths().clone();
         let config = self.settings.store.config().clone();
-        let snapshot = nexa_catalog::catalog_db::reload(&paths, &config);
+        self.reload_generation = self.reload_generation.wrapping_add(1);
+        let generation = self.reload_generation;
+        let task = cx
+            .background_executor()
+            .spawn(async move { nexa_catalog::catalog_db::reload(&paths, &config) });
 
-        if let Some(error) = snapshot.error.clone() {
-            self.toast_error(error);
-            cx.notify();
+        cx.spawn(async move |this, cx| {
+            let snapshot = task.await;
+            let _ = this.update(cx, |this, cx| {
+                // A newer reload owns the result.
+                if generation != this.reload_generation {
+                    return;
+                }
 
-            return;
-        }
+                if let Some(error) = snapshot.error.clone() {
+                    this.toast_error(error);
+                    cx.notify();
 
-        self.apply_catalog(snapshot, cx);
+                    return;
+                }
+
+                this.apply_catalog(snapshot, cx);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 }
 
