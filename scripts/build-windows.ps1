@@ -48,10 +48,11 @@ try {
     $stagingPath = Join-Path $targetPath "velopack-stage"
     $outputPath = Join-Path $targetPath "release\bundle\velopack\$releaseVersion"
 
-    # Stage only the application, never Cargo's entire release directory.
+    # Stage only the application and its third-party notices, never Cargo's entire release directory.
     New-Item -ItemType Directory -Path $stagingPath -Force | Out-Null
     New-Item -ItemType Directory -Path $outputPath -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $targetPath "release\nexa.exe") -Destination (Join-Path $stagingPath "nexa.exe") -Force
+    Copy-Item -LiteralPath (Join-Path $rootPath "NOTICE") -Destination (Join-Path $stagingPath "NOTICE") -Force
 
     $packArguments = @(
         "pack", "--packId", "Nexa", "--packVersion", $releaseVersion,
