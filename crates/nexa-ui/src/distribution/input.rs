@@ -199,7 +199,7 @@ impl Gallery {
             return;
         }
 
-        self.close_distribution(cx);
+        self.close_distribution(window, cx);
         cx.notify();
     }
 

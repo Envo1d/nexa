@@ -3,6 +3,7 @@ use std::{collections::BTreeSet, time::Instant};
 use gpui::{
     Bounds, Context, Modifiers, MouseButton, MouseDownEvent, Pixels, Point, Window, point, px,
 };
+use nexa_catalog::catalog_db::PAGE_SIZE;
 
 use super::{
     Gallery,
@@ -164,6 +165,11 @@ pub(super) fn select_many(
     *selected = indices;
 }
 
+/// The leading visible files that one distribution can accept.
+fn all_selectable(visible: &[usize]) -> BTreeSet<usize> {
+    visible.iter().copied().take(PAGE_SIZE).collect()
+}
+
 pub(super) fn prune(
     selected: &mut BTreeSet<usize>,
     focus: &mut Option<usize>,
@@ -196,6 +202,58 @@ pub(super) fn reset_to_entries(
 }
 
 impl Gallery {
+    /// Incoming shortcuts act only while the collection itself, not a text
+    /// field, dialog or menu, owns the keyboard.
+    pub(super) fn accepts_incoming_shortcut(&self, window: &Window) -> bool {
+        let collection_focused =
+            self.focus.is_focused(window) || self.collection_focus.is_focused(window);
+        let covered = self.settings_open
+            || self.settings.workflow.modal
+            || self.duplicates_open
+            || self.health_open
+            || self.taxonomy_open
+            || self.distribution.is_some()
+            || self.tag_editor.is_some()
+            || self.file_operation.is_some()
+            || self.context_menu.is_some();
+        let busy = self.loading || self.dialog_open || self.marquee.is_some();
+
+        self.stage && !self.viewer && collection_focused && !covered && !busy
+    }
+
+    pub(super) fn select_all_incoming(&mut self, cx: &mut Context<Self>) {
+        let indices = all_selectable(&self.visible);
+        let selected = indices.len();
+        select_many(
+            &mut self.selection,
+            &mut self.selected,
+            &mut self.selection_anchor,
+            indices,
+            true,
+        );
+
+        let total = if self.native_catalog {
+            self.stage_browse.total
+        } else {
+            self.visible.len()
+        };
+        if selected > 0 && total > selected {
+            self.toast_notice(if nexa_util::i18n::english() {
+                format!("Selected the first {selected} of {total} files.")
+            } else {
+                format!("Выбраны первые {selected} из {total} файлов.")
+            });
+        }
+
+        tracing::debug!(
+            operation = "collection_selection",
+            selected,
+            total,
+            "All Incoming files selected"
+        );
+        cx.notify();
+    }
+
     pub(super) fn start_marquee(
         &mut self,
         event: &MouseDownEvent,

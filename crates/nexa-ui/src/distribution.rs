@@ -416,7 +416,7 @@ impl Gallery {
         };
         let completed: Vec<_> = w.queue[w.position..w.position + w.completed].to_vec();
         if !workflow::advance_position(&mut w.position, w.completed, w.queue.len()) {
-            self.close_distribution(cx);
+            self.close_distribution(window, cx);
             return;
         }
         w.done = false;
@@ -447,11 +447,15 @@ impl Gallery {
         cx.notify();
     }
 
-    pub(super) fn close_distribution(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn close_distribution(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.distribution.as_ref().is_some_and(|w| w.saving) {
             return;
         }
         if let Some(w) = self.distribution.take() {
+            // The dialog's focus handles are gone; without a focused element
+            // the collection shortcuts would not be dispatched.
+            self.focus.focus(window);
+
             if self.native_catalog {
                 if w.dirty {
                     self.reload_catalog(cx);
