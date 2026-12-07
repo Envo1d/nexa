@@ -4189,7 +4189,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-appearance"
-version = "0.0.0"
+version = "3.2.0"
 dependencies = [
  "gpui",
  "gpui-component",
@@ -4198,7 +4198,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-catalog"
-version = "0.0.0"
+version = "3.2.0"
 dependencies = [
  "chrono",
  "image",
@@ -4214,7 +4214,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-library"
-version = "0.0.0"
+version = "3.2.0"
 dependencies = [
  "async-channel 2.5.0",
  "gpui",
@@ -4235,7 +4235,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-media"
-version = "0.0.0"
+version = "3.2.0"
 dependencies = [
  "image",
  "nexa-platform",
@@ -4249,7 +4249,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-platform"
-version = "0.0.0"
+version = "3.2.0"
 dependencies = [
  "directories",
  "serde",
@@ -4262,7 +4262,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-sign"
-version = "0.0.0"
+version = "3.2.0"
 dependencies = [
  "base64 0.23.1",
  "minisign",
@@ -4272,7 +4272,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-ui"
-version = "0.0.0"
+version = "3.2.0"
 dependencies = [
  "async-channel 2.5.0",
  "cadence-gpui",
@@ -4302,7 +4302,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-updater"
-version = "0.0.0"
+version = "3.2.0"
 dependencies = [
  "base64 0.23.1",
  "minisign-verify",
@@ -4319,7 +4319,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-util"
-version = "0.0.0"
+version = "3.2.0"
 dependencies = [
  "caseless",
  "gpui-component",
