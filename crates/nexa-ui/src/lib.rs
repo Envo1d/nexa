@@ -7,8 +7,8 @@ use std::{
 };
 
 use gpui::{
-    App, Context, Div, Entity, FocusHandle, ObjectFit, Render, RenderImage, Subscription,
-    UniformListScrollHandle, Window, div, img, prelude::*, px,
+    App, Context, Div, Entity, FocusHandle, Focusable, ObjectFit, Render, RenderImage,
+    Subscription, UniformListScrollHandle, Window, div, img, prelude::*, px,
 };
 use gpui_component::input::{InputEvent, InputState};
 
@@ -159,6 +159,8 @@ pub struct Gallery {
     sort_transition: motion::Transition,
     loading: bool,
     dialog_open: bool,
+    /// Identifies the newest background catalog reload.
+    reload_generation: u64,
     viewer: bool,
     viewer_state: viewer::Viewer,
     player: Option<Entity<alhazen_gpui::VideoPlayer>>,
@@ -187,7 +189,10 @@ impl Gallery {
             cx.subscribe_in(&search, window, |this: &mut Self, _, event, window, cx| {
                 match event {
                     InputEvent::Change => {
-                        this.search_suggestions.open = true;
+                        // Programmatic value changes, such as restoring the
+                        // other workspace's draft, must not open suggestions.
+                        this.search_suggestions.open =
+                            this.search.focus_handle(cx).is_focused(window);
                         this.search_suggestions.active = None;
                         if this.stage {
                             let value = this.search.read(cx).value().to_string();
@@ -425,6 +430,7 @@ impl Gallery {
             sort_transition: motion::Transition::new(0.0, 150),
             loading: false,
             dialog_open: false,
+            reload_generation: 0,
             viewer: false,
             viewer_state: viewer::Viewer::new(window, cx),
             player: None,

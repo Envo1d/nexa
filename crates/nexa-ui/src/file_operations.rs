@@ -553,11 +553,32 @@ impl Gallery {
                         draft.needs_reload = true;
                     }
                 }
+                this.request_replacement_previews();
                 cx.notify();
             });
         })
         .detach();
         cx.notify();
+    }
+
+    /// Queues thumbnails for every file the replacement dialog lists. Videos
+    /// cannot be decoded as images, so the dialog draws these instead.
+    fn request_replacement_previews(&mut self) {
+        let Some(draft) = self.file_operation.as_ref() else {
+            return;
+        };
+        let paths: Vec<_> = draft
+            .source
+            .iter()
+            .chain(draft.main.iter())
+            .chain(draft.candidates.iter())
+            .filter(|choice| !choice.entry.demo)
+            .map(|choice| choice.entry.path.clone())
+            .collect();
+
+        for path in paths {
+            self.thumbnails.request(path);
+        }
     }
 
     fn demo_replacement_candidates(&mut self) {

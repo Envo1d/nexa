@@ -8,7 +8,7 @@ resolver = "3"
 [workspace.package]
 # The application release version: `crates/nexa` inherits it and the release
 # scripts read it from here.
-version = "3.1.3"
+version = "3.1.4"
 edition = "2024"
 publish = false
 

@@ -57,6 +57,10 @@ impl Drop for Capture {
     }
 }
 
+/// The backdrop is blurred anyway, so it is processed at a quarter of the
+/// window size to keep dialog opening responsive.
+const DOWNSCALE: u32 = 4;
+
 /// How far the backdrop picture extends past every window edge.
 const BLEED: f32 = 2.;
 
@@ -91,6 +95,7 @@ pub(super) fn capture(scale: f32) -> Option<Arc<RenderImage>> {
         );
         return None;
     }
+    let started = Instant::now();
     let hwnd = window.0 as usize;
     let result = std::thread::spawn(move || capture_pixels(hwnd)).join();
     let pixels = match result {
@@ -111,7 +116,8 @@ pub(super) fn capture(scale: f32) -> Option<Arc<RenderImage>> {
             return None;
         }
     };
-    let mut pixels = image::imageops::fast_blur(&pixels, (5. * scale).max(0.1));
+    let sigma = (5. * scale / DOWNSCALE as f32).max(0.1);
+    let mut pixels = image::imageops::fast_blur(&downscale(&pixels), sigma);
     for pixel in pixels.pixels_mut() {
         // CSS --backdrop: rgb(5 4 12 / 67%). GPU frames/RenderImage use BGRA.
         for (channel, tint) in pixel.0[..3].iter_mut().zip([12., 4., 5.]) {
@@ -121,10 +127,32 @@ pub(super) fn capture(scale: f32) -> Option<Arc<RenderImage>> {
     }
     tracing::debug!(
         operation = "modal_backdrop",
+        elapsed_ms = started.elapsed().as_millis() as u64,
         "Prepared own-window modal backdrop"
     );
 
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])))
+}
+
+/// Averages four samples of every `DOWNSCALE` sized block.
+fn downscale(source: &image::RgbaImage) -> image::RgbaImage {
+    let width = (source.width() / DOWNSCALE).max(1);
+    let height = (source.height() / DOWNSCALE).max(1);
+
+    image::RgbaImage::from_fn(width, height, |x, y| {
+        let mut sum = [0_u16; 4];
+        for (dx, dy) in [(1, 1), (3, 1), (1, 3), (3, 3)] {
+            let sample = source.get_pixel(
+                (x * DOWNSCALE + dx).min(source.width() - 1),
+                (y * DOWNSCALE + dy).min(source.height() - 1),
+            );
+            for (total, channel) in sum.iter_mut().zip(sample.0) {
+                *total += u16::from(channel);
+            }
+        }
+
+        image::Rgba(sum.map(|total| (total / 4) as u8))
+    })
 }
 
 fn capture_pixels(hwnd: usize) -> windows::core::Result<image::RgbaImage> {
