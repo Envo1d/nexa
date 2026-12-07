@@ -548,9 +548,9 @@ impl Gallery {
                         nexa_util::i18n::text("Закрыть без сохранения"),
                     )
                     .text_size(px(12.))
-                    .on_click(cx.listener(|this, _, _, cx| {
+                    .on_click(cx.listener(|this, _, window, cx| {
                         tracing::info!(operation = "distribution", "Unsaved input discarded");
-                        this.close_distribution(cx);
+                        this.close_distribution(window, cx);
                         cx.notify();
                     })),
                 )

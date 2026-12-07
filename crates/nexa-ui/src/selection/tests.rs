@@ -1,6 +1,16 @@
 use super::*;
 
 #[test]
+fn select_all_takes_visible_files_up_to_one_distribution() {
+    let few = [4, 1, 7];
+    assert_eq!(all_selectable(&few), BTreeSet::from([1, 4, 7]));
+
+    let many: Vec<usize> = (0..PAGE_SIZE + 20).collect();
+    assert_eq!(all_selectable(&many), (0..PAGE_SIZE).collect());
+    assert!(all_selectable(&[]).is_empty());
+}
+
+#[test]
 fn side_padding_starts_gestures_while_cards_and_scrollbar_do_not() {
     for list in [false, true] {
         let marquee = gesture((0.0, 5.0), (100.0, 50.0), list);

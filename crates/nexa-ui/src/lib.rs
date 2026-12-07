@@ -46,7 +46,17 @@ pub(crate) use assets::APP_ICON;
 pub use assets::Assets;
 pub use settings::run_update_window;
 
-gpui::actions!(nexa, [FocusSearch, CloseDetails, NextFocus, PreviousFocus]);
+gpui::actions!(
+    nexa,
+    [
+        FocusSearch,
+        CloseDetails,
+        NextFocus,
+        PreviousFocus,
+        SelectAllIncoming,
+        DistributeSelected
+    ]
+);
 
 pub fn init(cx: &mut App) {
     context_menu::init(cx);
@@ -62,6 +72,9 @@ pub fn init(cx: &mut App) {
         gpui::KeyBinding::new("escape", CloseDetails, Some("NexaGallery")),
         gpui::KeyBinding::new("tab", NextFocus, Some("NexaGallery")),
         gpui::KeyBinding::new("shift-tab", PreviousFocus, Some("NexaGallery")),
+        // Text inputs bind Ctrl+A in a deeper context, which takes precedence.
+        gpui::KeyBinding::new("ctrl-a", SelectAllIncoming, Some("NexaGallery")),
+        gpui::KeyBinding::new("ctrl-d", DistributeSelected, Some("NexaGallery")),
     ]);
 }
 
@@ -735,6 +748,16 @@ impl Render for Gallery {
                     &this.search
                 };
                 search.update(cx, |state, cx| state.focus(window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &SelectAllIncoming, window, cx| {
+                if this.accepts_incoming_shortcut(window) {
+                    this.select_all_incoming(cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &DistributeSelected, window, cx| {
+                if this.accepts_incoming_shortcut(window) {
+                    this.open_distribution(window, cx);
+                }
             }))
             .on_action(cx.listener(|this, _: &CloseDetails, window, cx| {
                 if this.settings.workflow.modal {

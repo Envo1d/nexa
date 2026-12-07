@@ -210,15 +210,25 @@ impl Gallery {
             .when(rows == 0, |view| {
                 // `.empty-state` in MediaCollection.vue, including its copy.
                 let heading = if collection_loading {
-                    nexa_util::i18n::text("Загрузка входящих…")
+                    if self.stage {
+                        nexa_util::i18n::text("Загрузка входящих…")
+                    } else {
+                        nexa_util::i18n::text("Загрузка библиотеки…")
+                    }
                 } else if collection_error.is_some() {
-                    nexa_util::i18n::text("Не удалось загрузить входящие")
+                    if self.stage {
+                        nexa_util::i18n::text("Не удалось загрузить входящие")
+                    } else {
+                        nexa_util::i18n::text("Не удалось загрузить библиотеку")
+                    }
                 } else if filtered {
                     nexa_util::i18n::text("Подходящих файлов нет")
                 } else if self.stage {
                     nexa_util::i18n::text("Входящих файлов нет")
-                } else {
+                } else if self.favorites_only {
                     nexa_util::i18n::text("В избранном пока пусто")
+                } else {
+                    nexa_util::i18n::text("Библиотека пуста")
                 };
                 let body = if let Some(error) = collection_error.clone() {
                     error
@@ -228,9 +238,14 @@ impl Gallery {
                     nexa_util::i18n::text("Измените запрос или настройки фильтров.").to_owned()
                 } else if self.stage {
                     nexa_util::i18n::text("Здесь появятся ваши входящие файлы.").to_owned()
-                } else {
+                } else if self.favorites_only {
                     nexa_util::i18n::text("Нажмите на сердечко у файла, чтобы добавить его сюда.")
                         .to_owned()
+                } else {
+                    nexa_util::i18n::text(
+                        "Просканируйте библиотеку в настройках или распределите входящие файлы.",
+                    )
+                    .to_owned()
                 };
 
                 view.child(
