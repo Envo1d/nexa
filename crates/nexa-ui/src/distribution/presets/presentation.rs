@@ -658,12 +658,14 @@ impl Gallery {
                 ))
                 .line_height(px(18.)),
             )
-            .child(
-                note(nexa_util::i18n::text(
-                    "В деморежиме пресеты доступны только пока открыто это окно.",
-                ))
-                .line_height(px(18.)),
-            );
+            .when(!self.native_catalog, |editor| {
+                editor.child(
+                    note(nexa_util::i18n::text(
+                        "В деморежиме пресеты доступны только пока открыто это окно.",
+                    ))
+                    .line_height(px(18.)),
+                )
+            });
         if let Some(notice) = &state.notice {
             editor = editor.child(note(notice).line_height(px(18.)));
         }

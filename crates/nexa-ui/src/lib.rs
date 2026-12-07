@@ -771,12 +771,20 @@ impl Render for Gallery {
             .text_color(rgb(TEXT))
             .text_size(px(13.0))
             .font_family("Segoe UI")
+            // Stretched edge texels mix with neighboring pictures of GPUI's
+            // texture atlas, so the gradient is oversized to keep them off screen.
             .child(
-                div().absolute().size_full().child(
-                    img(self.shell_background.clone())
-                        .size_full()
-                        .object_fit(ObjectFit::Fill),
-                ),
+                div()
+                    .absolute()
+                    .top(gpui::relative(-0.01))
+                    .left(gpui::relative(-0.01))
+                    .w(gpui::relative(1.02))
+                    .h(gpui::relative(1.02))
+                    .child(
+                        img(self.shell_background.clone())
+                            .size_full()
+                            .object_fit(ObjectFit::Fill),
+                    ),
             )
             .child(self.titlebar(window, cx))
             .child(

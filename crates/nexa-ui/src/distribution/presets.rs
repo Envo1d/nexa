@@ -288,6 +288,11 @@ impl Gallery {
     }
 
     pub(crate) fn distribution_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let suggestions_visible = self
+            .distribution
+            .as_ref()
+            .and_then(|w| w.focused)
+            .is_some_and(|field| !self.wizard_matches(field, cx).is_empty());
         let w = self.distribution.as_mut().unwrap();
         if let Some(editor) = &mut w.preset_state.editor {
             if editor.assignment.take().is_some() {
@@ -320,8 +325,15 @@ impl Gallery {
         } else if w.presets {
             w.presets = false;
             w.preset_state.trigger_focus.focus(window);
+        } else if w.assignment.is_some() {
+            w.assignment = None;
+        } else if suggestions_visible {
+            w.focused = None;
+            w.active = None;
+        } else if w.confirm_discard {
+            w.confirm_discard = false;
         } else {
-            self.close_distribution(cx);
+            self.request_close_distribution(window, cx);
         }
         cx.notify();
     }
@@ -345,7 +357,7 @@ impl Gallery {
         cx: &mut Context<Self>,
     ) {
         let w = self.distribution.as_mut().unwrap();
-        w.preset_state.return_focus = Some(if create && !w.presets && w.step == 5 {
+        w.preset_state.return_focus = Some(if create && !w.presets {
             w.save_preset_focus.clone()
         } else {
             w.preset_state.trigger_focus.clone()
@@ -354,8 +366,7 @@ impl Gallery {
             w.preset_state.backdrop = crate::modal_backdrop::capture(window.scale_factor());
         }
         w.presets = false;
-        w.focused = false;
-        w.artist_focused = false;
+        w.focused = None;
         w.preset_state.notice = None;
         w.preset_state.error = None;
         w.preset_state
@@ -805,11 +816,12 @@ impl Gallery {
         w.artist.update(cx, |s, cx| {
             s.set_value(preset.metadata.artist.clone(), window, cx)
         });
-        w.query.update(cx, |s, cx| s.set_value("", window, cx));
+        for query in &w.queries {
+            query.update(cx, |s, cx| s.set_value("", window, cx));
+        }
         w.assignment = None;
         w.active = None;
-        w.focused = false;
-        w.artist_focused = false;
+        w.focused = None;
         w.error = None;
         w.presets = false;
         w.preset_state.notice = Some(

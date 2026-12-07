@@ -1,4 +1,4 @@
-use gpui::{Context, Div, Window, div, prelude::*, px};
+use gpui::{Context, Div, Window, div, img, prelude::*, px};
 
 use super::{Gallery, LINE, MUTED, TEXT, motion, presets::scrolling};
 use nexa_appearance::rgb;
@@ -36,12 +36,11 @@ impl Gallery {
                             event.keystroke.key.as_str(),
                             "left" | "up" | "right" | "down"
                         ) {
-                            let w = this.distribution.as_mut().unwrap();
-                            w.all = !w.all;
-                            w.error = None;
-                            w.scope_focus[usize::from(w.all)].focus(window);
+                            let all = !this.distribution.as_ref().unwrap().all;
+                            this.wizard_set_scope(all, cx);
+                            this.distribution.as_ref().unwrap().scope_focus[usize::from(all)]
+                                .focus(window);
                             cx.stop_propagation();
-                            cx.notify();
                         }
                     }))
                     .child(
@@ -75,26 +74,29 @@ impl Gallery {
                     )
                     .child(label)
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        let w = this.distribution.as_mut().unwrap();
-                        w.all = i == 1;
-                        w.error = None;
-                        w.scope_focus[i].focus(window);
-                        cx.notify();
+                        this.wizard_set_scope(i == 1, cx);
+                        this.distribution.as_ref().unwrap().scope_focus[i].focus(window);
                     })),
             );
         }
 
         // A fieldset legend interrupts the top border and contributes half its
         // line box above it, unlike a separate heading inside a flex column.
+        // GPUI paints a border over its element's children, so the legend is a
+        // later sibling of the bordered box rather than one of its children.
         div()
             .relative()
             .mt(px(7.))
-            .mb(px(18.))
-            .p_3()
-            .pt(px(19.))
-            .border_1()
-            .border_color(rgb(LINE))
-            .rounded_lg()
+            .flex_shrink_0()
+            .child(
+                div()
+                    .p_3()
+                    .pt(px(19.))
+                    .border_1()
+                    .border_color(rgb(LINE))
+                    .rounded_lg()
+                    .child(choices),
+            )
             .child(
                 div()
                     .absolute()
@@ -102,19 +104,18 @@ impl Gallery {
                     .left(px(12.))
                     .px(px(5.))
                     .bg(rgb(super::SHELL))
-                    .text_size(px(11.))
+                    .text_size(px(12.))
                     .line_height(px(15.))
                     .text_color(rgb(MUTED))
                     .child(nexa_util::i18n::text("Применить эти сведения к")),
             )
-            .child(choices)
     }
 
     pub(super) fn wizard_batch_files(&self, cx: &mut Context<Self>) -> Div {
         let w = self.distribution.as_ref().unwrap();
         let remaining = w.queue.len() - w.position;
         let mut section = div()
-            .mt(px(18.))
+            .flex_shrink_0()
             .text_size(px(12.))
             .line_height(px(16.))
             .child(
@@ -146,34 +147,59 @@ impl Gallery {
                 .id("wizard-batch-files")
                 .relative()
                 .mt(px(10.))
-                .max_h(px(140.))
+                .max_h(px(190.))
                 .overflow_y_scroll()
                 .track_scroll(&w.batch_scroll.handle)
                 .pr(w.batch_scroll.gutter());
 
-            for &index in &w.queue[w.position..] {
-                let entry = &self.entries[index];
+            for (offset, &index) in w.queue[w.position..].iter().enumerate() {
+                let entry = self.wizard_entry(w.health_target, index);
+                let preview = (offset < super::BATCH_THUMBNAILS)
+                    .then(|| self.wizard_preview(w.health_target, index))
+                    .flatten();
+                let thumbnail = div()
+                    .w(px(44.))
+                    .h(px(32.))
+                    .flex_shrink_0()
+                    .rounded(px(4.))
+                    .overflow_hidden()
+                    .bg(rgb(0x10101a))
+                    .when_some(preview, |d, source| {
+                        d.child(img(source).size_full().object_fit(gpui::ObjectFit::Cover))
+                    });
+                let exclude = motion::button(("wizard-batch-exclude", index))
+                    .keyboard_focus(true)
+                    .cursor_pointer()
+                    .size(px(24.))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(5.))
+                    .text_color(rgb(MUTED))
+                    .child(super::super::shell::icon("close").size(px(13.)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.wizard_exclude(offset, cx);
+                    }));
+
                 list = list.child(
                     div()
                         .flex()
-                        .justify_between()
-                        .gap_3()
-                        .py_2()
+                        .items_center()
+                        .gap(px(8.))
+                        .py(px(4.))
                         .border_b_1()
                         .border_color(rgb(LINE))
+                        .child(thumbnail)
                         .child(
                             div()
                                 .flex_1()
                                 .min_w_0()
+                                .truncate()
                                 .text_color(rgb(TEXT))
                                 .child(entry.details.filename.clone()),
                         )
-                        .child(
-                            div()
-                                .text_size(px(10.))
-                                .text_color(rgb(MUTED))
-                                .child(entry.extension.clone()),
-                        ),
+                        .child(exclude),
                 );
             }
 

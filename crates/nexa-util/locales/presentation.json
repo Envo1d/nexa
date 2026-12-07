@@ -898,7 +898,8 @@
   "Подтвердить удаление": "Confirm deletion",
   "Не удалось сохранить пресет: Error: {error}": "Could not save preset: Error: {error}",
   "Добавить значение…": "Add a value…",
-  "Укажите художника и название для видео.": "Specify an artist and a title for videos.",
+  "Укажите автора и название видео.": "Specify an artist and a video title.",
+  "Укажите автора.": "Specify an artist.",
   "{} осталось": "{} remaining",
   "Метаданные файла обновлены на время демосеанса.": "File metadata updated for this demo session.",
   "Файлы ({}) распределены на время демосеанса.": "Files ({}) distributed for this demo session.",
@@ -1050,5 +1051,10 @@
   "Скорость воспроизведения": "Playback speed",
   "Данные движка cadence. Недоступные измерения отмечены знаком —. Частота физического отображения монитором не измеряется.": "cadence engine data. Unavailable measurements show —. Physical monitor presentation rate is not measured.",
   "Язык и тема применяются после сохранения и действуют до закрытия приложения.": "Language and theme apply after saving and last until the application closes.",
-  "Язык и тема применены в текущем сеансе.": "Language and theme applied to this session."
+  "Язык и тема применены в текущем сеансе.": "Language and theme applied to this session.",
+  "Без произведения файл будет отмечен в проверке библиотеки как неполный.": "Without a copyright, Library Health will report the file as incomplete.",
+  "Обязательное поле": "Required field",
+  "Закрыть без сохранения введённых сведений?": "Close without saving the entered details?",
+  "Продолжить редактирование": "Keep editing",
+  "Закрыть без сохранения": "Discard and close"
 }
