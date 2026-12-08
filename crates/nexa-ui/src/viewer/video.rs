@@ -1,12 +1,26 @@
 use std::time::{Duration, Instant};
 
-use gpui::{Context, Div, MouseButton, Point, Window, div, prelude::*, px};
+use gpui::{App, Context, Div, MouseButton, Point, Window, div, prelude::*, px};
 
 use super::{Gallery, presentation::video_icon_button as icon_button};
 use crate::{ACCENT, MUTED};
 use nexa_appearance::rgb;
+use nexa_platform::config::PlayerPrefs;
 
 const RESUME_LIMIT: Duration = Duration::from_secs(1);
+/// Levels up to this one show the single-wave speaker.
+const LOW_VOLUME_LIMIT: f32 = 0.5;
+
+/// Speaker icon for the audible level: muted, low or high.
+pub(super) fn volume_icon(level: f32) -> &'static str {
+    if level <= 0.0 {
+        "volume-x"
+    } else if level <= LOW_VOLUME_LIMIT {
+        "volume-1"
+    } else {
+        "volume-2"
+    }
+}
 
 impl Gallery {
     /// Seeks the open video and records when, so the first frame after the
@@ -117,9 +131,7 @@ impl Gallery {
             "space" | "k" => self.toggle_video(cx),
             "f" => self.toggle_video_fullscreen(window, cx),
             "m" => self.mute_video(cx),
-            "r" => {
-                self.viewer_state.repeat = !self.viewer_state.repeat;
-            }
+            "r" => self.toggle_video_repeat(cx),
             "t" => {
                 self.viewer_state.diagnostics = !self.viewer_state.diagnostics;
             }
@@ -138,12 +150,43 @@ impl Gallery {
                         player.change_muted(false, cx);
                         player.change_volume(volume, cx);
                     });
+                    self.persist_player_prefs(cx);
                 }
             }
             _ => return false,
         }
         self.show_video_controls(cx);
         true
+    }
+
+    pub(super) fn toggle_video_repeat(&mut self, cx: &mut Context<Self>) {
+        self.viewer_state.repeat = !self.viewer_state.repeat;
+        self.persist_player_prefs(cx);
+        cx.notify();
+    }
+
+    /// Ends a volume drag and remembers the chosen level.
+    pub(super) fn end_volume_drag(&mut self, cx: &mut Context<Self>) {
+        if self.viewer_state.volume_drag {
+            self.viewer_state.volume_drag = false;
+            self.persist_player_prefs(cx);
+        }
+    }
+
+    /// Remembers volume, repeat and speed for later sessions.
+    pub(super) fn persist_player_prefs(&mut self, cx: &App) {
+        let Some(player) = &self.player else {
+            return;
+        };
+        let player = player.read(cx);
+        let prefs = PlayerPrefs {
+            volume: player.level(),
+            repeat: self.viewer_state.repeat,
+            speed: player.rate(cx),
+        };
+
+        // The store logs a failed save.
+        let _ = self.settings.store.save_player_prefs(prefs);
     }
 
     fn mute_video(&mut self, cx: &mut Context<Self>) {
@@ -283,12 +326,8 @@ impl Gallery {
                             .on_click(cx.listener(|this, _, _, cx| this.toggle_video(cx))),
                     )
                     .child(
-                        icon_button("video-repeat", "repeat", self.viewer_state.repeat).on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.viewer_state.repeat = !this.viewer_state.repeat;
-                                cx.notify();
-                            }),
-                        ),
+                        icon_button("video-repeat", "repeat", self.viewer_state.repeat)
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_video_repeat(cx))),
                     )
                     .child(
                         div()
@@ -298,12 +337,8 @@ impl Gallery {
                             .child(format!("{} / {}", time(position), time(duration))),
                     )
                     .child(
-                        icon_button(
-                            "video-mute",
-                            if volume > 0.0 { "volume-2" } else { "volume-x" },
-                            false,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| this.mute_video(cx))),
+                        icon_button("video-mute", volume_icon(volume), false)
+                            .on_click(cx.listener(|this, _, _, cx| this.mute_video(cx))),
                     )
                     .child(
                         div()

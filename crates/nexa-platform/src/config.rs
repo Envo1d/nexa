@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 
 const CONFIG_FILE: &str = "settings.json";
 const WINDOW_STATE_FILE: &str = "window-state.json";
+const PLAYER_PREFS_FILE: &str = "player.json";
 const PROJECT_QUALIFIER: &str = "com";
 const PROJECT_ORGANIZATION: &str = "Envo1d";
 const PROJECT_APPLICATION: &str = "NexaNew";
@@ -163,6 +164,53 @@ impl Config {
     }
 }
 
+/// Video player choices kept across sessions.
+///
+/// They live in their own file beside the settings: `Config` rejects unknown
+/// fields, so adding them there would make other versions discard the settings.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PlayerPrefs {
+    pub volume: f32,
+    pub repeat: bool,
+    pub speed: f64,
+}
+
+impl Default for PlayerPrefs {
+    fn default() -> Self {
+        Self {
+            volume: 1.0,
+            repeat: false,
+            speed: 1.0,
+        }
+    }
+}
+
+impl PlayerPrefs {
+    const SPEED_RANGE: std::ops::RangeInclusive<f64> = 0.25..=2.0;
+
+    /// Brings hand-edited or corrupted values back into their valid ranges.
+    fn sanitized(self) -> Self {
+        let defaults = Self::default();
+        let volume = if self.volume.is_finite() {
+            self.volume.clamp(0.0, 1.0)
+        } else {
+            defaults.volume
+        };
+        let speed = if Self::SPEED_RANGE.contains(&self.speed) {
+            self.speed
+        } else {
+            defaults.speed
+        };
+
+        Self {
+            volume,
+            repeat: self.repeat,
+            speed,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Paths {
     pub config: PathBuf,
@@ -193,6 +241,11 @@ impl Paths {
         self.config.with_file_name(WINDOW_STATE_FILE)
     }
 
+    /// Player choices live beside the mode-scoped settings file.
+    pub fn player_prefs(&self) -> PathBuf {
+        self.config.with_file_name(PLAYER_PREFS_FILE)
+    }
+
     /// Safety backups live beside the database, matching the reference restore flow.
     pub fn backups(&self) -> PathBuf {
         self.database
@@ -206,6 +259,7 @@ impl Paths {
 pub struct Store {
     paths: Paths,
     config: Config,
+    player: PlayerPrefs,
     persistent: bool,
 }
 
@@ -230,6 +284,7 @@ impl Store {
         Self {
             paths,
             config: Config::default(),
+            player: PlayerPrefs::default(),
             persistent: false,
         }
     }
@@ -262,10 +317,35 @@ impl Store {
             }
         };
 
+        let player = Self::read_player_prefs(&paths.player_prefs());
+
         Self {
             paths,
             config,
+            player,
             persistent: true,
+        }
+    }
+
+    /// A missing or invalid file yields defaults; it is rewritten on the next change.
+    fn read_player_prefs(path: &Path) -> PlayerPrefs {
+        let bytes = match fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return PlayerPrefs::default();
+            }
+            Err(error) => {
+                tracing::warn!(reason = %error, "Player preferences could not be read; defaults used");
+                return PlayerPrefs::default();
+            }
+        };
+
+        match serde_json::from_slice::<PlayerPrefs>(&bytes) {
+            Ok(prefs) => prefs.sanitized(),
+            Err(error) => {
+                tracing::warn!(reason = %error, "Invalid player preferences ignored; defaults used");
+                PlayerPrefs::default()
+            }
         }
     }
 
@@ -311,6 +391,39 @@ impl Store {
 
     pub fn config(&self) -> &Config {
         &self.config
+    }
+
+    pub fn player_prefs(&self) -> PlayerPrefs {
+        self.player
+    }
+
+    /// Remembers the player choices; a `--demo` session keeps them in memory only.
+    #[tracing::instrument(skip_all, fields(config_path = %self.paths.player_prefs().display()), err)]
+    pub fn save_player_prefs(&mut self, prefs: PlayerPrefs) -> ConfigResult<()> {
+        let prefs = prefs.sanitized();
+        if prefs == self.player {
+            return Ok(());
+        }
+
+        if self.persistent {
+            let path = self.paths.player_prefs();
+            let parent = path.parent().ok_or("Invalid player preferences path")?;
+            fs::create_dir_all(parent)
+                .map_err(|error| format!("Cannot create config directory: {error}"))?;
+
+            let mut file = tempfile::NamedTempFile::new_in(parent)
+                .map_err(|error| format!("Cannot create temporary player preferences: {error}"))?;
+            let json = serde_json::to_vec_pretty(&prefs).map_err(|error| error.to_string())?;
+            file.write_all(&json)
+                .map_err(|error| format!("Cannot write player preferences: {error}"))?;
+            file.persist(&path)
+                .map_err(|error| format!("Cannot commit player preferences: {error}"))?;
+        }
+        self.player = prefs;
+
+        tracing::debug!(persistent = self.persistent, "Player preferences saved");
+
+        Ok(())
     }
 
     pub fn paths(&self) -> &Paths {
@@ -386,7 +499,7 @@ mod tests {
 
     use super::{
         Config, Locale, Mode, PROJECT_APPLICATION, PROJECT_ORGANIZATION, PROJECT_QUALIFIER, Paths,
-        Store, Theme,
+        PlayerPrefs, Store, Theme,
     };
 
     fn paths(directory: &std::path::Path) -> Paths {
@@ -534,6 +647,59 @@ mod tests {
 
         let store = Store::load_at(paths);
         assert_eq!(store.config().theme, Theme::Forest);
+    }
+
+    #[test]
+    fn player_prefs_persist_across_loads() {
+        let directory = tempfile::tempdir().unwrap();
+        let paths = paths(directory.path());
+        let prefs = PlayerPrefs {
+            volume: 0.3,
+            repeat: true,
+            speed: 1.5,
+        };
+
+        let mut store = Store::load_at(paths.clone());
+        assert_eq!(store.player_prefs(), PlayerPrefs::default());
+        store.save_player_prefs(prefs).unwrap();
+
+        assert_eq!(Store::load_at(paths).player_prefs(), prefs);
+    }
+
+    #[test]
+    fn player_prefs_are_clamped_and_invalid_files_use_defaults() {
+        let directory = tempfile::tempdir().unwrap();
+        let paths = paths(directory.path());
+        std::fs::write(
+            paths.player_prefs(),
+            br#"{"volume":4.0,"repeat":true,"speed":9.0}"#,
+        )
+        .unwrap();
+
+        let prefs = Store::load_at(paths.clone()).player_prefs();
+        assert_eq!(prefs.volume, 1.0);
+        assert!(prefs.repeat);
+        assert_eq!(prefs.speed, 1.0);
+
+        std::fs::write(paths.player_prefs(), b"not json").unwrap();
+        assert_eq!(Store::load_at(paths).player_prefs(), PlayerPrefs::default());
+    }
+
+    #[test]
+    fn demo_player_prefs_stay_in_memory() {
+        let directory = tempfile::tempdir().unwrap();
+        let paths = paths(directory.path());
+        let mut store = Store::in_memory(paths.clone());
+
+        store
+            .save_player_prefs(PlayerPrefs {
+                volume: 0.2,
+                ..PlayerPrefs::default()
+            })
+            .unwrap();
+
+        assert_eq!(store.player_prefs().volume, 0.2);
+        assert!(!paths.player_prefs().exists());
     }
 
     #[test]

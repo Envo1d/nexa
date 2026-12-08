@@ -6,9 +6,10 @@ default-members = ["crates/*"]
 resolver = "3"
 
 [workspace.package]
-# The application release version: `crates/nexa` inherits it and the release
+# The application release version: only `crates/nexa` inherits it; every other
+# crate declares its own version (ADR-179). The release
 # scripts read it from here.
-version = "3.3.0"
+version = "3.4.0"
 edition = "2024"
 publish = false
 
@@ -40,7 +41,7 @@ unicode-normalization = "=0.1.26"
 raw-window-handle = "0.6.2"
 windows-collections = "0.3.2"
 # Video engine (ADR-174): cadence `main`, pinned by revision.
-cadence-gpui = { git = "https://github.com/Envo1d/cadence-engine", rev = "c58b22d68fd41b8b9d056d6524e74b29abad8251" }
+cadence-gpui = { git = "https://github.com/Envo1d/cadence-engine", rev = "f999b9b6e87452afda693fb9182dc5efee30f08c" }
 directories = "6.0.0"
 rusqlite = { version = "0.43.0", features = ["bundled", "collation"] }
 velopack = { version = "=1.2.161", features = ["public-utils"] }

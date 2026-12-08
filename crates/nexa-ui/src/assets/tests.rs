@@ -151,6 +151,7 @@ fn application_icon_paths_resolve() {
         "user-round",
         "video",
         "viewer-heart-filled",
+        "volume-1",
         "volume-2",
         "volume-x",
     ] {

@@ -51,7 +51,7 @@ pub(super) fn sized_icon_button(
         "play" => nexa_util::i18n::text("Воспроизвести"),
         "pause" => nexa_util::i18n::text("Пауза"),
         "repeat" => nexa_util::i18n::text("Повтор видео (R)"),
-        "volume-2" => nexa_util::i18n::text("Выключить звук"),
+        "volume-1" | "volume-2" => nexa_util::i18n::text("Выключить звук"),
         "volume-x" => nexa_util::i18n::text("Включить звук"),
         "player-fullscreen" => nexa_util::i18n::text("Полный экран"),
         "player-fullscreen-exit" => nexa_util::i18n::text("Выйти из полного экрана"),
@@ -377,7 +377,7 @@ impl Gallery {
                     }
                     if event.pressed_button.is_none() {
                         this.end_seek_drag(cx);
-                        this.viewer_state.volume_drag = false;
+                        this.end_volume_drag(cx);
                     }
                     if this.viewer_state.seeking {
                         this.seek_video_pointer(event.position, cx);
@@ -395,7 +395,7 @@ impl Gallery {
                 cx.listener(|this, _, _, cx| {
                     this.viewer_state.drag = None;
                     this.end_seek_drag(cx);
-                    this.viewer_state.volume_drag = false;
+                    this.end_volume_drag(cx);
                 }),
             )
             .size_full()

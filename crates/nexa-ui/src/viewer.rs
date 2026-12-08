@@ -229,7 +229,7 @@ impl Gallery {
         self.viewer_state.save_error = None;
         self.viewer_state.natural = None;
         self.viewer_state.loading = true;
-        self.viewer_state.repeat = false;
+        self.viewer_state.repeat = self.settings.store.player_prefs().repeat;
         self.viewer_state.seeking = false;
         self.viewer_state.resume_after_seek = false;
         self.viewer_state.diagnostics = false;
