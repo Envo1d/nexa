@@ -54,7 +54,14 @@ fn values(entry: &Entry) -> [String; 9] {
         joined(&entry.tags),
         details
             .size
-            .map(|size| format!("{:.2} MB", size as f64 / 1_048_576.0))
+            .map(|size| {
+                let unit = if nexa_util::i18n::english() {
+                    "MB"
+                } else {
+                    "МБ"
+                };
+                format!("{:.2} {unit}", size as f64 / 1_048_576.0)
+            })
             .unwrap_or_default(),
         details
             .resolution
@@ -64,7 +71,14 @@ fn values(entry: &Entry) -> [String; 9] {
         details.codec.clone().unwrap_or_default(),
         details
             .bitrate_mbps
-            .map(|bitrate| format!("{bitrate:.1} Mbit/s"))
+            .map(|bitrate| {
+                let unit = if nexa_util::i18n::english() {
+                    "Mbit/s"
+                } else {
+                    "Мбит/с"
+                };
+                format!("{bitrate:.1} {unit}")
+            })
             .unwrap_or_default(),
     ]
 }
@@ -191,7 +205,11 @@ impl Gallery {
             None if side.entry.demo => Some(side.entry.path.clone().into()),
             None => None,
         };
-        let workspace = if side.stage { "Stage" } else { "Main" };
+        let workspace = nexa_util::i18n::text(if side.stage {
+            "Входящие"
+        } else {
+            "Библиотека"
+        });
 
         div()
             .flex_1()
