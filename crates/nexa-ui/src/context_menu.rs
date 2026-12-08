@@ -103,7 +103,6 @@ enum CompareChoice {
 /// (`item.nativeId`), so demo records never show them.
 fn items(
     stage: bool,
-    video: bool,
     native: bool,
     count: usize,
     compare: CompareChoice,
@@ -174,13 +173,6 @@ fn items(
                 Command::File(Action::Order),
             ));
         }
-        if video {
-            items.push(item(
-                "Копировать имя файла",
-                "files",
-                Command::File(Action::CopyName),
-            ));
-        }
         let label = if favorite {
             "Убрать из избранного"
         } else {
@@ -221,7 +213,6 @@ impl Gallery {
 
         items(
             stage,
-            entry.video,
             entry.native_id.is_some(),
             targets.len(),
             compare,
