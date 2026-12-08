@@ -2,7 +2,7 @@ use gpui::{BoxShadow, Context, Div, MouseButton, Window, deferred, div, point, p
 use nexa_appearance::{Role, paint, tint};
 
 use super::Gallery;
-use crate::{ACCENT, LINE, MUTED, TEXT, motion, shell::icon};
+use crate::{ACCENT, TEXT, motion, shell::icon};
 
 pub(super) const SPEEDS: [f64; 7] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
 
@@ -16,32 +16,15 @@ impl Gallery {
         let gallery = cx.weak_entity();
         let tooltip = nexa_util::i18n::text("Скорость воспроизведения");
 
-        let trigger = motion::button("video-speed")
-            .keyboard_focus(true)
+        let trigger = crate::controls::button("video-speed", "")
             .relative()
-            .w(px(100.0))
-            .h(px(36.0))
-            .px(px(10.0))
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(6.0))
-            .rounded(px(7.0))
-            .border_1()
-            .border_color(paint(if open { ACCENT } else { LINE }))
-            .bg(paint(Role::SurfaceInput))
-            .text_color(paint(TEXT))
-            .text_size(px(nexa_appearance::text::CAPTION))
-            .line_height(px(13.75))
-            .cursor_pointer()
-            .hover_colors(Some(paint(Role::SurfaceHover).into()), None, None)
+            .when(open, |view| view.border_color(paint(ACCENT)))
             .child(
                 icon("playback-speed")
                     .size(px(16.0))
-                    .text_color(paint(if speed == 1.0 { MUTED } else { ACCENT })),
+                    .text_color(paint(if speed == 1.0 { TEXT } else { ACCENT })),
             )
             .child(label(speed))
-            .child(icon("down").size(px(14.0)).text_color(paint(MUTED)))
             .child(
                 gpui::canvas(
                     |_, _, _| (),

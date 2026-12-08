@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use gpui::{AppContext, Context, Entity, FocusHandle, Point, Subscription, Window, point};
 use gpui_component::input::{InputEvent, InputState};
 
-use super::Gallery;
+use super::{Gallery, file_operations::Action};
 use cadence_gpui::VideoPlayerEvent;
 
 pub(crate) use player::{Player, prewarm};
@@ -16,6 +16,9 @@ mod video;
 
 const UNSUPPORTED: &str = "Этот формат или кодек не поддерживается просмотрщиком Nexa. Откройте файл во внешней программе.";
 
+/// Height of the viewer header.
+const HEADER_HEIGHT: f32 = 56.0;
+
 #[cfg(test)]
 mod tests;
 
@@ -24,6 +27,12 @@ enum Panel {
     Tags,
     Info,
     Help,
+}
+
+#[derive(Clone, Copy)]
+enum ViewerCommand {
+    Delete,
+    Distribute,
 }
 
 pub(super) struct Viewer {
@@ -145,7 +154,7 @@ impl Viewer {
         self.zoom = zoom.clamp(0.25, 16.0);
         self.clamp_pan(
             window.viewport_size().width.into(),
-            f32::from(window.viewport_size().height) - 60.0,
+            f32::from(window.viewport_size().height) - HEADER_HEIGHT,
         );
     }
 
@@ -412,6 +421,41 @@ impl Gallery {
         }
         tracing::info!(operation = "media_viewer", "Media viewer closed");
         cx.notify();
+    }
+
+    /// Leaves the viewer and runs a file command on the shown file, so its
+    /// dialog opens over the collection that the command changes.
+    fn run_from_viewer(
+        &mut self,
+        command: ViewerCommand,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(index) = self.selected else { return };
+        self.close_viewer(window, cx);
+        if self.viewer {
+            return;
+        }
+
+        let source = self.entries.get(index).map(|entry| entry.path.clone());
+        self.select_card(index, gpui::Modifiers::default());
+        // Dialogs blur the last presented frame, which must not be the viewer.
+        cx.on_next_frame(window, move |_, window, cx| {
+            window.refresh();
+            cx.on_next_frame(window, move |this, window, cx| {
+                let unchanged = this.entries.get(index).map(|entry| entry.path.clone()) == source;
+                if !unchanged {
+                    return;
+                }
+
+                match command {
+                    ViewerCommand::Delete => {
+                        this.run_file_action(index, Action::Delete, window, cx)
+                    }
+                    ViewerCommand::Distribute => this.open_distribution(window, cx),
+                }
+            });
+        });
     }
 
     fn move_viewer(&mut self, direction: isize, window: &mut Window, cx: &mut Context<Self>) {

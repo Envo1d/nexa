@@ -4,28 +4,15 @@ use gpui::{
 };
 use nexa_appearance::{Role, clear, paint, tint};
 
-use super::{Gallery, Panel, UNSUPPORTED};
-use crate::{ACCENT, LINE, MUTED, TEXT, motion, shell::icon};
+use super::{Gallery, HEADER_HEIGHT, Panel, UNSUPPORTED, ViewerCommand};
+use crate::{ACCENT, LINE, MUTED, TEXT, controls, motion, shell::icon};
 
 pub(super) fn icon_button(
     id: impl Into<gpui::ElementId>,
     name: &'static str,
     active: bool,
 ) -> motion::MotionDiv {
-    sized_icon_button(id, name, active, 20.0)
-}
-
-pub(super) fn video_icon_button(
-    id: impl Into<gpui::ElementId>,
-    name: &'static str,
-    active: bool,
-) -> motion::MotionDiv {
-    let size = match name {
-        "play" | "pause" => 20.0,
-        "player-fullscreen" | "player-fullscreen-exit" => 19.0,
-        _ => 18.0,
-    };
-    sized_icon_button(id, name, active, size)
+    sized_icon_button(id, name, active, 18.0)
 }
 
 pub(super) fn sized_icon_button(
@@ -44,9 +31,10 @@ pub(super) fn sized_icon_button(
         }
         "viewer-heart-filled" => nexa_util::i18n::text("Убрать из избранного"),
         "tag" => nexa_util::i18n::text("Теги"),
-        "info" => nexa_util::i18n::text("Информация о файле"),
-        "keyboard" => nexa_util::i18n::text("Подсказки"),
-        "external-link" => nexa_util::i18n::text("Открыть внешне"),
+        "info" => nexa_util::i18n::text("Сведения · I"),
+        "keyboard" => nexa_util::i18n::text("Клавиши"),
+        "trash" => nexa_util::i18n::text("Удалить · Del"),
+        "external-link" => nexa_util::i18n::text("Открыть снаружи"),
         "close" => nexa_util::i18n::text("Закрыть"),
         "play" => nexa_util::i18n::text("Воспроизвести"),
         "pause" => nexa_util::i18n::text("Пауза"),
@@ -62,14 +50,14 @@ pub(super) fn sized_icon_button(
 
     motion::button(id)
         .keyboard_focus(true)
-        .size(px(28.0))
+        .size(px(36.0))
         .flex_shrink_0()
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(5.0))
+        .rounded(px(nexa_appearance::radius::MD))
         .cursor_pointer()
-        .text_color(paint(if active { ACCENT } else { MUTED }))
+        .text_color(paint(if active { ACCENT } else { TEXT }))
         .bg(if active {
             paint(Role::AccentSoft)
         } else {
@@ -208,7 +196,7 @@ impl Gallery {
             - if self.viewer_state.fullscreen {
                 0.0
             } else {
-                60.0
+                HEADER_HEIGHT
             };
         self.viewer_state.clamp_pan(width, height);
         let (w, h) = self.viewer_state.fitted(width, height);
@@ -416,24 +404,31 @@ impl Gallery {
             .text_size(px(13.0))
             .line_height(px(17.0))
             .when(!fullscreen, |view| {
-                view.child(self.viewer_header(position, width, cx))
+                view.child(self.viewer_header(position, cx))
             })
             .child(body)
     }
 
-    fn viewer_header(&self, position: usize, width: f32, cx: &mut Context<Self>) -> Div {
+    fn viewer_header(&self, position: usize, cx: &mut Context<Self>) -> Div {
         let entry = &self.entries[self.selected.unwrap_or(0)];
-        let title = if entry.video {
-            self.viewer_video_title(cx)
-        } else {
-            nexa_util::i18n::text("Изображение").into()
-        };
-        let compact = width <= 1100.0;
+        let title = entry.details.filename.clone();
+        let distribute = self.stage.then(|| {
+            controls::primary(
+                controls::button("viewer-distribute", "")
+                    .child(icon("staging").size(px(16.0)))
+                    .child(nexa_util::i18n::text("Распределить").to_owned()),
+            )
+            .mr(px(8.0))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.run_from_viewer(ViewerCommand::Distribute, window, cx)
+            }))
+        });
         let actions = div()
             .flex()
             .items_center()
             .justify_end()
-            .gap(px(if compact { 4.0 } else { 8.0 }))
+            .gap(px(4.0))
+            .children(distribute)
             .child(
                 icon_button(
                     "viewer-favorite",
@@ -492,36 +487,40 @@ impl Gallery {
                     })),
             )
             .child(
+                icon_button("viewer-delete", "trash", false).on_click(cx.listener(
+                    |this, _, window, cx| this.run_from_viewer(ViewerCommand::Delete, window, cx),
+                )),
+            )
+            .child(
                 icon_button("viewer-close", "close", false)
                     .on_click(cx.listener(|this, _, window, cx| this.close_viewer(window, cx))),
             );
 
+        let side = || div().flex_1().flex_basis(px(0.0)).min_w_0();
+
         div()
-            .h(px(60.0))
+            .h(px(HEADER_HEIGHT))
             .flex_shrink_0()
-            .px(px(20.0))
-            .py(px(8.0))
-            .border_b_1()
-            .border_color(paint(LINE))
+            .pl(px(20.0))
+            .pr(px(12.0))
             .flex()
             .items_center()
-            .gap(px(if compact { 12.0 } else { 20.0 }))
             .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
+                side()
                     .overflow_hidden()
                     .whitespace_nowrap()
-                    .text_size(px(15.0))
-                    .font_weight(FontWeight::MEDIUM)
+                    .text_ellipsis()
+                    .text_size(px(nexa_appearance::text::BODY))
                     .child(title),
             )
-            .child(div().text_color(paint(MUTED)).child(format!(
-                "{} / {}",
-                position + 1,
-                self.visible.len()
-            )))
-            .child(div().when(!compact, |view| view.flex_1()).child(actions))
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .px(px(12.0))
+                    .text_color(paint(MUTED))
+                    .child(format!("{} / {}", position + 1, self.visible.len())),
+            )
+            .child(side().flex().justify_end().child(actions))
     }
 
     fn viewer_navigation(
@@ -569,8 +568,8 @@ impl Gallery {
         div()
             .absolute()
             .bottom(px(24.0))
-            .left(px((width - 260.0) / 2.0))
-            .w(px(260.0))
+            .left(px((width - 320.0) / 2.0))
+            .w(px(320.0))
             .flex()
             .items_center()
             .justify_center()
@@ -635,7 +634,7 @@ impl Gallery {
         if let Some((natural, _)) = self.viewer_state.natural {
             let (fitted, _) = self.viewer_state.fitted(
                 window.viewport_size().width.into(),
-                f32::from(window.viewport_size().height) - 60.0,
+                f32::from(window.viewport_size().height) - HEADER_HEIGHT,
             );
             if fitted > 0.0 {
                 self.viewer_state.set_zoom(natural as f32 / fitted, window);
@@ -711,6 +710,11 @@ impl Gallery {
             return;
         }
         match key {
+            "i" | "ш" => {
+                self.viewer_state.panel =
+                    (self.viewer_state.panel != Some(Panel::Info)).then_some(Panel::Info);
+            }
+            "delete" => self.run_from_viewer(ViewerCommand::Delete, window, cx),
             "left" => self.move_viewer(-1, window, cx),
             "right" => self.move_viewer(1, window, cx),
             "+" | "=" if !video => self
