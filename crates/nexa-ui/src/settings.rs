@@ -18,26 +18,25 @@ mod text;
 pub use dialogs::run_update_window;
 use text::text;
 
-const SECTIONS: [(&str, &str, &str); 9] = [
-    ("library", "folder", "libraryDescription"),
-    ("staging", "folder-input", "stagingDescription"),
+const SECTIONS: [(&str, &str, &str); 6] = [
+    ("folders", "folder", "foldersDescription"),
     ("structure", "git-branch", "structureDescription"),
     ("indexing", "scan", "indexingDescription"),
-    ("cache", "database", "cacheDescription"),
-    ("catalogSection", "copy", "catalogDescription"),
-    ("logs", "file-text", "logsDescription"),
+    ("data", "database", "dataDescription"),
     ("updates", "reset", "updatesDescription"),
     ("appearance", "nav-settings", "appearanceDescription"),
 ];
+pub(super) const INDEXING_SECTION: usize = 2;
+pub(super) const DATA_SECTION: usize = 3;
+pub(super) const UPDATES_SECTION: usize = 4;
 const LANGUAGES: [&str; 3] = ["Системный", "English", "Русский"];
-const THEMES: [&str; 7] = [
+const THEMES: [&str; nexa_appearance::THEMES] = [
     "themeName",
-    "theme-graphite",
     "theme-arctic-blue",
     "theme-forest",
-    "theme-warm-amber",
-    "theme-rosewood",
-    "theme-paper",
+    "theme-aurora",
+    "theme-sunset",
+    "theme-mist",
 ];
 
 #[derive(Clone, Copy)]
@@ -70,7 +69,7 @@ pub(super) struct Settings {
     saved: bool,
     cache_message: Option<String>,
     scroll: ScrollHandle,
-    positions: [Rc<Cell<f32>>; 9],
+    positions: [Rc<Cell<f32>>; SECTIONS.len()],
     pending_section: Option<usize>,
     pending_attempts: u8,
     pub(super) scan: ScanStatus,
@@ -155,9 +154,9 @@ impl Settings {
     }
 }
 
-fn section_at_offset(offset: f32, maximum: f32, positions: &[f32; 9]) -> usize {
+fn section_at_offset(offset: f32, maximum: f32, positions: &[f32; SECTIONS.len()]) -> usize {
     if maximum > 0.0 && offset >= maximum - 2.0 {
-        return 8;
+        return SECTIONS.len() - 1;
     }
 
     positions

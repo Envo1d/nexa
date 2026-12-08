@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 
 use gpui::{BoxShadow, Context, KeyDownEvent, MouseButton, Window, div, point, prelude::*, px};
+use nexa_appearance::{Role, paint, tint};
 
 use super::{Gallery, MUTED, TEXT, motion};
-use nexa_appearance::{rgb, rgba};
 use nexa_library::taxonomy::{Catalog, Category, Record};
 use nexa_util::naming;
 
@@ -164,11 +164,11 @@ impl Gallery {
                     .track_scroll(&self.search_suggestions.scroll)
                     .p(px(5.))
                     .border_1()
-                    .border_color(rgb(0x6d5aa4))
+                    .border_color(paint(Role::AccentLine))
                     .rounded(px(8.))
-                    .bg(rgb(0x1a1927))
+                    .bg(paint(Role::SurfaceInput))
                     .shadow(vec![BoxShadow {
-                        color: rgba(0x0000004d).into(),
+                        color: tint(Role::Shadow, 0x4d).into(),
                         offset: point(px(0.), px(8.)),
                         blur_radius: px(24.),
                         spread_radius: px(0.),
@@ -190,13 +190,13 @@ impl Gallery {
                             .gap(px(8.))
                             .p(px(8.))
                             .rounded(px(5.))
-                            .text_size(px(11.))
+                            .text_size(px(nexa_appearance::text::CAPTION))
                             .line_height(px(13.75))
-                            .text_color(rgb(TEXT))
+                            .text_color(paint(TEXT))
                             .when(self.search_suggestions.active == Some(index), |d| {
-                                d.bg(rgb(0x372f56))
+                                d.bg(paint(Role::AccentSoftStrong))
                             })
-                            .hover_colors(Some(rgb(0x372f56).into()), None, None)
+                            .hover_colors(Some(paint(Role::AccentSoftStrong).into()), None, None)
                             .on_mouse_down(MouseButton::Left, |_, window, _| {
                                 window.prevent_default()
                             })
@@ -204,8 +204,8 @@ impl Gallery {
                             .child(
                                 div()
                                     .flex_shrink_0()
-                                    .text_size(px(9.))
-                                    .text_color(rgb(MUTED))
+                                    .text_size(px(nexa_appearance::text::CAPTION))
+                                    .text_color(paint(MUTED))
                                     .child(record.category.singular()),
                             )
                             .on_click(cx.listener(move |this, _, window, cx| {

@@ -1,8 +1,8 @@
 use gpui::{BoxShadow, Context, Div, MouseButton, Window, deferred, div, point, prelude::*, px};
+use nexa_appearance::{Role, paint, tint};
 
 use super::Gallery;
 use crate::{ACCENT, LINE, MUTED, TEXT, motion, shell::icon};
-use nexa_appearance::{rgb, rgba};
 
 pub(super) const SPEEDS: [f64; 7] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
 
@@ -28,20 +28,20 @@ impl Gallery {
             .gap(px(6.0))
             .rounded(px(7.0))
             .border_1()
-            .border_color(rgb(if open { ACCENT } else { LINE }))
-            .bg(rgb(0x1a1927))
-            .text_color(rgb(TEXT))
-            .text_size(px(11.0))
+            .border_color(paint(if open { ACCENT } else { LINE }))
+            .bg(paint(Role::SurfaceInput))
+            .text_color(paint(TEXT))
+            .text_size(px(nexa_appearance::text::CAPTION))
             .line_height(px(13.75))
             .cursor_pointer()
-            .hover_colors(Some(rgb(0x242034).into()), None, None)
+            .hover_colors(Some(paint(Role::SurfaceHover).into()), None, None)
             .child(
                 icon("playback-speed")
                     .size(px(16.0))
-                    .text_color(rgb(if speed == 1.0 { MUTED } else { ACCENT })),
+                    .text_color(paint(if speed == 1.0 { MUTED } else { ACCENT })),
             )
             .child(label(speed))
-            .child(icon("down").size(px(14.0)).text_color(rgb(MUTED)))
+            .child(icon("down").size(px(14.0)).text_color(paint(MUTED)))
             .child(
                 gpui::canvas(
                     |_, _, _| (),
@@ -84,10 +84,10 @@ impl Gallery {
             .flex_col()
             .rounded(px(9.0))
             .border_1()
-            .border_color(rgb(0x6d5aa4))
-            .bg(rgb(0x1a1827))
+            .border_color(paint(Role::AccentLine))
+            .bg(paint(Role::SurfaceRaised))
             .shadow(vec![BoxShadow {
-                color: rgba(0x00000080).into(),
+                color: tint(Role::Shadow, 0x80).into(),
                 offset: point(px(0.0), px(10.0)),
                 blur_radius: px(28.0),
                 spread_radius: px(0.0),
@@ -114,12 +114,12 @@ impl Gallery {
                     .px(px(7.0))
                     .py(px(6.0))
                     .rounded(px(5.0))
-                    .text_size(px(11.0))
+                    .text_size(px(nexa_appearance::text::CAPTION))
                     .line_height(px(15.0))
-                    .text_color(rgb(if selected { ACCENT } else { TEXT }))
-                    .when(selected, |view| view.bg(rgb(0x2c2644)))
+                    .text_color(paint(if selected { ACCENT } else { TEXT }))
+                    .when(selected, |view| view.bg(paint(Role::AccentSoft)))
                     .cursor_pointer()
-                    .hover_colors(Some(rgb(0x242034).into()), None, None)
+                    .hover_colors(Some(paint(Role::SurfaceHover).into()), None, None)
                     .child(label(speed))
                     .when(selected, |view| view.child(icon("check").size(px(14.0))))
                     .on_click(cx.listener(move |this, _, window, cx| {

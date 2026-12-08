@@ -1,7 +1,7 @@
 use gpui::{Context, Div, Window, div, img, prelude::*, px};
+use nexa_appearance::{Role, paint};
 
 use super::{Gallery, LINE, MUTED, TEXT, motion, presets::scrolling};
-use nexa_appearance::rgb;
 
 impl Gallery {
     pub(super) fn wizard_scope(&self, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -49,7 +49,7 @@ impl Gallery {
                             .size(px(13.))
                             .rounded_full()
                             .border_1()
-                            .border_color(rgb(if active { super::super::ACCENT } else { MUTED }))
+                            .border_color(paint(if active { super::super::ACCENT } else { MUTED }))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -58,7 +58,7 @@ impl Gallery {
                                     div()
                                         .size(px(7.))
                                         .rounded_full()
-                                        .bg(rgb(super::super::ACCENT)),
+                                        .bg(paint(super::super::ACCENT)),
                                 )
                             })
                             .when(focus.is_focused(window), |d| {
@@ -68,7 +68,7 @@ impl Gallery {
                                         .inset(px(-5.))
                                         .rounded_full()
                                         .border_2()
-                                        .border_color(rgb(super::super::ACCENT)),
+                                        .border_color(paint(super::super::ACCENT)),
                                 )
                             }),
                     )
@@ -93,7 +93,7 @@ impl Gallery {
                     .p_3()
                     .pt(px(19.))
                     .border_1()
-                    .border_color(rgb(LINE))
+                    .border_color(paint(LINE))
                     .rounded_lg()
                     .child(choices),
             )
@@ -103,10 +103,10 @@ impl Gallery {
                     .top(px(-8.))
                     .left(px(12.))
                     .px(px(5.))
-                    .bg(rgb(super::SHELL))
+                    .bg(paint(super::SHELL))
                     .text_size(px(12.))
                     .line_height(px(15.))
-                    .text_color(rgb(MUTED))
+                    .text_color(paint(MUTED))
                     .child(nexa_util::i18n::text("Применить эти сведения к")),
             )
     }
@@ -125,7 +125,7 @@ impl Gallery {
                     .flex()
                     .items_center()
                     .gap(px(5.))
-                    .text_color(rgb(0xd0b4fa))
+                    .text_color(paint(Role::TextAccent))
                     .child(if w.batch_expanded { "▾" } else { "▸" })
                     .child(format!(
                         "{} ({remaining})",
@@ -163,7 +163,7 @@ impl Gallery {
                     .flex_shrink_0()
                     .rounded(px(4.))
                     .overflow_hidden()
-                    .bg(rgb(0x10101a))
+                    .bg(paint(Role::SurfaceAlt))
                     .when_some(preview, |d, source| {
                         d.child(img(source).size_full().object_fit(gpui::ObjectFit::Cover))
                     });
@@ -176,7 +176,7 @@ impl Gallery {
                     .items_center()
                     .justify_center()
                     .rounded(px(5.))
-                    .text_color(rgb(MUTED))
+                    .text_color(paint(MUTED))
                     .child(super::super::shell::icon("close").size(px(13.)))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.wizard_exclude(offset, cx);
@@ -189,14 +189,14 @@ impl Gallery {
                         .gap(px(8.))
                         .py(px(4.))
                         .border_b_1()
-                        .border_color(rgb(LINE))
+                        .border_color(paint(LINE))
                         .child(thumbnail)
                         .child(
                             div()
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
-                                .text_color(rgb(TEXT))
+                                .text_color(paint(TEXT))
                                 .child(entry.details.filename.clone()),
                         )
                         .child(exclude),

@@ -1,12 +1,12 @@
 //! Layout of the single-screen metadata dialog.
 
 use gpui::{Context, Div, Window, div, img, prelude::*, px};
+use nexa_appearance::{Role, clear, paint, tint};
 
 use super::{
     ARTIST, CHARACTERS, COPYRIGHTS, Gallery, LINE, MUTED, SHELL, SURFACE, TAGS, TEXT, button,
     heading, input, input_surface, metadata, motion, note, row, shell, wizard_glow,
 };
-use nexa_appearance::{rgb, rgba};
 
 impl Gallery {
     pub(crate) fn distribution_dialog(&self, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -34,7 +34,7 @@ impl Gallery {
         div()
             .absolute()
             .inset_0()
-            .bg(rgba(0x05040cab))
+            .bg(tint(Role::Backdrop, 0xab))
             .flex()
             .items_center()
             .justify_center()
@@ -64,10 +64,10 @@ impl Gallery {
                     .relative()
                     .flex()
                     .flex_col()
-                    .bg(rgb(SHELL))
+                    .bg(paint(SHELL))
                     .child(wizard_glow(width, height))
                     .border_1()
-                    .border_color(rgb(LINE))
+                    .border_color(paint(LINE))
                     .rounded(px(14.))
                     .overflow_hidden()
                     .child(self.wizard_header(window, cx))
@@ -79,7 +79,7 @@ impl Gallery {
                                 .py(px(6.))
                                 .flex_shrink_0()
                                 .text_size(px(12.))
-                                .text_color(rgb(0xf292a7))
+                                .text_color(paint(Role::Danger))
                                 .child(error),
                         )
                     })
@@ -130,13 +130,13 @@ impl Gallery {
             .h(px(66.))
             .flex_shrink_0()
             .border_b_1()
-            .border_color(rgb(LINE))
+            .border_color(paint(LINE))
             .child(
                 div()
                     .size(px(34.))
                     .flex_shrink_0()
                     .rounded(px(9.))
-                    .bg(rgb(0x29203d))
+                    .bg(paint(Role::AccentSoft))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -144,7 +144,7 @@ impl Gallery {
                         gpui_component::Icon::default()
                             .path("icons/folder-input.svg")
                             .size(px(19.))
-                            .text_color(rgb(crate::ACCENT)),
+                            .text_color(paint(crate::ACCENT)),
                     ),
             )
             .child(
@@ -170,16 +170,20 @@ impl Gallery {
             .child(
                 motion::button("wizard-close")
                     .with_focus(&w.close_focus)
-                    .focus_ring(rgb(SURFACE))
+                    .focus_ring(paint(SURFACE))
                     .cursor_pointer()
                     .rounded(px(5.))
-                    .hover_colors(Some(rgba(0xa786ff1a).into()), Some(rgb(TEXT).into()), None)
+                    .hover_colors(
+                        Some(tint(Role::Accent, 0x1a).into()),
+                        Some(paint(TEXT).into()),
+                        None,
+                    )
                     .size(px(28.))
                     .flex_shrink_0()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_color(rgb(MUTED))
+                    .text_color(paint(MUTED))
                     .child(shell::icon("close").size(px(18.)))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.request_close_distribution(window, cx);
@@ -209,7 +213,7 @@ impl Gallery {
             .flex_shrink_0()
             .rounded_lg()
             .overflow_hidden()
-            .bg(rgb(0x10101a))
+            .bg(paint(Role::SurfaceAlt))
             .flex()
             .items_center()
             .justify_center()
@@ -228,8 +232,8 @@ impl Gallery {
                         .px(px(6.))
                         .py(px(4.))
                         .rounded(px(4.))
-                        .bg(rgba(0x0a0a12c2))
-                        .text_color(rgb(0xffffff))
+                        .bg(tint(Role::MediaScrim, 0xc2))
+                        .text_color(paint(Role::OnAccent))
                         .text_size(px(12.))
                         .child(duration),
                 )
@@ -279,7 +283,7 @@ impl Gallery {
             .overflow_y_scroll()
             .p(px(16.))
             .border_r_1()
-            .border_color(rgb(LINE))
+            .border_color(paint(LINE))
             .flex()
             .flex_col()
             .gap(px(10.))
@@ -316,7 +320,8 @@ impl Gallery {
                 .child(note(&format!("{label} *")))
                 .when(missing, |d| {
                     d.child(
-                        note(nexa_util::i18n::text("Обязательное поле")).text_color(rgb(0xf292a7)),
+                        note(nexa_util::i18n::text("Обязательное поле"))
+                            .text_color(paint(Role::Danger)),
                     )
                 })
         };
@@ -347,7 +352,7 @@ impl Gallery {
                     ))
                     .child(
                         input_surface("wizard-title-input", &w.title, false, cx)
-                            .bg(rgb(SURFACE))
+                            .bg(paint(SURFACE))
                             .child(input(&w.title).flex_1()),
                     ),
             );
@@ -363,8 +368,8 @@ impl Gallery {
                 chips = chips.child(
                     button(("wizard-chip", field * 1000 + index), value)
                         .child(shell::icon("close").size(px(12.)))
-                        .bg(rgb(0x2c263e))
-                        .text_color(rgb(0xd0b4fa))
+                        .bg(paint(Role::AccentSoft))
+                        .text_color(paint(Role::TextAccent))
                         .border_0()
                         .rounded(px(12.))
                         .px(px(9.))
@@ -421,8 +426,8 @@ impl Gallery {
             .py_2()
             .rounded_lg()
             .border_1()
-            .border_color(rgb(LINE))
-            .bg(rgb(SURFACE))
+            .border_color(paint(LINE))
+            .bg(paint(SURFACE))
             .child(row(
                 nexa_util::i18n::text("Действие"),
                 if w.editing {
@@ -478,7 +483,7 @@ impl Gallery {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_color(rgb(crate::ACCENT))
+                    .text_color(paint(crate::ACCENT))
                     .child(shell::icon("folder").size(px(92.)))
                     .child(
                         div()
@@ -488,12 +493,12 @@ impl Gallery {
                             .size(px(38.))
                             .rounded_full()
                             .border_1()
-                            .border_color(rgb(0xd0b4fa))
-                            .bg(rgb(0x7b43d9))
+                            .border_color(paint(Role::TextAccent))
+                            .bg(paint(Role::AccentFill))
                             .flex()
                             .items_center()
                             .justify_center()
-                            .text_color(rgb(0xffffff))
+                            .text_color(paint(Role::OnAccent))
                             .child(shell::icon("check").size(px(28.))),
                     ),
             )
@@ -530,7 +535,7 @@ impl Gallery {
             .py(px(12.))
             .flex_shrink_0()
             .border_t_1()
-            .border_color(rgb(LINE));
+            .border_color(paint(LINE));
 
         if w.confirm_discard {
             return footer
@@ -669,10 +674,14 @@ impl Gallery {
                     })
                     .bg(motion::Surface::gradient(
                         120.,
-                        rgb(0x7b43d9),
-                        rgb(0x6839ce),
+                        paint(Role::AccentFill),
+                        paint(Role::AccentEnd),
                     ))
-                    .hover_colors(Some(rgb(0x8853e1).into()), None, Some(rgba(0).into()))
+                    .hover_colors(
+                        Some(paint(Role::AccentHover).into()),
+                        None,
+                        Some(clear().into()),
+                    )
                     .on_click(cx.listener(|this, _, window, cx| {
                         let w = this.distribution.as_ref().unwrap();
                         if w.saving {

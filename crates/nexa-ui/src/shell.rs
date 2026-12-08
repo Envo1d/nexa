@@ -1,8 +1,8 @@
 use gpui::{Context, Div, Window, WindowControlArea, div, img, prelude::*, px};
 use gpui_component::{Icon, IconName};
+use nexa_appearance::{Role, clear, paint};
 
 use super::{ACCENT, Gallery, LINE, MUTED, SURFACE, TEXT, button, button_with_hover, motion};
-use nexa_appearance::rgb;
 
 fn navigation_button(
     id: &'static str,
@@ -24,16 +24,20 @@ fn navigation_button(
         .overflow_hidden()
         .text_size(px(13.0))
         .line_height(px(16.25))
-        .text_color(rgb(if active { 0xffffff } else { MUTED }))
+        .text_color(paint(if active { Role::OnAccent } else { MUTED }))
         .cursor_pointer()
         .when(!active, |view| {
-            view.hover_colors(Some(rgb(0x242034).into()), Some(rgb(TEXT).into()), None)
+            view.hover_colors(
+                Some(paint(Role::SurfaceHover).into()),
+                Some(paint(TEXT).into()),
+                None,
+            )
         })
         .when(active, |view| {
             view.bg(motion::Surface::gradient(
                 140.0,
-                rgb(0x7b43d9),
-                rgb(0x6839ce),
+                paint(Role::AccentFill),
+                paint(Role::AccentEnd),
             ))
             .child(
                 div()
@@ -41,7 +45,7 @@ fn navigation_button(
                     .inset_0()
                     .rounded(px(7.0))
                     .border_l_2()
-                    .border_color(rgb(ACCENT)),
+                    .border_color(paint(ACCENT)),
             )
         })
         .child(icon(name).size(px(20.0)).flex_shrink_0())
@@ -109,7 +113,7 @@ pub(super) fn control(
     name: &'static str,
     active: bool,
 ) -> motion::MotionDiv {
-    control_with_hover(id, label, name, active, 0x242034)
+    control_with_hover(id, label, name, active, Role::SurfaceHover)
 }
 
 fn control_with_hover(
@@ -117,7 +121,7 @@ fn control_with_hover(
     label: &str,
     name: &'static str,
     active: bool,
-    hover_background: u32,
+    hover_background: Role,
 ) -> motion::MotionDiv {
     button_with_hover(id, "", hover_background)
         .h(px(36.0))
@@ -126,7 +130,8 @@ fn control_with_hover(
         .gap_2()
         .text_size(px(12.0))
         .when(active, |view| {
-            view.bg(rgb(0x30263e)).border_color(rgb(0x6d568f))
+            view.bg(paint(Role::SurfacePressed))
+                .border_color(paint(Role::AccentLine))
         })
         .child(icon(name))
         .when(!label.is_empty(), |view| view.child(label.to_owned()))
@@ -136,7 +141,7 @@ fn window_control(
     id: &'static str,
     name: &'static str,
     size: f32,
-    hover: u32,
+    hover: Role,
 ) -> motion::MotionDiv {
     button_with_hover(id, "", hover)
         .w(px(44.0))
@@ -146,8 +151,8 @@ fn window_control(
         .items_center()
         .justify_center()
         .rounded(px(8.0))
-        .text_color(rgb(MUTED))
-        .bg(nexa_appearance::rgba(0))
+        .text_color(paint(MUTED))
+        .bg(clear())
         .border_0()
         .child(icon(name).size(px(size)))
 }
@@ -175,16 +180,12 @@ impl Gallery {
                 .rounded_b(px(0.0))
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .bg(if active {
-                    rgb(0x2c263f)
+                    paint(Role::AccentSoft)
                 } else {
-                    nexa_appearance::rgba(0)
+                    clear()
                 })
-                .border_color(if active {
-                    rgb(ACCENT)
-                } else {
-                    nexa_appearance::rgba(0)
-                })
-                .text_color(rgb(if active { super::TEXT } else { MUTED }))
+                .border_color(if active { paint(ACCENT) } else { clear() })
+                .text_color(paint(if active { super::TEXT } else { MUTED }))
         };
         let tabs = div()
             .absolute()
@@ -253,7 +254,7 @@ impl Gallery {
                     .h(px(44.8))
                     .mr(px(6.5))
                     .child(
-                        window_control("minimize", "minimize", 17.0, 0x242034)
+                        window_control("minimize", "minimize", 17.0, Role::SurfaceHover)
                             .on_click(|_, window, _| window.minimize_window()),
                     )
                     .child(
@@ -265,12 +266,12 @@ impl Gallery {
                                 "square"
                             },
                             15.0,
-                            0x242034,
+                            Role::SurfaceHover,
                         )
                         .on_click(|_, window, _| window.zoom_window()),
                     )
                     .child(
-                        window_control("close-window", "close", 18.0, 0xa53d5a).on_click(
+                        window_control("close-window", "close", 18.0, Role::DangerFill).on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.player = None;
                                 tracing::info!(operation = "shutdown", "Titlebar close requested");
@@ -296,11 +297,11 @@ impl Gallery {
             .overflow_hidden()
             .rounded(px(10.0))
             .border_1()
-            .border_color(rgb(LINE))
+            .border_color(paint(LINE))
             .bg(gpui::linear_gradient(
                 120.0,
-                gpui::linear_color_stop(rgb(SURFACE), 0.0),
-                gpui::linear_color_stop(rgb(0x10101a), 1.0),
+                gpui::linear_color_stop(paint(SURFACE), 0.0),
+                gpui::linear_color_stop(paint(Role::SurfaceAlt), 1.0),
             ))
             .child(
                 navigation_button(

@@ -4,9 +4,9 @@ use gpui::{
     BoxShadow, Context, FocusHandle, IntoElement, MouseButton, Pixels, Point, Size, Window,
     anchored, deferred, div, point, prelude::*, px,
 };
+use nexa_appearance::{Role, paint, tint};
 
 use super::{Gallery, TEXT, file_operations::Action, shell::icon};
-use nexa_appearance::{rgb, rgba};
 
 gpui::actions!(
     card_context,
@@ -43,6 +43,7 @@ enum Command {
     File(Action),
     Metadata,
     Distribute,
+    Compare,
 }
 
 struct Item {
@@ -51,9 +52,40 @@ struct Item {
     command: Command,
 }
 
+impl Item {
+    /// The collection shortcut that runs the same command.
+    fn shortcut(&self) -> Option<&'static str> {
+        match self.command {
+            Command::Compare => Some("C"),
+            _ => None,
+        }
+    }
+}
+
+/// Maps a collection or menu key, including the same physical key of the
+/// Russian layout, to its command.
+fn key_command(key: &str) -> Option<Command> {
+    matches!(key, "c" | "с").then_some(Command::Compare)
+}
+
+/// What the Compare item of the menu will do.
+#[derive(Clone, Copy, PartialEq)]
+enum CompareChoice {
+    Hidden,
+    Selected,
+    WithPinned,
+    Pin,
+}
+
 /// `CardContextMenu.vue`: Replace and file order need a catalog row
 /// (`item.nativeId`), so demo records never show them.
-fn items(stage: bool, video: bool, native: bool, count: usize) -> Vec<Item> {
+fn items(
+    stage: bool,
+    video: bool,
+    native: bool,
+    count: usize,
+    compare: CompareChoice,
+) -> Vec<Item> {
     let mut items = vec![
         Item {
             label: nexa_util::i18n::text(if stage {
@@ -118,6 +150,19 @@ fn items(stage: bool, video: bool, native: bool, count: usize) -> Vec<Item> {
         });
     }
 
+    let compare_label = match compare {
+        CompareChoice::Hidden => None,
+        CompareChoice::Selected => Some("Сравнить"),
+        CompareChoice::WithPinned => Some("Сравнить с запомненным"),
+        CompareChoice::Pin => Some("Выбрать для сравнения"),
+    };
+    if let Some(label) = compare_label {
+        items.push(Item {
+            label: nexa_util::i18n::text(label).into(),
+            icon: "copy",
+            command: Command::Compare,
+        });
+    }
     items.push(Item {
         label: if count > 1 {
             if nexa_util::i18n::english() {
@@ -135,6 +180,90 @@ fn items(stage: bool, video: bool, native: bool, count: usize) -> Vec<Item> {
 }
 
 impl Gallery {
+    fn menu_items(&self, index: usize, stage: bool) -> Vec<Item> {
+        let Some(entry) = self.entries.get(index) else {
+            return Vec::new();
+        };
+        let targets = self.command_targets(index);
+        let compare = match targets.len() {
+            1 if self.compare_pin_for(index).is_some() => CompareChoice::WithPinned,
+            1 => CompareChoice::Pin,
+            2 => CompareChoice::Selected,
+            _ => CompareChoice::Hidden,
+        };
+
+        items(
+            stage,
+            entry.video,
+            entry.native_id.is_some(),
+            targets.len(),
+            compare,
+        )
+    }
+
+    /// The selection when it contains `index`, otherwise that file alone.
+    fn command_targets(&self, index: usize) -> Vec<usize> {
+        if self.selection.contains(&index) {
+            self.selection
+                .iter()
+                .copied()
+                .filter(|&index| index < self.entries.len())
+                .collect()
+        } else {
+            vec![index]
+        }
+    }
+
+    /// Opens or closes the file details window.
+    fn toggle_details(&mut self, cx: &mut Context<Self>) -> bool {
+        let busy = self.loading
+            || self.file_operation.is_some()
+            || self.distribution.is_some()
+            || self.context_menu.is_some()
+            || self.compare.is_some()
+            || self.viewer;
+        let nothing_selected = self.selected.is_none() && self.selection.is_empty();
+        if busy || (!self.details_open && nothing_selected) {
+            return false;
+        }
+
+        self.details_open = !self.details_open;
+        cx.notify();
+
+        true
+    }
+
+    /// Runs a card command from the keyboard while the collection has focus.
+    pub(super) fn run_collection_shortcut(
+        &mut self,
+        key: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if matches!(key, "i" | "ш") {
+            return self.toggle_details(cx);
+        }
+        let Some(command) = key_command(key) else {
+            return false;
+        };
+        let Some(index) = self.selected.or_else(|| self.selection.first().copied()) else {
+            return false;
+        };
+        let busy = self.loading
+            || self.file_operation.is_some()
+            || self.distribution.is_some()
+            || self.context_menu.is_some()
+            || self.compare.is_some()
+            || self.viewer;
+        if busy || index >= self.entries.len() {
+            return false;
+        }
+
+        self.run_context_command(index, command, window, cx);
+
+        true
+    }
+
     fn context_menu_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(menu) = self.context_menu.as_ref() else {
             return;
@@ -147,12 +276,7 @@ impl Gallery {
             self.dismiss_card_context_menu(window, cx);
             return;
         }
-        let count = if self.selection.contains(&menu.index) {
-            self.selection.len()
-        } else {
-            1
-        };
-        let options = items(menu.stage, entry.video, entry.native_id.is_some(), count);
+        let options = self.menu_items(menu.index, menu.stage);
         if key == "escape" {
             self.dismiss_card_context_menu(window, cx);
         } else if key == "enter" {
@@ -293,6 +417,7 @@ impl Gallery {
                 }
                 self.open_distribution(window, cx);
             }
+            Command::Compare => self.compare_files(index, window, cx),
         }
     }
 
@@ -309,6 +434,7 @@ impl Gallery {
         let modal_open = self.file_operation.is_some()
             || self.distribution.is_some()
             || self.tag_editor.is_some()
+            || self.compare.is_some()
             || self.settings.workflow.modal
             || self.viewer;
         let valid = !modal_open
@@ -324,13 +450,7 @@ impl Gallery {
             self.dismiss_card_context_menu(window, cx);
             return div().into_any_element();
         }
-        let count = if self.selection.contains(&menu.index) {
-            self.selection.len()
-        } else {
-            1
-        };
-        let entry = &self.entries[menu.index];
-        let options = items(self.stage, entry.video, entry.native_id.is_some(), count);
+        let options = self.menu_items(menu.index, menu.stage);
         let active = menu.active;
         let position = menu.position;
         let focus = menu.focus.clone();
@@ -361,20 +481,30 @@ impl Gallery {
                         .on_action(cx.listener(|this, _: &MenuCancel, window, cx| {
                             this.context_menu_key("escape", window, cx)
                         }))
+                        .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                            let key = event.keystroke.key.as_str();
+                            if event.keystroke.modifiers.modified() {
+                                return;
+                            }
+                            if let Some(command) = key_command(key) {
+                                cx.stop_propagation();
+                                this.choose_context_command(command, window, cx);
+                            }
+                        }))
                         .track_focus(&focus)
                         .occlude()
                         .flex()
                         .flex_col()
                         .gap(px(3.))
-                        .w(px(218.))
+                        .w(px(252.))
                         .p(px(6.))
                         .border_1()
-                        .border_color(rgb(0x514361))
+                        .border_color(paint(Role::LineStrong))
                         .rounded(px(10.))
-                        .bg(rgb(0x242034))
-                        .text_color(rgb(TEXT))
+                        .bg(paint(Role::SurfaceHover))
+                        .text_color(paint(TEXT))
                         .shadow(vec![BoxShadow {
-                            color: rgba(0x00000080).into(),
+                            color: tint(Role::Shadow, 0x80).into(),
                             offset: point(px(0.), px(12.)),
                             blur_radius: px(36.),
                             spread_radius: px(0.),
@@ -398,11 +528,13 @@ impl Gallery {
                                 .cursor_pointer()
                                 .text_size(px(12.))
                                 .line_height(px(15.))
-                                .text_color(rgb(if destructive { 0xf292a7 } else { TEXT }))
+                                .text_color(paint(if destructive { Role::Danger } else { TEXT }))
                                 .when(destructive, |row| {
-                                    row.mt(px(3.)).border_t_1().border_color(rgb(0x514361))
+                                    row.mt(px(3.))
+                                        .border_t_1()
+                                        .border_color(paint(Role::LineStrong))
                                 })
-                                .when(active == index, |row| row.bg(rgb(0x2c263e)))
+                                .when(active == index, |row| row.bg(paint(Role::AccentSoft)))
                                 .on_hover(cx.listener(move |this, hovered, _, cx| {
                                     if *hovered && let Some(menu) = this.context_menu.as_mut() {
                                         menu.active = index;
@@ -410,17 +542,22 @@ impl Gallery {
                                     }
                                 }))
                                 .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-                                .child(
-                                    icon(item.icon)
-                                        .size(px(16.))
-                                        .flex_shrink_0()
-                                        .text_color(rgb(if destructive {
-                                            0xf292a7
-                                        } else {
-                                            0xd0b4fa
-                                        })),
-                                )
-                                .child(div().flex_1().min_w_0().child(item.label))
+                                .child(icon(item.icon).size(px(16.)).flex_shrink_0().text_color(
+                                    paint(if destructive {
+                                        Role::Danger
+                                    } else {
+                                        Role::TextAccent
+                                    }),
+                                ))
+                                .child(div().flex_1().min_w_0().child(item.label.clone()))
+                                .when_some(item.shortcut(), |row, shortcut| {
+                                    row.child(
+                                        div()
+                                            .text_size(px(nexa_appearance::text::CAPTION))
+                                            .text_color(paint(super::MUTED))
+                                            .child(shortcut),
+                                    )
+                                })
                                 // Act on the left release over the item, like a native
                                 // menu, so one click runs it even when the press was
                                 // spent on hover/focus bookkeeping.
@@ -439,3 +576,6 @@ impl Gallery {
         .into_any_element()
     }
 }
+
+#[cfg(test)]
+mod tests;

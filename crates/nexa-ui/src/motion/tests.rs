@@ -26,7 +26,7 @@ fn interrupted_motion_reverses_from_the_displayed_value_and_settles() {
 
 #[test]
 fn transparent_color_interpolation_preserves_the_visible_hue() {
-    let mixed = mix_color(rgba(0), rgba(0x8853e1ff), 0.5);
+    let mixed = mix_color(gpui::rgba(0), gpui::rgba(0x8853e1ff), 0.5);
     assert_eq!(mixed.a, 0.5);
     assert!((mixed.r - gpui::rgb(0x8853e1).r).abs() < 0.001);
 }

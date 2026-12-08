@@ -1,9 +1,9 @@
 use gpui::Focusable;
 use gpui::{BoxShadow, Context, Div, FontWeight, Window, div, point, prelude::*, px};
 use gpui_component::input::Input;
+use nexa_appearance::{Role, paint, tint};
 
 use super::super::{ACCENT, Gallery, LINE, MUTED, SURFACE, TEXT, motion, shell::icon};
-use nexa_appearance::{rgb, rgba};
 
 fn button(id: &'static str, label: &str) -> motion::MotionDiv {
     super::super::button(id, label)
@@ -17,7 +17,7 @@ fn button(id: &'static str, label: &str) -> motion::MotionDiv {
         .h(px(34.))
         .px(px(18.))
         .rounded(px(6.))
-        .text_size(px(11.))
+        .text_size(px(nexa_appearance::text::CAPTION))
         .font_weight(FontWeight::MEDIUM)
 }
 
@@ -49,11 +49,11 @@ impl Gallery {
                     .py(px(6.))
                     .rounded(px(12.))
                     .border_1()
-                    .border_color(rgb(0x6d5aa4))
-                    .bg(rgb(0x2c2644))
-                    .text_color(rgb(0xd0b4fa))
+                    .border_color(paint(Role::AccentLine))
+                    .bg(paint(Role::AccentSoft))
+                    .text_color(paint(Role::TextAccent))
                     .text_size(px(12.))
-                    .hover_colors(Some(rgb(0x393159).into()), None, None)
+                    .hover_colors(Some(paint(Role::AccentSoftStrong).into()), None, None)
                     .child(tag.clone())
                     .child(icon("close").size(px(12.)).flex_shrink_0())
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -65,7 +65,7 @@ impl Gallery {
         if e.draft.is_empty() {
             chips = chips.child(
                 div()
-                    .text_color(rgb(MUTED))
+                    .text_color(paint(MUTED))
                     .child(nexa_util::i18n::text("Тегов пока нет")),
             );
         }
@@ -87,10 +87,10 @@ impl Gallery {
                         .gap(px(9.))
                         .rounded(px(8.))
                         .border_1()
-                        .border_color(rgb(LINE))
-                        .bg(rgb(0x10101a))
+                        .border_color(paint(LINE))
+                        .bg(paint(Role::SurfaceAlt))
                         .track_focus(&e.query.focus_handle(cx))
-                        .focus(|s| s.border_color(rgb(ACCENT)))
+                        .focus(|s| s.border_color(paint(ACCENT)))
                         .child(
                             gpui::canvas(
                                 move |bounds, _, _| input_bounds.set(bounds),
@@ -103,7 +103,7 @@ impl Gallery {
                         .child(
                             icon("search")
                                 .size(px(15.))
-                                .text_color(rgb(MUTED))
+                                .text_color(paint(MUTED))
                                 .flex_shrink_0(),
                         )
                         .child(
@@ -157,11 +157,11 @@ impl Gallery {
                         .overflow_y_scroll()
                         .rounded(px(8.))
                         .border_1()
-                        .border_color(rgb(LINE))
-                        .bg(rgb(0x1a1827))
+                        .border_color(paint(LINE))
+                        .bg(paint(Role::SurfaceRaised))
                         .p(px(5.))
                         .shadow(vec![BoxShadow {
-                            color: rgba(0x00000080).into(),
+                            color: tint(Role::Shadow, 0x80).into(),
                             offset: point(px(0.), px(12.)),
                             blur_radius: px(32.),
                             spread_radius: px(0.),
@@ -172,7 +172,7 @@ impl Gallery {
                                     .px_3()
                                     .py(px(10.))
                                     .text_size(px(12.))
-                                    .text_color(rgb(MUTED))
+                                    .text_color(paint(MUTED))
                                     .child(nexa_util::i18n::text("Подходящих значений нет.")),
                             )
                         })
@@ -187,8 +187,8 @@ impl Gallery {
                                 .text_size(px(13.))
                                 .line_height(px(16.25))
                                 .text_ellipsis()
-                                .when(e.active == Some(index), |d| d.bg(rgb(0x2c263f)))
-                                .hover_colors(Some(rgb(0x2c263f).into()), None, None)
+                                .when(e.active == Some(index), |d| d.bg(paint(Role::AccentSoft)))
+                                .hover_colors(Some(paint(Role::AccentSoft).into()), None, None)
                                 .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
                                     window.prevent_default()
                                 })
@@ -217,15 +217,15 @@ impl Gallery {
             .overflow_y_scroll()
             .p_6()
             .border_1()
-            .border_color(rgb(LINE))
+            .border_color(paint(LINE))
             .rounded(px(13.))
             .bg(gpui::linear_gradient(
                 130.,
-                gpui::linear_color_stop(rgb(0x1a1827), 0.),
-                gpui::linear_color_stop(rgb(SURFACE), 1.),
+                gpui::linear_color_stop(paint(Role::SurfaceRaised), 0.),
+                gpui::linear_color_stop(paint(SURFACE), 1.),
             ))
             .shadow(vec![BoxShadow {
-                color: rgba(0x000000a6).into(),
+                color: tint(Role::Shadow, 0xa6).into(),
                 offset: point(px(0.), px(20.)),
                 blur_radius: px(100.),
                 spread_radius: px(0.),
@@ -274,12 +274,12 @@ impl Gallery {
                                     .flex_shrink_0()
                                     .rounded(px(11.))
                                     .border_1()
-                                    .border_color(rgb(0x6d5aa4))
-                                    .bg(rgb(0x2c263f))
+                                    .border_color(paint(Role::AccentLine))
+                                    .bg(paint(Role::AccentSoft))
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .text_color(rgb(ACCENT))
+                                    .text_color(paint(ACCENT))
                                     .child(icon("tag").size(px(20.))),
                             )
                             .child(
@@ -296,7 +296,7 @@ impl Gallery {
                                             .mt(px(6.))
                                             .text_size(px(12.))
                                             .line_height(px(18.))
-                                            .text_color(rgb(MUTED))
+                                            .text_color(paint(MUTED))
                                             .whitespace_normal()
                                             .child(self.entries[e.index].details.filename.clone()),
                                     ),
@@ -321,9 +321,9 @@ impl Gallery {
                 div()
                     .p_4()
                     .border_1()
-                    .border_color(rgb(LINE))
+                    .border_color(paint(LINE))
                     .rounded(px(10.))
-                    .bg(rgb(0x1a1927))
+                    .bg(paint(Role::SurfaceInput))
                     .child(
                         div()
                             .flex()
@@ -335,7 +335,7 @@ impl Gallery {
                                 div()
                                     .text_size(px(12.))
                                     .font_weight(FontWeight::MEDIUM)
-                                    .text_color(rgb(MUTED))
+                                    .text_color(paint(MUTED))
                                     .child(nexa_util::i18n::text("Выбранные теги")),
                             )
                             .child(
@@ -344,9 +344,9 @@ impl Gallery {
                                     .px(px(7.))
                                     .py(px(3.))
                                     .rounded(px(6.))
-                                    .text_size(px(11.))
-                                    .text_color(rgb(MUTED))
-                                    .bg(rgb(0x1a1827))
+                                    .text_size(px(nexa_appearance::text::CAPTION))
+                                    .text_color(paint(MUTED))
+                                    .bg(paint(Role::SurfaceRaised))
                                     .text_center()
                                     .child(e.draft.len().to_string()),
                             ),
@@ -361,7 +361,7 @@ impl Gallery {
                             .mb(px(10.))
                             .text_size(px(12.))
                             .line_height(px(18.))
-                            .text_color(rgb(MUTED))
+                            .text_color(paint(MUTED))
                             .child(nexa_util::i18n::text(
                                 "Найдите существующий тег или введите новый.",
                             )),
@@ -372,17 +372,17 @@ impl Gallery {
                 d.child(
                     div()
                         .mt(px(7.))
-                        .text_size(px(11.))
-                        .text_color(rgb(0xff8899))
+                        .text_size(px(nexa_appearance::text::CAPTION))
+                        .text_color(paint(Role::Danger))
                         .child(error),
                 )
             })
             .child(
                 div()
                     .my(px(15.))
-                    .text_size(px(11.))
+                    .text_size(px(nexa_appearance::text::CAPTION))
                     .line_height(px(18.7))
-                    .text_color(rgb(MUTED))
+                    .text_color(paint(MUTED))
                     .child(nexa_util::i18n::text(
                         "Изменения сохраняются только на время демосессии.",
                     )),
@@ -392,7 +392,7 @@ impl Gallery {
                     .mt_5()
                     .pt(px(18.))
                     .border_t_1()
-                    .border_color(rgb(LINE))
+                    .border_color(paint(LINE))
                     .flex()
                     .justify_end()
                     .gap_2()
@@ -408,11 +408,11 @@ impl Gallery {
                             .with_focus(&e.save_focus)
                             .bg(motion::Surface::gradient(
                                 120.,
-                                rgb(0x7b43d9),
-                                rgb(0x6839ce),
+                                paint(Role::AccentFill),
+                                paint(Role::AccentEnd),
                             ))
-                            .text_color(rgb(0xffffff))
-                            .hover_colors(Some(rgb(0x8853e1).into()), None, None)
+                            .text_color(paint(Role::OnAccent))
+                            .hover_colors(Some(paint(Role::AccentHover).into()), None, None)
                             .when(e.saving, |view| {
                                 view.opacity(0.35)
                                     .cursor_default()
@@ -428,8 +428,8 @@ impl Gallery {
             .absolute()
             .inset_0()
             .occlude()
-            .bg(rgba(0x05040cab))
-            .text_color(rgb(TEXT))
+            .bg(tint(Role::Backdrop, 0xab))
+            .text_color(paint(TEXT))
             .flex()
             .items_center()
             .justify_center()

@@ -4171,7 +4171,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "nexa"
-version = "3.4.0"
+version = "3.5.0"
 dependencies = [
  "gpui",
  "gpui-component",
@@ -4189,16 +4189,15 @@ dependencies = [
 
 [[package]]
 name = "nexa-appearance"
-version = "3.3.0"
+version = "3.4.0"
 dependencies = [
  "gpui",
  "gpui-component",
- "serde_json",
 ]
 
 [[package]]
 name = "nexa-catalog"
-version = "3.3.0"
+version = "3.3.1"
 dependencies = [
  "chrono",
  "image",
@@ -4214,7 +4213,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-library"
-version = "3.3.0"
+version = "3.4.0"
 dependencies = [
  "async-channel 2.5.0",
  "gpui",
@@ -4249,7 +4248,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-platform"
-version = "3.4.0"
+version = "3.5.0"
 dependencies = [
  "chrono",
  "directories",
@@ -4273,7 +4272,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-ui"
-version = "3.4.0"
+version = "3.5.0"
 dependencies = [
  "async-channel 2.5.0",
  "cadence-gpui",
@@ -4320,7 +4319,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-util"
-version = "3.3.1"
+version = "3.4.0"
 dependencies = [
  "caseless",
  "gpui-component",

@@ -1,10 +1,10 @@
 use gpui::{Context, Div, ElementId, FontWeight, div, prelude::*, px};
+use nexa_appearance::{Role, clear, paint};
 
 use super::{
     DEMO, Gallery, HINTS, ICONS, LABELS, LINE, MUTED, PATHS, REASONS, TEXT, icon, muted, panel,
 };
 use crate::motion;
-use nexa_appearance::rgb;
 
 pub(super) fn button(id: impl Into<ElementId>, title: &str) -> motion::MotionDiv {
     crate::button(id, title)
@@ -16,11 +16,11 @@ pub(super) fn button(id: impl Into<ElementId>, title: &str) -> motion::MotionDiv
         .px_3()
         .py_2()
         .rounded(px(6.0))
-        .text_size(px(11.0))
+        .text_size(px(nexa_appearance::text::CAPTION))
         .line_height(px(14.0))
         .font_weight(FontWeight::MEDIUM)
-        .bg(rgb(0x1a1827))
-        .text_color(rgb(TEXT))
+        .bg(paint(Role::SurfaceRaised))
+        .text_color(paint(TEXT))
         .flex_shrink_0()
 }
 
@@ -28,11 +28,11 @@ pub(super) fn primary(id: &'static str, title: &str) -> motion::MotionDiv {
     button(id, title)
         .bg(motion::Surface::gradient(
             120.0,
-            rgb(0x7b43d9),
-            rgb(0x6839ce),
+            paint(Role::AccentFill),
+            paint(Role::AccentEnd),
         ))
-        .border_color(nexa_appearance::rgba(0))
-        .text_color(rgb(0xffffff))
+        .border_color(clear())
+        .text_color(paint(Role::OnAccent))
 }
 
 impl Gallery {
@@ -67,7 +67,7 @@ impl Gallery {
                 )
                 .child(
                     button("health-indexing", nexa_util::i18n::text("Настройки индексирования")).on_click(
-                        cx.listener(|this, _, window, cx| this.open_settings_at(3, window, cx)),
+                        cx.listener(|this, _, window, cx| this.open_settings_at(crate::settings::INDEXING_SECTION, window, cx)),
                     ),
                 ),
             2 => actions.child(
@@ -105,7 +105,7 @@ impl Gallery {
             .gap_3()
             .p_4()
             .border_b_1()
-            .border_color(rgb(LINE))
+            .border_color(paint(LINE))
             .child(
                 div()
                     .flex_1()
@@ -130,14 +130,14 @@ impl Gallery {
             .gap_3()
             .p_3()
             .rounded(px(8.0))
-            .bg(rgb(0x2c263f))
-            .border_color(rgb(0x6d5a90))
+            .bg(paint(Role::AccentSoft))
+            .border_color(paint(Role::AccentLine))
             .child(
                 div()
                     .p_2()
                     .rounded(px(6.0))
-                    .bg(rgb(0x1a1827))
-                    .text_color(rgb(0xa786ff))
+                    .bg(paint(Role::SurfaceRaised))
+                    .text_color(paint(Role::Accent))
                     .child(
                         icon(if category == 3 {
                             "video"
@@ -168,15 +168,15 @@ impl Gallery {
                         } else {
                             PATHS[category]
                         })
-                        .text_size(px(11.0))
+                        .text_size(px(nexa_appearance::text::CAPTION))
                         .line_height(px(14.0))
                         .truncate(),
                     )
                     .child(
                         div()
-                            .text_size(px(11.0))
+                            .text_size(px(nexa_appearance::text::CAPTION))
                             .line_height(px(14.0))
-                            .text_color(rgb(0xefbc79))
+                            .text_color(paint(Role::Warning))
                             .child(nexa_util::i18n::text(REASONS[category])),
                     ),
             )
@@ -189,7 +189,7 @@ impl Gallery {
             .px_4()
             .py_3()
             .border_t_1()
-            .border_color(rgb(LINE))
+            .border_color(paint(LINE))
             .child(
                 muted(if present {
                     nexa_util::i18n::text("1–1 из 1")
@@ -197,7 +197,7 @@ impl Gallery {
                     nexa_util::i18n::text("0–0 из 0")
                 })
                 .flex_1()
-                .text_size(px(11.0)),
+                .text_size(px(nexa_appearance::text::CAPTION)),
             )
             .child(
                 button("health-prev", nexa_util::i18n::text("Назад"))
@@ -220,11 +220,11 @@ impl Gallery {
             .p_4()
             .rounded(px(10.0))
             .border_1()
-            .border_color(rgb(LINE))
+            .border_color(paint(LINE))
             .bg(gpui::linear_gradient(
                 110.0,
-                gpui::linear_color_stop(rgb(0x141420), 0.0),
-                gpui::linear_color_stop(rgb(0x10101a), 1.0),
+                gpui::linear_color_stop(paint(Role::Surface), 0.0),
+                gpui::linear_color_stop(paint(Role::SurfaceAlt), 1.0),
             ))
             .child(
                 div()
@@ -294,8 +294,8 @@ impl Gallery {
                     .px_3()
                     .py_2()
                     .rounded(px(8.0))
-                    .bg(rgb(0x152b46))
-                    .text_color(rgb(0x8bbbff))
+                    .bg(paint(Role::InfoBg))
+                    .text_color(paint(Role::Info))
                     .child(nexa_util::i18n::text(DEMO)),
             )
             .child(
@@ -309,12 +309,13 @@ impl Gallery {
                             .px_3()
                             .py_2()
                             .rounded(px(6.0))
-                            .bg(rgb(0x1a1827))
+                            .bg(paint(Role::SurfaceRaised))
                             .flex()
                             .items_center()
                             .gap_2()
                             .when(category == index, |view| {
-                                view.bg(rgb(0x2c263f)).border_color(rgb(0x6d5a90))
+                                view.bg(paint(Role::AccentSoft))
+                                    .border_color(paint(Role::AccentLine))
                             })
                             .child(icon(ICONS[index]).size(px(16.0)))
                             .child(nexa_util::i18n::text(LABELS[index]))
@@ -323,9 +324,9 @@ impl Gallery {
                                     .px(px(6.0))
                                     .py(px(2.0))
                                     .rounded(px(4.0))
-                                    .bg(rgb(0x242034))
-                                    .text_size(px(11.0))
-                                    .text_color(rgb(MUTED))
+                                    .bg(paint(Role::SurfaceHover))
+                                    .text_size(px(nexa_appearance::text::CAPTION))
+                                    .text_color(paint(MUTED))
                                     .child(if self.health.remaining[index] {
                                         "1"
                                     } else {

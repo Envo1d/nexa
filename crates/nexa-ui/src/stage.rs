@@ -5,9 +5,9 @@ use std::{
 };
 
 use gpui::{Context, Div, RenderImage, UniformListScrollHandle, Window, div, prelude::*, px};
+use nexa_appearance::{Role, paint};
 
 use super::{Gallery, LINE, MUTED, SURFACE, TEXT, collection, layout, shell::control};
-use nexa_appearance::rgb;
 use nexa_catalog::catalog::{self, Entry, SortMode};
 use nexa_catalog::catalog_db::{Kind, PAGE_SIZE, StagePage, StageQuery};
 
@@ -601,12 +601,12 @@ impl Gallery {
             .pt(px(12.0))
             .pb(px(24.0))
             .gap_3()
-            .text_color(rgb(MUTED))
+            .text_color(paint(MUTED))
             .child(
                 div()
                     .text_size(px(32.5))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(rgb(TEXT))
+                    .text_color(paint(TEXT))
                     .child(self.stage_queue_total().to_string()),
             )
             .child(
@@ -642,7 +642,7 @@ impl Gallery {
         .h(px(32.0))
         .py_0()
         .justify_center()
-        .text_size(px(11.0))
+        .text_size(px(nexa_appearance::text::CAPTION))
         .on_click(cx.listener(|this, _, window, cx| {
             this.videos_only = false;
             this.images_only = false;
@@ -662,11 +662,11 @@ impl Gallery {
             .flex_shrink_0()
             .rounded(px(10.0))
             .border_1()
-            .border_color(rgb(LINE))
+            .border_color(paint(LINE))
             .bg(gpui::linear_gradient(
                 120.0,
-                gpui::linear_color_stop(rgb(SURFACE), 0.0),
-                gpui::linear_color_stop(rgb(0x10101a), 1.0),
+                gpui::linear_color_stop(paint(SURFACE), 0.0),
+                gpui::linear_color_stop(paint(Role::SurfaceAlt), 1.0),
             ))
             .child(
                 div()
@@ -694,7 +694,7 @@ impl Gallery {
                     .p_4()
                     .gap_2()
                     .border_t_1()
-                    .border_color(rgb(LINE))
+                    .border_color(paint(LINE))
                     .child(
                         self.distribution_button(
                             "stage-distribute",
@@ -730,7 +730,7 @@ impl Gallery {
             .mb_3()
             .gap(px(10.0))
             .border_y_1()
-            .border_color(rgb(LINE))
+            .border_color(paint(LINE))
             .text_size(px(12.0))
             .child(
                 div()
@@ -738,7 +738,7 @@ impl Gallery {
                     .min_w_0()
                     .overflow_hidden()
                     .whitespace_nowrap()
-                    .text_color(rgb(MUTED))
+                    .text_color(paint(MUTED))
                     .child(if count == 0 {
                         nexa_util::i18n::text("Выберите файлы для распределения").to_owned()
                     } else {

@@ -1,9 +1,9 @@
 use gpui::{Context, Div, Focusable, FontWeight, MouseButton, Window, div, prelude::*, px};
 use gpui_component::input::Input;
+use nexa_appearance::{Role, paint};
 
 use super::{Gallery, Panel, presentation::sized_icon_button};
 use crate::{LINE, MUTED, TEXT, shell::icon};
-use nexa_appearance::rgb;
 
 impl Gallery {
     fn viewer_tags_panel(&self, index: usize, cx: &mut Context<Self>) -> Div {
@@ -15,7 +15,7 @@ impl Gallery {
             .when(entry.tags.is_empty(), |view| {
                 view.child(
                     div()
-                        .text_color(rgb(MUTED))
+                        .text_color(paint(MUTED))
                         .child(nexa_util::i18n::text("Без тегов")),
                 )
             })
@@ -28,9 +28,9 @@ impl Gallery {
                     .items_center()
                     .gap(px(6.0))
                     .rounded(px(12.0))
-                    .bg(rgb(0x2c263f))
-                    .text_color(rgb(0xd0b4fa))
-                    .text_size(px(10.0))
+                    .bg(paint(Role::AccentSoft))
+                    .text_color(paint(Role::TextAccent))
+                    .text_size(px(nexa_appearance::text::CAPTION))
                     .line_height(px(14.0))
                     .cursor_pointer()
                     .child(tag.clone())
@@ -58,7 +58,7 @@ impl Gallery {
             .py_0()
             .text_size(px(12.0))
             .when(has_options, |input| {
-                input.prefix(icon("search").size(px(15.0)).text_color(rgb(MUTED)))
+                input.prefix(icon("search").size(px(15.0)).text_color(paint(MUTED)))
             });
         let field = div()
             .id("viewer-tag-field")
@@ -68,9 +68,9 @@ impl Gallery {
             .min_w_0()
             .rounded(px(8.0))
             .border_1()
-            .border_color(rgb(LINE))
-            .bg(rgb(0x10101a))
-            .focus(|style| style.border_color(rgb(crate::ACCENT)))
+            .border_color(paint(LINE))
+            .bg(paint(Role::SurfaceAlt))
+            .focus(|style| style.border_color(paint(crate::ACCENT)))
             .child(input)
             .child({
                 let gallery = cx.weak_entity();
@@ -94,8 +94,8 @@ impl Gallery {
             .w(px(38.0))
             .h(px(40.0))
             .border_1()
-            .border_color(rgb(LINE))
-            .bg(rgb(0x1a1827))
+            .border_color(paint(LINE))
+            .bg(paint(Role::SurfaceRaised))
             .when(!can_add || self.viewer_state.saving, |view| {
                 view.opacity(0.4).cursor_default().keyboard_focus(false)
             })
@@ -119,8 +119,8 @@ impl Gallery {
                 view.child(
                     div()
                         .mt(px(7.0))
-                        .text_size(px(11.0))
-                        .text_color(rgb(0xf292a7))
+                        .text_size(px(nexa_appearance::text::CAPTION))
+                        .text_color(paint(Role::Danger))
                         .child(error),
                 )
             })
@@ -158,8 +158,8 @@ impl Gallery {
             .p(px(5.0))
             .rounded(px(8.0))
             .border_1()
-            .border_color(rgb(LINE))
-            .bg(rgb(0x1a1827))
+            .border_color(paint(LINE))
+            .bg(paint(Role::SurfaceRaised))
             .occlude()
             .shadow_lg()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -169,7 +169,7 @@ impl Gallery {
                         .px(px(12.0))
                         .py(px(10.0))
                         .text_size(px(12.0))
-                        .text_color(rgb(MUTED))
+                        .text_color(paint(MUTED))
                         .child(nexa_util::i18n::text("Подходящих значений нет.")),
                 )
             })
@@ -186,9 +186,9 @@ impl Gallery {
                             .cursor_pointer()
                             .rounded(px(5.0))
                             .when(self.viewer_state.tag_active == Some(index), |view| {
-                                view.bg(rgb(0x2c263f))
+                                view.bg(paint(Role::AccentSoft))
                             })
-                            .hover(|view| view.bg(rgb(0x242034)))
+                            .hover(|view| view.bg(paint(Role::SurfaceHover)))
                             .child(name)
                             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                                 window.prevent_default();
@@ -346,8 +346,8 @@ impl Gallery {
             .p(px(18.0))
             .rounded(px(12.0))
             .border_1()
-            .border_color(rgb(0x514361))
-            .bg(rgb(0x141420))
+            .border_color(paint(Role::LineStrong))
+            .bg(paint(Role::Surface))
             .shadow_lg()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
@@ -382,9 +382,9 @@ fn shortcut_row(key: &str, label: &str) -> Div {
         .px(px(6.0))
         .py(px(1.0))
         .rounded(px(5.0))
-        .bg(rgb(0x1a1827))
+        .bg(paint(Role::SurfaceRaised))
         .border_1()
-        .border_color(rgb(LINE))
+        .border_color(paint(LINE))
         .text_size(px(12.0))
         .line_height(px(19.2))
         .child(key.to_owned());
@@ -411,7 +411,7 @@ fn note(message: &str) -> Div {
         .mt(px(18.0))
         .text_size(px(12.0))
         .line_height(px(20.4))
-        .text_color(rgb(MUTED))
+        .text_color(paint(MUTED))
         .child(message.to_owned())
 }
 
@@ -422,13 +422,13 @@ fn info_row(label: &str, values: Vec<String>, characters: bool, technical: bool)
         .items_start()
         .gap(px(12.0))
         .when(technical, |view| {
-            view.border_t_1().border_color(rgb(LINE)).pt(px(16.0))
+            view.border_t_1().border_color(paint(LINE)).pt(px(16.0))
         })
         .child(
             div()
                 .w(px(105.0))
                 .flex_shrink_0()
-                .text_color(rgb(MUTED))
+                .text_color(paint(MUTED))
                 .child(label.to_owned()),
         )
         .child(
@@ -441,7 +441,7 @@ fn info_row(label: &str, values: Vec<String>, characters: bool, technical: bool)
                 .when(values.is_empty(), |view| {
                     view.child(
                         div()
-                            .text_color(rgb(MUTED))
+                            .text_color(paint(MUTED))
                             .child(nexa_util::i18n::text("Недоступно")),
                     )
                 })
@@ -451,12 +451,12 @@ fn info_row(label: &str, values: Vec<String>, characters: bool, technical: bool)
                         .filter(|value| !value.is_empty())
                         .map(|value| {
                             div()
-                                .text_color(rgb(TEXT))
+                                .text_color(paint(TEXT))
                                 .when(characters, |view| {
-                                    view.text_color(rgb(0xb0dfc7))
-                                        .bg(rgb(0x203b32))
+                                    view.text_color(paint(Role::CharacterText))
+                                        .bg(paint(Role::CharacterBg))
                                         .border_1()
-                                        .border_color(rgb(0x285b4a))
+                                        .border_color(paint(Role::CharacterLine))
                                         .px(px(7.0))
                                         .py(px(3.0))
                                         .rounded(px(5.0))

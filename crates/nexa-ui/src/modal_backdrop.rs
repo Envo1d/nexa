@@ -7,6 +7,7 @@ use std::{
 };
 
 use gpui::{Div, RenderImage, div, img, prelude::*, px};
+use nexa_appearance::Role;
 use windows::{
     Graphics::{
         Capture::{Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession},
@@ -118,10 +119,13 @@ pub(super) fn capture(scale: f32) -> Option<Arc<RenderImage>> {
     };
     let sigma = (5. * scale / DOWNSCALE as f32).max(0.1);
     let mut pixels = image::imageops::fast_blur(&downscale(&pixels), sigma);
+    let [_, red, green, blue] = nexa_appearance::value(Role::Backdrop).to_be_bytes();
+    let strength = nexa_appearance::backdrop_strength();
     for pixel in pixels.pixels_mut() {
-        // CSS --backdrop: rgb(5 4 12 / 67%). GPU frames/RenderImage use BGRA.
-        for (channel, tint) in pixel.0[..3].iter_mut().zip([12., 4., 5.]) {
-            *channel = (f32::from(*channel) * 0.33 + tint * 0.67).round() as u8;
+        // GPU frames and RenderImage use BGRA.
+        for (channel, tint) in pixel.0[..3].iter_mut().zip([blue, green, red]) {
+            let dimmed = f32::from(*channel) * (1. - strength) + f32::from(tint) * strength;
+            *channel = dimmed.round() as u8;
         }
         pixel.0[3] = 255;
     }

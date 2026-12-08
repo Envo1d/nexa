@@ -3,15 +3,15 @@ use std::sync::Arc;
 use gpui::RenderImage;
 use image::{Frame, Rgba, RgbaImage};
 
-use super::{ACCENT, SHELL};
+use nexa_appearance::Role;
 
 /// One normalized, opaque texture behind both titlebar and workspace. The
 /// reference ellipse's percentage center/radii scale with the shell, so resizing
 /// only stretches this cached smooth gradient rather than regenerating pixels.
 pub(super) fn shell_image() -> Arc<RenderImage> {
     const EDGE: u32 = 256;
-    let shell = nexa_appearance::color(SHELL);
-    let accent = nexa_appearance::color(ACCENT);
+    let shell = nexa_appearance::value(Role::Shell);
+    let accent = nexa_appearance::value(Role::Glow);
 
     let image = RgbaImage::from_fn(EDGE, EDGE, |x, y| {
         let x = x as f32 / (EDGE - 1) as f32;

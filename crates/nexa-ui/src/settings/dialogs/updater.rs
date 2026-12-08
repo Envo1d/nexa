@@ -7,9 +7,9 @@ use gpui::{
     Animation, AnimationExt, AppContext, Application, Bounds, Context, FontWeight, Render, Window,
     WindowBounds, WindowOptions, div, img, prelude::*, px, relative, size,
 };
+use nexa_appearance::{Role, paint, tint};
 
 use super::super::super::{LINE, MUTED, TEXT, motion, shell::icon};
-use nexa_appearance::{rgb, rgba};
 use nexa_updater::{HelperState, Phase};
 
 struct UpdateWindow {
@@ -119,8 +119,8 @@ impl Render for UpdateWindow {
         let mut steps = div()
             .flex()
             .justify_between()
-            .text_size(px(11.))
-            .text_color(rgb(0x928aa3));
+            .text_size(px(nexa_appearance::text::CAPTION))
+            .text_color(paint(Role::Subtle));
         for (index, label) in ["Проверка", "Установка", "Открыть Nexa"].iter().enumerate()
         {
             let lit = index <= step;
@@ -129,7 +129,7 @@ impl Render for UpdateWindow {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .when(lit, |item| item.text_color(rgb(0xd0b4fa)))
+                    .when(lit, |item| item.text_color(paint(Role::TextAccent)))
                     .child(
                         div()
                             .size(px(20.))
@@ -138,8 +138,8 @@ impl Render for UpdateWindow {
                             .justify_center()
                             .rounded_full()
                             .border_1()
-                            .border_color(rgb(if lit { 0xd0b4fa } else { 0x928aa3 }))
-                            .text_size(px(11.))
+                            .border_color(paint(if lit { Role::TextAccent } else { Role::Subtle }))
+                            .text_size(px(nexa_appearance::text::CAPTION))
                             .child(if index < step {
                                 icon("check").size(px(12.)).into_any_element()
                             } else {
@@ -157,9 +157,9 @@ impl Render for UpdateWindow {
             .px(px(32.))
             .pb(px(24.))
             .border_1()
-            .border_color(rgb(LINE))
-            .bg(rgb(0x0b0b13))
-            .text_color(rgb(TEXT))
+            .border_color(paint(LINE))
+            .bg(paint(Role::Shell))
+            .text_color(paint(TEXT))
             .font_family("Segoe UI")
             .text_center()
             .child(
@@ -171,7 +171,7 @@ impl Render for UpdateWindow {
                     .justify_between()
                     .text_size(px(12.))
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgb(MUTED))
+                    .text_color(paint(MUTED))
                     .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
                         window.start_window_move()
                     })
@@ -185,7 +185,7 @@ impl Render for UpdateWindow {
                                 .items_center()
                                 .justify_center()
                                 .rounded(px(6.))
-                                .bg(rgba(0xffffff0f))
+                                .bg(tint(Role::OnMedia, 0x0f))
                                 .cursor_pointer()
                                 .child(icon("close").size(px(16.)))
                                 .on_click(cx.listener(close_window)),
@@ -214,8 +214,8 @@ impl Render for UpdateWindow {
                                 .items_center()
                                 .justify_center()
                                 .rounded_full()
-                                .bg(rgb(0xefbc79))
-                                .text_color(rgb(0x33291c))
+                                .bg(paint(Role::Warning))
+                                .text_color(paint(Role::WarningBg))
                                 .child(icon("warning").size(px(16.))),
                         )
                     }),
@@ -223,7 +223,7 @@ impl Render for UpdateWindow {
             .child(
                 div()
                     .text_size(px(12.))
-                    .text_color(rgb(MUTED))
+                    .text_color(paint(MUTED))
                     .mb(px(8.))
                     .child(version),
             )
@@ -239,7 +239,7 @@ impl Render for UpdateWindow {
                     .min_h(px(38.))
                     .text_size(px(12.))
                     .line_height(relative(1.6))
-                    .text_color(rgb(MUTED))
+                    .text_color(paint(MUTED))
                     .child(snapshot.message),
             )
             .when(!failed, |view| {
@@ -250,7 +250,7 @@ impl Render for UpdateWindow {
                         .mb(px(16.))
                         .rounded(px(4.))
                         .overflow_hidden()
-                        .bg(rgb(0x30263e))
+                        .bg(paint(Role::SurfacePressed))
                         .child(
                             div()
                                 .h_full()
@@ -258,8 +258,8 @@ impl Render for UpdateWindow {
                                 .rounded(px(4.))
                                 .bg(gpui::linear_gradient(
                                     90.,
-                                    gpui::linear_color_stop(rgba(0xa786ff00), 0.),
-                                    gpui::linear_color_stop(rgb(0xa786ff), 0.5),
+                                    gpui::linear_color_stop(tint(Role::Accent, 0x00), 0.),
+                                    gpui::linear_color_stop(paint(Role::Accent), 0.5),
                                 ))
                                 .with_animation(
                                     "update-sweep",
@@ -273,7 +273,7 @@ impl Render for UpdateWindow {
                     div()
                         .mt(px(20.))
                         .text_size(px(12.))
-                        .text_color(rgb(0x928aa3))
+                        .text_color(paint(Role::Subtle))
                         .child(nexa_util::i18n::text("Nexa откроется автоматически.")),
                 )
             })
@@ -291,10 +291,10 @@ impl Render for UpdateWindow {
                             .items_center()
                             .justify_center()
                             .border_1()
-                            .border_color(rgb(0x514361))
+                            .border_color(paint(Role::LineStrong))
                             .rounded(px(8.))
-                            .bg(rgb(0x20202d))
-                            .hover_colors(Some(rgb(0x242034).into()), None, None)
+                            .bg(paint(Role::SurfaceRaised))
+                            .hover_colors(Some(paint(Role::SurfaceHover).into()), None, None)
                             .text_size(px(12.))
                             .cursor_pointer()
                             .child(nexa_util::i18n::text("Закрыть"))

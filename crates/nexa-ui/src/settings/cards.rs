@@ -1,16 +1,16 @@
 use gpui::{Context, Div, FontWeight, div, prelude::*, px, relative};
+use nexa_appearance::{Role, paint};
 
 use super::presentation::{action, badge, described, label, row, small};
 use super::{ACCENT, Gallery, LINE, SURFACE, SettingsAction, icon, text};
-use nexa_appearance::rgb;
 
 fn card() -> Div {
     div()
         .px(px(16.0))
         .border_1()
-        .border_color(rgb(LINE))
+        .border_color(paint(LINE))
         .rounded(px(8.0))
-        .bg(rgb(SURFACE))
+        .bg(paint(SURFACE))
 }
 
 fn scan_summary(status: &nexa_library::indexing::ScanStatus) -> String {
@@ -133,16 +133,16 @@ impl Gallery {
             .p(px(12.0))
             .mb(px(16.0))
             .border_1()
-            .border_color(rgb(0x374f72))
+            .border_color(paint(Role::InfoLine))
             .rounded(px(8.0))
-            .bg(rgb(0x152b46))
+            .bg(paint(Role::InfoBg))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(8.0))
                     .line_height(px(19.0))
-                    .child(icon("info").size(px(16.0)).text_color(rgb(0x8bbbff)))
+                    .child(icon("info").size(px(16.0)).text_color(paint(Role::Info)))
                     .child(
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
@@ -193,18 +193,18 @@ impl Gallery {
             .map(|usage| (usage.bytes as f32 / max as f32).clamp(0.0, 1.0))
             .unwrap_or(0.0);
         let fill = if fraction >= 1.0 || self.settings.cache_limit_reached {
-            rgb(0xf292a7)
+            paint(Role::Danger)
         } else if fraction >= 0.9 {
-            rgb(0xefbc79)
+            paint(Role::Warning)
         } else {
-            rgb(0xa786ff)
+            paint(Role::Accent)
         };
 
         card.child(
             div()
                 .py(px(16.0))
                 .border_b_1()
-                .border_color(rgb(LINE))
+                .border_color(paint(LINE))
                 .child(
                     div()
                         .flex()
@@ -219,7 +219,7 @@ impl Gallery {
                         .mt(px(16.0))
                         .h(px(6.0))
                         .rounded_full()
-                        .bg(rgb(0x30263e))
+                        .bg(paint(Role::SurfacePressed))
                         .child(
                             div()
                                 .h_full()
@@ -244,8 +244,8 @@ impl Gallery {
         .when_some(self.settings.cache_message.clone(), |card, message| {
             card.child(
                 div()
-                    .text_color(rgb(super::MUTED))
-                    .text_size(px(11.0))
+                    .text_color(paint(super::MUTED))
+                    .text_size(px(nexa_appearance::text::CAPTION))
                     .line_height(px(15.0))
                     .mb(px(16.0))
                     .child(message),
@@ -315,7 +315,7 @@ impl Gallery {
                     div()
                         .py(px(16.))
                         .px(px(20.))
-                        .text_color(rgb(0xf292a7))
+                        .text_color(paint(Role::Danger))
                         .child(error),
                 )
             })
@@ -420,13 +420,13 @@ impl Gallery {
                         .mb(px(20.))
                         .rounded_full()
                         .overflow_hidden()
-                        .bg(rgb(0x30263e))
+                        .bg(paint(Role::SurfacePressed))
                         .child(
                             div()
                                 .h_full()
                                 .w(relative(f32::from(percent) / 100.))
                                 .rounded_full()
-                                .bg(rgb(ACCENT)),
+                                .bg(paint(ACCENT)),
                         ),
                 )
             })

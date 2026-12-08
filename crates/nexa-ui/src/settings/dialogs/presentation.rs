@@ -1,8 +1,8 @@
 use gpui::{Context, Div, FontWeight, Window, div, img, prelude::*, px};
+use nexa_appearance::{Role, clear, paint, tint};
 
 use super::super::super::{ACCENT, Gallery, LINE, MUTED, TEXT, motion, shell::icon};
 use super::super::presentation::{action, small};
-use nexa_appearance::{rgb, rgba};
 
 impl Gallery {
     pub(crate) fn settings_update_dialog(
@@ -28,11 +28,15 @@ impl Gallery {
                             .justify_center()
                             .size(px(40.))
                             .border_1()
-                            .border_color(rgb(0x6d5aa4))
+                            .border_color(paint(Role::AccentLine))
                             .rounded(px(10.))
-                            .bg(rgba(0xa78bfa14))
+                            .bg(tint(Role::Accent, 0x14))
                             // `--text-accent`.
-                            .child(icon("reset").size(px(22.)).text_color(rgb(0xd0b4fa))),
+                            .child(
+                                icon("reset")
+                                    .size(px(22.))
+                                    .text_color(paint(Role::TextAccent)),
+                            ),
                     )
                     .child(
                         div()
@@ -46,9 +50,13 @@ impl Gallery {
                     .size(px(28.))
                     .p_0()
                     .border_0()
-                    .bg(rgba(0))
-                    .text_color(rgb(MUTED))
-                    .hover_colors(Some(rgba(0xa786ff1a).into()), Some(rgb(TEXT).into()), None)
+                    .bg(clear())
+                    .text_color(paint(MUTED))
+                    .hover_colors(
+                        Some(tint(Role::Accent, 0x1a).into()),
+                        Some(paint(TEXT).into()),
+                        None,
+                    )
                     .child(icon("close").size(px(18.)))
                     .on_click(
                         cx.listener(|this, _, window, cx| this.settings_close_modal(window, cx)),
@@ -62,9 +70,9 @@ impl Gallery {
             .mb(px(18.))
             .p(px(16.))
             .border_1()
-            .border_color(rgb(LINE))
+            .border_color(paint(LINE))
             .rounded(px(9.))
-            .bg(rgba(0xa78bfa08))
+            .bg(tint(Role::Accent, 0x08))
             .child(img(crate::APP_ICON).size(px(38.)))
             .child(
                 div()
@@ -89,8 +97,8 @@ impl Gallery {
             .mt(px(16.))
             .p(px(12.))
             .rounded(px(7.))
-            .bg(rgba(0xa78bfa0f))
-            .text_size(px(11.))
+            .bg(tint(Role::Accent, 0x0f))
+            .text_size(px(nexa_appearance::text::CAPTION))
             .line_height(px(17.6))
             .child(icon("info").size(px(18.)).flex_shrink_0())
             .child(nexa_util::i18n::text(
@@ -114,14 +122,14 @@ impl Gallery {
                     .with_focus(&workflow.install)
                     .px(px(18.))
                     // `.primary-button`: accent-strong → accent-end gradient.
-                    .border_color(rgba(0))
+                    .border_color(clear())
                     .bg(motion::Surface::gradient(
                         120.,
-                        rgb(0x7b43d9),
-                        rgb(0x6839ce),
+                        paint(Role::AccentFill),
+                        paint(Role::AccentEnd),
                     ))
-                    .hover_colors(Some(rgb(0x925bea).into()), None, None)
-                    .text_color(rgb(0xffffff))
+                    .hover_colors(Some(paint(Role::AccentHover).into()), None, None)
+                    .text_color(paint(Role::OnAccent))
                     .child(nexa_util::i18n::text("Установить обновление"))
                     .on_click(
                         cx.listener(|this, _, window, cx| this.settings_install_update(window, cx)),
@@ -135,11 +143,11 @@ impl Gallery {
             .max_h(window.viewport_size().height * 0.85)
             .overflow_y_scroll()
             .border_1()
-            .border_color(rgb(LINE))
+            .border_color(paint(LINE))
             .rounded(px(13.))
             .shadow(vec![gpui::BoxShadow {
-                // `--shadow-deep`: rgb(0 0 0 / 65%).
-                color: rgba(0x000000a6).into(),
+                // `--shadow-deep`: paint(0 0 0 / 65%).
+                color: tint(Role::Shadow, 0xa6).into(),
                 offset: gpui::point(px(0.), px(20.)),
                 blur_radius: px(100.),
                 spread_radius: px(0.),
@@ -149,8 +157,8 @@ impl Gallery {
             .pb(px(20.))
             .bg(gpui::linear_gradient(
                 130.,
-                gpui::linear_color_stop(rgb(0x1a1827), 0.),
-                gpui::linear_color_stop(rgb(0x15131f), 1.),
+                gpui::linear_color_stop(paint(Role::SurfaceRaised), 0.),
+                gpui::linear_color_stop(paint(Role::SurfaceAlt), 1.),
             ))
             .child(heading)
             .child(release)
@@ -177,7 +185,7 @@ impl Gallery {
             .size_full()
             .id("settings-update-backdrop")
             .occlude()
-            .bg(rgba(0x080610b8))
+            .bg(tint(Role::Backdrop, 0xb8))
             .flex()
             .items_center()
             .justify_center()
@@ -204,7 +212,7 @@ impl Gallery {
         let mut panel = div()
             .p(px(20.))
             .border_t_1()
-            .border_color(rgb(LINE))
+            .border_color(paint(LINE))
             .child(
                 div().font_weight(FontWeight::SEMIBOLD).child(
                     nexa_util::i18n::text("В копии файлов: {count}")
@@ -232,25 +240,29 @@ impl Gallery {
             .items_start()
             .gap(px(10.))
             .cursor_pointer()
-            .text_color(rgb(TEXT))
+            .text_color(paint(TEXT))
             .child(
                 div()
                     .size(px(13.))
                     .mt(px(4.))
                     .flex_shrink_0()
                     .border_1()
-                    .border_color(rgb(MUTED))
+                    .border_color(paint(MUTED))
                     .rounded(px(2.))
-                    .bg(rgb(if self.settings.workflow.confirmed {
+                    .bg(paint(if self.settings.workflow.confirmed {
                         ACCENT
                     } else {
-                        0x393939
+                        Role::LineStrong
                     }))
                     .flex()
                     .items_center()
                     .justify_center()
                     .when(self.settings.workflow.confirmed, |d| {
-                        d.child(icon("check").size(px(11.)).text_color(rgb(0xffffff)))
+                        d.child(
+                            icon("check")
+                                .size(px(11.))
+                                .text_color(paint(Role::OnAccent)),
+                        )
                     }),
             )
             .child(nexa_util::i18n::text(

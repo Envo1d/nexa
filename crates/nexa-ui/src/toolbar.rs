@@ -1,11 +1,11 @@
 use gpui::{BoxShadow, Context, Div, Focusable, Window, div, point, prelude::*, px};
 use gpui_component::input::Input;
+use nexa_appearance::{Role, clear, paint, tint};
 
 use super::{
     ACCENT, Gallery, LINE, MUTED, TEXT,
     shell::{control, icon},
 };
-use nexa_appearance::{rgb, rgba};
 
 impl Gallery {
     pub(super) fn toolbar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -31,12 +31,12 @@ impl Gallery {
                     .items_center()
                     .h(px(40.0))
                     .rounded(px(6.0))
-                    .bg(rgb(0x1a1827))
+                    .bg(paint(Role::SurfaceRaised))
                     .border_1()
-                    .border_color(rgb(LINE))
+                    .border_color(paint(LINE))
                     .focus(|style| {
-                        style.border_color(rgb(ACCENT)).shadow(vec![BoxShadow {
-                            color: rgba(0xa786ff1c).into(),
+                        style.border_color(paint(ACCENT)).shadow(vec![BoxShadow {
+                            color: tint(Role::Accent, 0x1c).into(),
                             offset: point(px(0.0), px(0.0)),
                             blur_radius: px(0.0),
                             spread_radius: px(2.0),
@@ -50,8 +50,8 @@ impl Gallery {
                             .px(px(12.0))
                             .py(px(0.0))
                             .gap(px(8.0))
-                            .text_color(rgb(TEXT))
-                            .prefix(icon("search").size(px(17.0)).text_color(rgb(MUTED)))
+                            .text_color(paint(TEXT))
+                            .prefix(icon("search").size(px(17.0)).text_color(paint(MUTED)))
                             .text_size(px(12.0))
                             .when(!search_empty, |input| {
                                 input.suffix(
@@ -62,8 +62,8 @@ impl Gallery {
                                         .items_center()
                                         .justify_center()
                                         .cursor_pointer()
-                                        .text_color(rgb(MUTED))
-                                        .hover_colors(None, Some(rgb(TEXT).into()), None)
+                                        .text_color(paint(MUTED))
+                                        .hover_colors(None, Some(paint(TEXT).into()), None)
                                         .child(icon("close").size(px(14.0)))
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             if this.stage {
@@ -85,9 +85,9 @@ impl Gallery {
                                         .px_1()
                                         .py(px(2.0))
                                         .rounded(px(3.0))
-                                        .bg(rgb(0x242034))
-                                        .text_color(rgb(MUTED))
-                                        .text_size(px(10.0))
+                                        .bg(paint(Role::SurfaceHover))
+                                        .text_color(paint(MUTED))
+                                        .text_size(px(nexa_appearance::text::CAPTION))
                                         .child("Ctrl F"),
                                 )
                             }),
@@ -167,13 +167,17 @@ impl Gallery {
                             .p(px(3.0))
                             .rounded(px(8.0))
                             .border_1()
-                            .border_color(rgb(LINE))
-                            .bg(rgb(0x10101a))
+                            .border_color(paint(LINE))
+                            .bg(paint(Role::SurfaceAlt))
                             .child(
                                 control("grid", "", "grid", !self.list_mode)
                                     .border_0()
-                                    .bg(rgb(if self.list_mode { 0x10101a } else { 0x2c263f }))
-                                    .text_color(rgb(if self.list_mode {
+                                    .bg(paint(if self.list_mode {
+                                        Role::SurfaceAlt
+                                    } else {
+                                        Role::AccentSoft
+                                    }))
+                                    .text_color(paint(if self.list_mode {
                                         MUTED
                                     } else {
                                         super::TEXT
@@ -194,8 +198,12 @@ impl Gallery {
                             .child(
                                 control("list", "", "list", self.list_mode)
                                     .border_0()
-                                    .bg(rgb(if self.list_mode { 0x2c263f } else { 0x10101a }))
-                                    .text_color(rgb(if self.list_mode {
+                                    .bg(paint(if self.list_mode {
+                                        Role::AccentSoft
+                                    } else {
+                                        Role::SurfaceAlt
+                                    }))
+                                    .text_color(paint(if self.list_mode {
                                         super::TEXT
                                     } else {
                                         MUTED
@@ -221,12 +229,20 @@ impl Gallery {
                             .size(px(34.0))
                             .rounded(px(8.0))
                             .bg(if self.details_open {
-                                rgba(0xa786ff1a)
+                                tint(Role::Accent, 0x1a)
                             } else {
-                                rgba(0)
+                                clear()
                             })
-                            .border_color(rgb(if self.details_open { 0x6d5aa4 } else { LINE }))
-                            .text_color(rgb(if self.details_open { 0xd0b4fa } else { MUTED }))
+                            .border_color(paint(if self.details_open {
+                                Role::AccentLine
+                            } else {
+                                LINE
+                            }))
+                            .text_color(paint(if self.details_open {
+                                Role::TextAccent
+                            } else {
+                                MUTED
+                            }))
                             .px(px(7.0))
                             .py(px(7.0))
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -248,7 +264,7 @@ fn type_control(
 ) -> super::motion::MotionDiv {
     // The collection filters have their own transparent/selected surfaces;
     // shared shell controls use a raised background and different active colors.
-    super::button_with_hover(id, "", 0x242034)
+    super::button_with_hover(id, "", Role::SurfaceHover)
         .flex()
         .items_center()
         .flex_shrink_0()
@@ -257,11 +273,15 @@ fn type_control(
         .py(px(if narrow { 8.0 } else { 10.0 }))
         .gap(px(if narrow { 5.0 } else { 8.0 }))
         .rounded(px(7.0))
-        .text_size(px(if narrow { 11.0 } else { 12.0 }))
+        .text_size(px(12.0))
         .line_height(px(if narrow { 13.75 } else { 15.0 }))
-        .text_color(rgb(TEXT))
-        .bg(if active { rgba(0x2c2644ff) } else { rgba(0) })
-        .border_color(rgb(if active { 0x6d5aa4 } else { LINE }))
+        .text_color(paint(TEXT))
+        .bg(if active {
+            paint(Role::AccentSoft)
+        } else {
+            clear()
+        })
+        .border_color(paint(if active { Role::AccentLine } else { LINE }))
         .when(!narrow, |view| view.child(icon(name).size(px(17.0))))
         .child(label.to_owned())
         .child(
@@ -271,8 +291,12 @@ fn type_control(
                 .rounded(px(6.0))
                 .text_size(px(12.0))
                 .line_height(px(15.0))
-                .text_color(rgb(if active { 0xa786ff } else { MUTED }))
-                .bg(rgb(if active { 0x2c2644 } else { 0x1a1827 }))
+                .text_color(paint(if active { Role::Accent } else { MUTED }))
+                .bg(paint(if active {
+                    Role::AccentSoft
+                } else {
+                    Role::SurfaceRaised
+                }))
                 .child(count.to_string()),
         )
 }

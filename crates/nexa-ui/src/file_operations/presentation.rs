@@ -1,9 +1,9 @@
 use gpui::{Context, Div, Window, div, prelude::*, px, relative};
 use gpui_component::input::Input;
+use nexa_appearance::{Role, paint, tint};
 
 use super::{Action, Gallery};
 use crate::{ACCENT, LINE, MUTED, SURFACE, TEXT, motion, shell::icon};
-use nexa_appearance::{rgb, rgba};
 
 fn operation_button(id: impl Into<gpui::ElementId>, label: &str) -> motion::MotionDiv {
     super::super::button(id, label)
@@ -18,7 +18,7 @@ fn operation_button(id: impl Into<gpui::ElementId>, label: &str) -> motion::Moti
         .h(px(34.))
         .px(px(18.))
         .rounded(px(6.))
-        .text_size(px(11.))
+        .text_size(px(nexa_appearance::text::CAPTION))
         .font_weight(gpui::FontWeight::MEDIUM)
 }
 
@@ -60,7 +60,7 @@ impl Gallery {
         if delete {
             body = body.child(
                 div()
-                    .text_color(rgb(MUTED))
+                    .text_color(paint(MUTED))
                     .text_size(px(12.))
                     .line_height(px(19.2))
                     .mt(px(8.))
@@ -85,7 +85,7 @@ impl Gallery {
             if draft.indices.len() > 5 {
                 body = body.child(
                     div()
-                        .text_color(rgb(MUTED))
+                        .text_color(paint(MUTED))
                         .text_size(px(12.))
                         .line_height(px(19.2))
                         .mt(px(8.))
@@ -102,11 +102,11 @@ impl Gallery {
                     .p_3()
                     .text_size(px(12.))
                     .line_height(px(20.4))
-                    .bg(rgba(0x38212833))
+                    .bg(tint(Role::DangerBg, 0x33))
                     .border_1()
-                    .border_color(rgb(0x824254))
+                    .border_color(paint(Role::DangerLine))
                     .rounded(px(8.))
-                    .text_color(rgb(0xf292a7))
+                    .text_color(paint(Role::Danger))
                     .child(nexa_util::i18n::text(
                         "Если возможно, файлы будут перемещены в корзину. Windows запросит подтверждение перед безвозвратным удалением файлов, которые нельзя переместить в корзину.",
                     )),
@@ -141,7 +141,7 @@ impl Gallery {
                     .child(nexa_util::i18n::text("Библиотека сохраняет автора, произведения, персонажей, теги, избранное, название видео и порядок файлов. Новое содержимое, формат и технические сведения заменяют текущую версию."));
 
                 if draft.has_annotations {
-                    body = body.child(div().text_color(rgb(0xefbc79)).child(nexa_util::i18n::text("Существующие аннотации файла из входящих будут отброшены. Аннотации библиотеки имеют приоритет.")));
+                    body = body.child(div().text_color(paint(Role::Warning)).child(nexa_util::i18n::text("Существующие аннотации файла из входящих будут отброшены. Аннотации библиотеки имеют приоритет.")));
                 }
 
                 let sync_note = if draft.sync_with_disk {
@@ -163,12 +163,12 @@ impl Gallery {
                     )
                 };
                 body = body
-                    .child(div().text_color(rgb(MUTED)).child(sync_note))
-                    .child(div().text_color(rgb(0xefbc79)).child(warning));
+                    .child(div().text_color(paint(MUTED)).child(sync_note))
+                    .child(div().text_color(paint(Role::Warning)).child(warning));
                 if draft.saving {
                     body = body.child(
                         div()
-                            .text_color(rgb(ACCENT))
+                            .text_color(paint(ACCENT))
                             .child(nexa_util::i18n::text("Замена…")),
                     );
                 }
@@ -186,14 +186,22 @@ impl Gallery {
                                 .size(px(13.))
                                 .flex_shrink_0()
                                 .border_1()
-                                .border_color(rgb(MUTED))
+                                .border_color(paint(MUTED))
                                 .rounded(px(2.))
-                                .bg(rgb(if draft.acknowledged { ACCENT } else { 0x393939 }))
+                                .bg(paint(if draft.acknowledged {
+                                    ACCENT
+                                } else {
+                                    Role::LineStrong
+                                }))
                                 .flex()
                                 .items_center()
                                 .justify_center()
                                 .when(draft.acknowledged, |d| {
-                                    d.child(icon("check").size(px(11.)).text_color(rgb(0xffffff)))
+                                    d.child(
+                                        icon("check")
+                                            .size(px(11.))
+                                            .text_color(paint(Role::OnAccent)),
+                                    )
                                 }),
                         )
                         .child(nexa_util::i18n::text(
@@ -225,8 +233,8 @@ impl Gallery {
                         .p(px(6.))
                         .rounded(px(8.))
                         .border_1()
-                        .border_color(rgb(LINE))
-                        .bg(rgb(0x1a1927));
+                        .border_color(paint(LINE))
+                        .bg(paint(Role::SurfaceInput));
                     for (i, record) in options.iter().enumerate() {
                         let name = record.name.clone();
                         let label = if record.copyright.is_empty() {
@@ -243,12 +251,14 @@ impl Gallery {
                                 .child(div().flex_1().child(label))
                                 .child(
                                     div()
-                                        .text_size(px(9.))
-                                        .text_color(rgb(MUTED))
+                                        .text_size(px(nexa_appearance::text::CAPTION))
+                                        .text_color(paint(MUTED))
                                         .child(record.category.singular()),
                                 )
                                 .w_full()
-                                .when(draft.suggestion_active == Some(i), |d| d.bg(rgb(0x372f56)))
+                                .when(draft.suggestion_active == Some(i), |d| {
+                                    d.bg(paint(Role::AccentSoftStrong))
+                                })
                                 .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
                                     window.prevent_default()
                                 })
@@ -286,7 +296,7 @@ impl Gallery {
                         );
                     }
                 }
-                body = body.child(search).child(div().text_color(rgb(MUTED)).child(nexa_util::i18n::text("Введите имена авторов, персонажей, названия произведений или теги через точку с запятой. Должны совпасть все значения. Нажмите Enter или выберите подсказку для поиска по всей библиотеке.")));
+                body = body.child(search).child(div().text_color(paint(MUTED)).child(nexa_util::i18n::text("Введите имена авторов, персонажей, названия произведений или теги через точку с запятой. Должны совпасть все значения. Нажмите Enter или выберите подсказку для поиска по всей библиотеке.")));
                 let mut candidate_list = div().flex().flex_col().gap(px(6.));
                 for (position, choice) in draft.candidates.iter().enumerate() {
                     let entry = &choice.entry;
@@ -295,8 +305,8 @@ impl Gallery {
                         operation_button(("replacement-candidate", position), "")
                             .justify_start()
                             .hover_colors(
-                                Some(rgb(0x221d32).into()),
-                                Some(rgb(ACCENT).into()),
+                                Some(paint(Role::AccentSoft).into()),
+                                Some(paint(ACCENT).into()),
                                 None,
                             )
                             .w_full()
@@ -325,18 +335,18 @@ impl Gallery {
                 if draft.loading {
                     body = body.child(
                         div()
-                            .text_color(rgb(MUTED))
+                            .text_color(paint(MUTED))
                             .child(nexa_util::i18n::text("Загрузка…")),
                     );
                 } else if draft.candidates.is_empty() && draft.error.is_none() {
                     body = body.child(
                         div()
-                            .text_color(rgb(MUTED))
+                            .text_color(paint(MUTED))
                             .child(nexa_util::i18n::text("В библиотеке нет подходящих файлов.")),
                     );
                 }
                 if let Some(error) = draft.error.as_ref() {
-                    body = body.child(div().text_color(rgb(0xf292a7)).child(error.clone()));
+                    body = body.child(div().text_color(paint(Role::Danger)).child(error.clone()));
                     body = body.child(
                         operation_button(
                             "replacement-reload",
@@ -374,7 +384,7 @@ impl Gallery {
         } else {
             let native_order = draft.native_order.as_ref();
             let order_busy = draft.loading || draft.saving || draft.error.is_some();
-            body = body.child(div().text_color(rgb(MUTED)).line_height(relative(1.6)).child(
+            body = body.child(div().text_color(paint(MUTED)).line_height(relative(1.6)).child(
                 if native_order.is_some() {
                     nexa_util::i18n::text("Перетаскивайте файлы или используйте стрелки, чтобы изменить индексы в их именах. Переименование выполняется при включённой синхронизации с диском.")
                 } else {
@@ -391,7 +401,7 @@ impl Gallery {
                         .flex_col()
                         .items_start()
                         .gap(px(10.))
-                        .child(div().text_color(rgb(0xf292a7)).child(error.clone()))
+                        .child(div().text_color(paint(Role::Danger)).child(error.clone()))
                         .child(
                             operation_button(
                                 "order-reload",
@@ -407,19 +417,17 @@ impl Gallery {
                 );
             }
             if !draft.loading && draft.error.is_none() && draft.order.len() < 2 {
-                body = body.child(
-                    div()
-                        .text_color(rgb(MUTED))
-                        .child(if native_order.is_some() {
-                            nexa_util::i18n::text(
-                                "Для этого файла нет других файлов в группе для изменения порядка.",
-                            )
-                        } else {
-                            nexa_util::i18n::text(
-                                "У файла нет совпадающих файлов для изменения порядка.",
-                            )
-                        }),
-                );
+                body = body.child(div().text_color(paint(MUTED)).child(
+                    if native_order.is_some() {
+                        nexa_util::i18n::text(
+                            "Для этого файла нет других файлов в группе для изменения порядка.",
+                        )
+                    } else {
+                        nexa_util::i18n::text(
+                            "У файла нет совпадающих файлов для изменения порядка.",
+                        )
+                    },
+                ));
             }
             let mut list = div()
                 .id("file-order-list")
@@ -427,7 +435,7 @@ impl Gallery {
                 .overflow_y_scroll()
                 .p(px(4.))
                 .border_1()
-                .border_color(rgb(LINE))
+                .border_color(paint(LINE))
                 .rounded(px(8.))
                 .flex()
                 .flex_col()
@@ -443,14 +451,16 @@ impl Gallery {
                                 .relative()
                                 .child(self.picture_fitted(entry, true))
                                 .child(file_type_badge(&self.entries[entry])),
-                            None => div().size_full().relative().bg(rgb(0x11111c)).child(
-                                extension_badge(
+                            None => div()
+                                .size_full()
+                                .relative()
+                                .bg(paint(Role::SurfaceAlt))
+                                .child(extension_badge(
                                     std::path::Path::new(&file.filename)
                                         .extension()
                                         .and_then(|value| value.to_str())
                                         .unwrap_or(if file.video { "video" } else { "" }),
-                                ),
-                            ),
+                                )),
                         };
                         (file.filename.clone(), preview)
                     }
@@ -474,7 +484,9 @@ impl Gallery {
                         .cursor_pointer()
                         .when(dragging, |row| row.opacity(0.45))
                         .when(draft.dragging.is_some() && !dragging, |row| {
-                            row.hover(|row| row.border_color(rgb(ACCENT)).bg(rgba(0x925bea14)))
+                            row.hover(|row| {
+                                row.border_color(paint(ACCENT)).bg(tint(Role::Accent, 0x14))
+                            })
                         })
                         .on_mouse_down(
                             gpui::MouseButton::Left,
@@ -501,7 +513,7 @@ impl Gallery {
                         .child(
                             div()
                                 .w(px(26.))
-                                .text_color(rgb(ACCENT))
+                                .text_color(paint(ACCENT))
                                 .child((position + 1).to_string()),
                         )
                         .child(
@@ -564,17 +576,17 @@ impl Gallery {
             .when(delete, |panel| panel.px(px(20.)).pt(px(6.)).pb(px(20.)))
             .rounded(px(12.))
             .border_1()
-            .border_color(rgb(LINE))
-            .bg(rgb(SURFACE))
+            .border_color(paint(LINE))
+            .bg(paint(SURFACE))
             .when(delete, |panel| {
                 panel.bg(gpui::linear_gradient(
                     130.,
-                    gpui::linear_color_stop(rgb(0x1a1827), 0.),
-                    gpui::linear_color_stop(rgb(SURFACE), 1.),
+                    gpui::linear_color_stop(paint(Role::SurfaceRaised), 0.),
+                    gpui::linear_color_stop(paint(SURFACE), 1.),
                 ))
             })
             .shadow(vec![gpui::BoxShadow {
-                color: rgba(0x00000066).into(),
+                color: tint(Role::Shadow, 0x66).into(),
                 offset: gpui::point(px(0.), px(24.)),
                 blur_radius: px(80.),
                 spread_radius: px(0.),
@@ -632,10 +644,10 @@ impl Gallery {
                                 .items_center()
                                 .justify_center()
                                 .border_1()
-                                .border_color(rgb(0x824254))
+                                .border_color(paint(Role::DangerLine))
                                 .rounded(px(10.))
-                                .bg(rgba(0x38212854))
-                                .text_color(rgb(0xf292a7))
+                                .bg(tint(Role::DangerBg, 0x54))
+                                .text_color(paint(Role::Danger))
                                 .child(icon("trash").size(px(22.))),
                         )
                     })
@@ -666,10 +678,10 @@ impl Gallery {
                     .when(delete, |footer| footer.pt(px(23.)))
                     .when(!delete, |footer| footer.py(px(16.)).px(px(18.)))
                     .when(replace, |footer| {
-                        footer.border_t_1().border_color(rgb(LINE))
+                        footer.border_t_1().border_color(paint(LINE))
                     })
                     .when(!delete && !replace, |footer| {
-                        footer.child(div().flex_1().text_color(rgb(MUTED)).child(
+                        footer.child(div().flex_1().text_color(paint(MUTED)).child(
                             if nexa_util::i18n::english() {
                                 format!(
                                     "{} files{}",
@@ -707,14 +719,29 @@ impl Gallery {
                             .min_w(px(128.))
                             .bg(motion::Surface::gradient(
                                 120.,
-                                rgb(if delete { 0xa53d5a } else { 0x7b43d9 }),
-                                rgb(if delete { 0x85324b } else { 0x6839ce }),
+                                paint(if delete {
+                                    Role::DangerFill
+                                } else {
+                                    Role::AccentFill
+                                }),
+                                paint(if delete {
+                                    Role::DangerEnd
+                                } else {
+                                    Role::AccentEnd
+                                }),
                             ))
-                            .text_color(rgb(0xffffff))
+                            .text_color(paint(Role::OnAccent))
                             .opacity(if enabled { 1. } else { 0.35 })
                             .when(enabled, |view| {
                                 view.hover_colors(
-                                    Some(rgb(if delete { 0xb74766 } else { 0x8853e1 }).into()),
+                                    Some(
+                                        paint(if delete {
+                                            Role::DangerHover
+                                        } else {
+                                            Role::AccentHover
+                                        })
+                                        .into(),
+                                    ),
                                     None,
                                     None,
                                 )
@@ -731,8 +758,8 @@ impl Gallery {
             .absolute()
             .inset_0()
             .occlude()
-            .bg(rgba(0x05040cab))
-            .text_color(rgb(TEXT))
+            .bg(tint(Role::Backdrop, 0xab))
+            .text_color(paint(TEXT))
             .text_size(px(12.))
             .line_height(px(19.2))
             .flex()
@@ -772,9 +799,9 @@ impl Gallery {
             .gap(px(12.))
             .p(px(9.))
             .border_1()
-            .border_color(rgb(LINE))
+            .border_color(paint(LINE))
             .rounded(px(8.))
-            .bg(rgb(0x10101a))
+            .bg(paint(Role::SurfaceAlt))
             .child(
                 div()
                     .w(px(96.))
@@ -834,14 +861,14 @@ fn version_panel(
     div()
         .p(px(14.))
         .border_1()
-        .border_color(rgb(LINE))
+        .border_color(paint(LINE))
         .rounded(px(8.))
         .flex()
         .flex_col()
         .gap(px(12.))
         .child(
             div()
-                .text_color(rgb(ACCENT))
+                .text_color(paint(ACCENT))
                 .text_size(px(13.))
                 .font_weight(gpui::FontWeight::BOLD)
                 .child(title.to_owned()),
@@ -892,7 +919,7 @@ fn replacement_file(
                 .child(entry.details.filename.clone()),
         );
     if let Some(artist) = &entry.details.artist {
-        description = description.child(div().text_color(rgb(MUTED)).child(artist.clone()));
+        description = description.child(div().text_color(paint(MUTED)).child(artist.clone()));
     }
     let technical = format!(
         "{resolution} · {size} · {}{}",
@@ -909,7 +936,7 @@ fn replacement_file(
             String::new()
         }
     );
-    description = description.child(div().text_color(rgb(MUTED)).child(technical));
+    description = description.child(div().text_color(paint(MUTED)).child(technical));
 
     div()
         .flex()
@@ -924,7 +951,7 @@ fn replacement_file(
                 .rounded(px(6.))
                 .overflow_hidden()
                 .relative()
-                .bg(rgb(0x10101a))
+                .bg(paint(Role::SurfaceAlt))
                 .when_some(preview, |d, preview| {
                     d.child(
                         gpui::img(preview)
@@ -949,9 +976,9 @@ fn extension_badge(extension: &str) -> Div {
         .px(px(4.))
         .py(px(2.))
         .rounded(px(4.))
-        .bg(rgba(0x080910cc))
-        .text_color(rgb(0xffffff))
-        .text_size(px(9.))
+        .bg(tint(Role::Backdrop, 0xcc))
+        .text_color(paint(Role::OnAccent))
+        .text_size(px(nexa_appearance::text::CAPTION))
         .line_height(px(14.))
         .child(extension.to_uppercase())
 }

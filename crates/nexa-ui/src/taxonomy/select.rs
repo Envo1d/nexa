@@ -3,9 +3,9 @@ use gpui::{
     prelude::*, px,
 };
 use gpui_component::{Selectable, popover::Popover};
+use nexa_appearance::{Role, paint, tint};
 
 use super::super::{ACCENT, Gallery, LINE, MUTED, TEXT, motion, shell::icon};
-use nexa_appearance::{rgb, rgba};
 use nexa_library::taxonomy::Category;
 
 impl Gallery {
@@ -69,12 +69,12 @@ impl Gallery {
                     .p(px(5.0))
                     .rounded(px(9.0))
                     .border_1()
-                    .border_color(rgb(0x6d5aa4))
-                    .bg(rgb(0x1a1827))
-                    .text_size(px(11.0))
+                    .border_color(paint(Role::AccentLine))
+                    .bg(paint(Role::SurfaceRaised))
+                    .text_size(px(nexa_appearance::text::CAPTION))
                     .line_height(px(13.75))
                     .shadow(vec![BoxShadow {
-                        color: rgba(0x00000080).into(),
+                        color: tint(Role::Shadow, 0x80).into(),
                         offset: point(px(0.0), px(10.0)),
                         blur_radius: px(28.0),
                         spread_radius: px(0.0),
@@ -131,8 +131,8 @@ impl Gallery {
                             .px(px(7.0))
                             .py(px(9.0))
                             .rounded(px(5.0))
-                            .text_color(rgb(if value == selected { ACCENT } else { TEXT }))
-                            .when(index == active, |view| view.bg(rgb(0x2c2644)))
+                            .text_color(paint(if value == selected { ACCENT } else { TEXT }))
+                            .when(index == active, |view| view.bg(paint(Role::AccentSoft)))
                             .cursor_pointer()
                             .child(value.clone())
                             .when(value == selected, |view| {
@@ -194,18 +194,18 @@ impl RenderOnce for CopyrightTrigger {
             .px(px(10.0))
             .gap(px(10.0))
             .border_1()
-            .border_color(rgb(if self.open { ACCENT } else { LINE }))
+            .border_color(paint(if self.open { ACCENT } else { LINE }))
             .rounded(px(7.0))
-            .bg(rgb(0x1a1927))
-            .text_color(rgb(TEXT))
-            .text_size(px(11.0))
+            .bg(paint(Role::SurfaceInput))
+            .text_color(paint(TEXT))
+            .text_size(px(nexa_appearance::text::CAPTION))
             .line_height(px(13.75))
             .cursor_pointer()
-            .focus(|style| style.border_color(rgb(ACCENT)))
+            .focus(|style| style.border_color(paint(ACCENT)))
             .hover_colors(
-                Some(rgb(0x242034).into()),
+                Some(paint(Role::SurfaceHover).into()),
                 None,
-                Some(rgb(if self.open { ACCENT } else { 0x6d5aa4 }).into()),
+                Some(paint(if self.open { ACCENT } else { Role::AccentLine }).into()),
             )
             .child(
                 div()
@@ -218,7 +218,7 @@ impl RenderOnce for CopyrightTrigger {
             .child(
                 icon("down")
                     .size(px(15.0))
-                    .text_color(rgb(MUTED))
+                    .text_color(paint(MUTED))
                     .rotate(gpui::Radians(if self.open {
                         std::f32::consts::PI
                     } else {

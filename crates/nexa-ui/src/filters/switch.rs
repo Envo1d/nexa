@@ -1,9 +1,9 @@
 use std::time::Instant;
 
 use gpui::{App, IntoElement, RenderOnce, Window, div, prelude::*, px};
+use nexa_appearance::{Role, paint};
 
 use super::super::{ACCENT, TEXT, motion};
-use nexa_appearance::rgb;
 
 #[derive(IntoElement)]
 pub(crate) struct Switch {
@@ -33,9 +33,17 @@ impl RenderOnce for Switch {
             .h(px(18.0))
             .flex_shrink_0()
             .border_1()
-            .border_color(motion::mix_color(rgb(0x514361), rgb(ACCENT), amount))
+            .border_color(motion::mix_color(
+                paint(Role::LineStrong),
+                paint(ACCENT),
+                amount,
+            ))
             .rounded_full()
-            .bg(motion::mix_color(rgb(0x1a1827), rgb(0x7b43d9), amount))
+            .bg(motion::mix_color(
+                paint(Role::SurfaceRaised),
+                paint(Role::AccentFill),
+                amount,
+            ))
             .child(
                 div()
                     .absolute()
@@ -43,7 +51,11 @@ impl RenderOnce for Switch {
                     .top(px(2.0))
                     .size(px(12.0))
                     .rounded_full()
-                    .bg(motion::mix_color(rgb(TEXT), rgb(0xffffff), amount)),
+                    .bg(motion::mix_color(
+                        paint(TEXT),
+                        paint(Role::OnAccent),
+                        amount,
+                    )),
             )
     }
 }
