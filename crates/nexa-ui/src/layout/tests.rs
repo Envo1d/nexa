@@ -18,12 +18,13 @@ fn rows_fit_actual_width_at_narrow_desktop_and_expanded_navigation_sizes() {
             let layout = CollectionLayout::new(width, list);
             let occupied =
                 layout.card_width * layout.columns as f32 + GAP * (layout.columns - 1) as f32;
-            assert!(occupied + 3.9 <= width + 0.01);
+            let padding = if list { 0.0 } else { 3.9 };
+            assert!(occupied + padding <= width + 0.01);
             assert!(layout.preview_height >= 0.0);
             if list {
                 assert_eq!(layout.columns, 1);
-                assert_eq!(layout.row_height, 88.0);
-                assert!((layout.card_width - (width - 3.9)).abs() < 0.01);
+                assert_eq!(layout.row_height, 56.0);
+                assert!((layout.card_width - width).abs() < 0.01);
             }
         }
     }

@@ -45,6 +45,7 @@ enum Command {
     Distribute,
     Compare,
     Details,
+    Favorite,
 }
 
 struct Item {
@@ -54,13 +55,25 @@ struct Item {
 }
 
 impl Item {
-    /// The collection shortcut that runs the same command.
+    /// The key shown beside the item.
     fn shortcut(&self) -> Option<&'static str> {
         match self.command {
+            Command::File(Action::Open) => Some("Enter"),
+            Command::File(Action::Delete) => Some("Del"),
             Command::Compare => Some("C"),
             Command::Details => Some("I"),
+            Command::Metadata => Some("E"),
+            Command::Favorite => Some("F"),
             _ => None,
         }
+    }
+
+    /// Items that start a new group are separated by a rule.
+    fn starts_group(&self) -> bool {
+        matches!(
+            self.command,
+            Command::Compare | Command::File(Action::Delete)
+        )
     }
 }
 
@@ -70,6 +83,9 @@ fn key_command(key: &str) -> Option<Command> {
     match key {
         "c" | "с" => Some(Command::Compare),
         "i" | "ш" => Some(Command::Details),
+        "e" | "у" => Some(Command::Metadata),
+        "f" | "а" => Some(Command::Favorite),
+        "delete" => Some(Command::File(Action::Delete)),
         _ => None,
     }
 }
@@ -91,77 +107,27 @@ fn items(
     native: bool,
     count: usize,
     compare: CompareChoice,
+    favorite: bool,
 ) -> Vec<Item> {
-    let mut items = vec![
-        Item {
-            label: nexa_util::i18n::text(if stage {
-                "Открыть"
-            } else {
-                "Открыть файл"
-            })
-            .into(),
-            icon: "arrow",
-            command: Command::File(Action::Open),
-        },
-        Item {
-            label: nexa_util::i18n::text("Показать в Проводнике").into(),
-            icon: "folder",
-            command: Command::File(Action::Reveal),
-        },
-        Item {
-            label: if stage && count > 1 {
-                if nexa_util::i18n::english() {
-                    format!("Distribute {count} files")
-                } else {
-                    format!("Распределить файлы: {count}")
-                }
-            } else {
-                nexa_util::i18n::text(if stage {
-                    "Распределить"
-                } else {
-                    "Изменить метаданные"
-                })
-                .into()
-            },
-            icon: if stage { "share" } else { "tag" },
-            command: if stage {
-                Command::Distribute
-            } else {
-                Command::Metadata
-            },
-        },
-    ];
+    let item = |label: &str, icon: &'static str, command: Command| Item {
+        label: nexa_util::i18n::text(label).into(),
+        icon,
+        command,
+    };
 
+    let mut items = vec![item(
+        "Открыть",
+        "external-link",
+        Command::File(Action::Open),
+    )];
     if count == 1 {
-        items.push(Item {
-            label: nexa_util::i18n::text("Информация о файле").into(),
-            icon: "info",
-            command: Command::Details,
-        });
+        items.push(item("Сведения", "info", Command::Details));
     }
-    if !stage && video {
-        items.push(Item {
-            label: nexa_util::i18n::text("Копировать имя файла").into(),
-            icon: "copy",
-            command: Command::File(Action::CopyName),
-        });
-    }
-    if native && (!stage || count == 1) {
-        items.push(Item {
-            label: nexa_util::i18n::text(if stage {
-                "Заменить в библиотеке…"
-            } else {
-                "Изменить порядок файлов"
-            })
-            .into(),
-            icon: "arrow-up-down",
-            command: Command::File(if stage {
-                Action::Replace
-            } else {
-                Action::Order
-            }),
-        });
-    }
+    items.push(item(
+        "Показать в проводнике",
+        "folder",
+        Command::File(Action::Reveal),
+    ));
 
     let compare_label = match compare {
         CompareChoice::Hidden => None,
@@ -170,12 +136,59 @@ fn items(
         CompareChoice::Pin => Some("Выбрать для сравнения"),
     };
     if let Some(label) = compare_label {
-        items.push(Item {
-            label: nexa_util::i18n::text(label).into(),
-            icon: "copy",
-            command: Command::Compare,
-        });
+        items.push(item(label, "copy", Command::Compare));
     }
+
+    if stage {
+        let label = if count > 1 {
+            if nexa_util::i18n::english() {
+                format!("Distribute {count} files")
+            } else {
+                format!("Распределить файлы: {count}")
+            }
+        } else {
+            nexa_util::i18n::text("Распределить").into()
+        };
+        items.push(Item {
+            label,
+            icon: "staging",
+            command: Command::Distribute,
+        });
+        if native && count == 1 {
+            items.push(item(
+                "Заменить в библиотеке…",
+                "replace",
+                Command::File(Action::Replace),
+            ));
+        }
+    } else {
+        let mut edit = item("Изменить сведения", "tag", Command::Metadata);
+        if count > 1 {
+            edit.label = format!("{} ({count})", edit.label);
+        }
+        items.push(edit);
+        if native {
+            items.push(item(
+                "Изменить порядок файлов",
+                "arrow-up-down",
+                Command::File(Action::Order),
+            ));
+        }
+        if video {
+            items.push(item(
+                "Копировать имя файла",
+                "files",
+                Command::File(Action::CopyName),
+            ));
+        }
+        let label = if favorite {
+            "Убрать из избранного"
+        } else {
+            "В избранное"
+        };
+        items.push(item(label, "heart", Command::Favorite));
+    }
+
     items.push(Item {
         label: if count > 1 {
             if nexa_util::i18n::english() {
@@ -189,6 +202,7 @@ fn items(
         icon: "trash",
         command: Command::File(Action::Delete),
     });
+
     items
 }
 
@@ -211,6 +225,9 @@ impl Gallery {
             entry.native_id.is_some(),
             targets.len(),
             compare,
+            targets
+                .iter()
+                .all(|&index| self.entries.get(index).is_some_and(|entry| entry.favorite)),
         )
     }
 
@@ -225,6 +242,16 @@ impl Gallery {
         } else {
             vec![index]
         }
+    }
+
+    /// Opens the details window for one file.
+    pub(super) fn show_details(&mut self, index: usize, cx: &mut Context<Self>) {
+        if !self.selection.contains(&index) {
+            self.select_card(index, gpui::Modifiers::default());
+        }
+        self.selected = Some(index);
+        self.details_open = true;
+        cx.notify();
     }
 
     /// Opens or closes the file details window.
@@ -268,7 +295,13 @@ impl Gallery {
             || self.context_menu.is_some()
             || self.compare.is_some()
             || self.viewer;
-        if busy || index >= self.entries.len() {
+        let foreign = self.stage && matches!(command, Command::Metadata | Command::Favorite);
+        let covered = self.settings_open
+            || self.health_open
+            || self.taxonomy_open
+            || self.duplicates_open
+            || self.details_open;
+        if busy || foreign || covered || index >= self.entries.len() {
             return false;
         }
 
@@ -431,13 +464,10 @@ impl Gallery {
                 self.open_distribution(window, cx);
             }
             Command::Compare => self.compare_files(index, window, cx),
-            Command::Details => {
-                if !self.selection.contains(&index) {
-                    self.select_card(index, gpui::Modifiers::default());
-                }
-                self.selected = Some(index);
-                self.details_open = true;
-                cx.notify();
+            Command::Details => self.show_details(index, cx),
+            Command::Favorite => {
+                let targets = self.command_targets(index);
+                self.set_favorites(&targets, cx);
             }
         }
     }
@@ -472,6 +502,14 @@ impl Gallery {
             return div().into_any_element();
         }
         let options = self.menu_items(menu.index, menu.stage);
+        let count = self.command_targets(menu.index).len();
+        let heading = (count > 1).then(|| {
+            if nexa_util::i18n::english() {
+                format!("Selected: {count}")
+            } else {
+                format!("Выбрано: {count}")
+            }
+        });
         let active = menu.active;
         let position = menu.position;
         let focus = menu.focus.clone();
@@ -516,13 +554,12 @@ impl Gallery {
                         .occlude()
                         .flex()
                         .flex_col()
-                        .gap(px(3.))
-                        .w(px(252.))
+                        .w(px(280.))
                         .p(px(6.))
                         .border_1()
                         .border_color(paint(Role::LineStrong))
-                        .rounded(px(10.))
-                        .bg(paint(Role::SurfaceHover))
+                        .rounded(px(nexa_appearance::radius::MD))
+                        .bg(paint(Role::SurfaceRaised))
                         .text_color(paint(TEXT))
                         .shadow(vec![BoxShadow {
                             color: tint(Role::Shadow, 0x80).into(),
@@ -536,26 +573,39 @@ impl Gallery {
                         .on_scroll_wheel(cx.listener(|this, _, window, cx| {
                             this.dismiss_card_context_menu(window, cx)
                         }))
-                        .children(options.into_iter().enumerate().map(|(index, item)| {
+                        .when_some(heading, |view, heading| {
+                            view.child(
+                                div()
+                                    .px(px(8.))
+                                    .py(px(4.))
+                                    .text_size(px(nexa_appearance::text::CAPTION))
+                                    .text_color(paint(super::MUTED))
+                                    .child(heading),
+                            )
+                        })
+                        .children(options.into_iter().enumerate().flat_map(|(index, item)| {
                             let destructive = matches!(item.command, Command::File(Action::Delete));
-                            div()
+                            let rule = item.starts_group().then(|| {
+                                div()
+                                    .h(px(1.))
+                                    .my(px(4.))
+                                    .bg(paint(Role::Line))
+                                    .into_any_element()
+                            });
+                            let row = div()
                                 .id(("context-action", index))
                                 .flex()
                                 .items_center()
                                 .gap(px(10.))
                                 .w_full()
-                                .p(px(10.))
-                                .rounded(px(6.))
+                                .h(px(32.))
+                                .px(px(8.))
+                                .rounded(px(nexa_appearance::radius::SM))
                                 .cursor_pointer()
-                                .text_size(px(12.))
-                                .line_height(px(15.))
+                                .text_size(px(nexa_appearance::text::SMALL))
+                                .line_height(px(16.))
                                 .text_color(paint(if destructive { Role::Danger } else { TEXT }))
-                                .when(destructive, |row| {
-                                    row.mt(px(3.))
-                                        .border_t_1()
-                                        .border_color(paint(Role::LineStrong))
-                                })
-                                .when(active == index, |row| row.bg(paint(Role::AccentSoft)))
+                                .when(active == index, |row| row.bg(paint(Role::SurfaceHover)))
                                 .on_hover(cx.listener(move |this, hovered, _, cx| {
                                     if *hovered && let Some(menu) = this.context_menu.as_mut() {
                                         menu.active = index;
@@ -564,20 +614,11 @@ impl Gallery {
                                 }))
                                 .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                                 .child(icon(item.icon).size(px(16.)).flex_shrink_0().text_color(
-                                    paint(if destructive {
-                                        Role::Danger
-                                    } else {
-                                        Role::TextAccent
-                                    }),
+                                    paint(if destructive { Role::Danger } else { TEXT }),
                                 ))
                                 .child(div().flex_1().min_w_0().child(item.label.clone()))
                                 .when_some(item.shortcut(), |row, shortcut| {
-                                    row.child(
-                                        div()
-                                            .text_size(px(nexa_appearance::text::CAPTION))
-                                            .text_color(paint(super::MUTED))
-                                            .child(shortcut),
-                                    )
+                                    row.child(crate::controls::key_hint(shortcut))
                                 })
                                 // Act on the left release over the item, like a native
                                 // menu, so one click runs it even when the press was
@@ -589,7 +630,9 @@ impl Gallery {
                                         cx.stop_propagation();
                                         this.choose_context_command(item.command, window, cx);
                                     }),
-                                )
+                                );
+
+                            rule.into_iter().chain([row.into_any_element()])
                         })),
                 ),
         )

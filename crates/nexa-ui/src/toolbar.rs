@@ -3,8 +3,10 @@ use gpui_component::input::{Backspace, Input};
 use nexa_appearance::{Role, paint, tint};
 
 use super::{ACCENT, Gallery, LINE, MUTED, TEXT, motion, shell::icon};
-use nexa_catalog::catalog::SortMode;
-use nexa_library::taxonomy::Category;
+use nexa_library::{indexing::SourceKind, taxonomy::Category};
+
+/// Filters shown inside the field before they collapse into "+N".
+const VISIBLE_CHIPS: usize = 2;
 
 impl Gallery {
     pub(super) fn search_box(&self, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -15,7 +17,8 @@ impl Gallery {
                 .map(str::to_owned)
                 .collect()
         };
-        let search_empty = self.search.read(cx).value().is_empty() && chips.is_empty();
+        let typed = !self.search.read(cx).value().is_empty();
+        let hidden = chips.len().saturating_sub(VISIBLE_CHIPS);
 
         div()
             .id("collection-search")
@@ -49,22 +52,29 @@ impl Gallery {
                     spread_radius: px(2.0),
                 }])
             })
-            .when(!chips.is_empty(), |view| {
+            .gap(px(8.0))
+            .px(px(10.0))
+            .child(
+                icon("search")
+                    .size(px(16.0))
+                    .flex_shrink_0()
+                    .text_color(paint(MUTED)),
+            )
+            .children(
+                chips
+                    .iter()
+                    .take(VISIBLE_CHIPS)
+                    .enumerate()
+                    .map(|(position, term)| self.search_chip(position, term.clone(), cx)),
+            )
+            .when(hidden > 0, |view| {
                 view.child(
-                    div()
-                        .flex()
-                        .justify_end()
-                        .items_center()
-                        .gap(px(4.0))
-                        .pl(px(4.0))
-                        .max_w(px(420.0))
-                        .overflow_hidden()
-                        .children(
-                            chips
-                                .into_iter()
-                                .enumerate()
-                                .map(|(position, term)| self.search_chip(position, term, cx)),
-                        ),
+                    crate::controls::chip("more-filters", false)
+                        .child(format!("+{hidden}"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.filters_popover = !this.filters_popover;
+                            cx.notify();
+                        })),
                 )
             })
             .child(
@@ -73,13 +83,11 @@ impl Gallery {
                     .h(px(34.0))
                     .flex_1()
                     .min_w(px(120.0))
-                    .px(px(12.0))
+                    .px(px(0.0))
                     .py(px(0.0))
-                    .gap(px(8.0))
                     .text_color(paint(TEXT))
-                    .prefix(icon("search").size(px(17.0)).text_color(paint(MUTED)))
-                    .text_size(px(12.0))
-                    .when(!search_empty, |input| {
+                    .text_size(px(nexa_appearance::text::SMALL))
+                    .when(typed, |input| {
                         input.suffix(
                             super::motion::button("clear-search")
                                 .w(px(18.0))
@@ -94,8 +102,6 @@ impl Gallery {
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     if this.stage {
                                         this.stage_search.clear();
-                                    } else {
-                                        this.search_suggestions.applied.clear();
                                     }
                                     this.search.update(cx, |state, cx| {
                                         state.set_value("", window, cx);
@@ -105,10 +111,13 @@ impl Gallery {
                                 })),
                         )
                     })
-                    .when(search_empty, |input| {
+                    .when(!typed, |input| {
                         input.suffix(crate::controls::key_hint("Ctrl F"))
                     }),
             )
+            .when(hidden > 0 && self.filters_popover, |view| {
+                view.child(self.filters_panel(&chips, cx))
+            })
             .when(!self.stage && self.search_suggestions.open, |d| {
                 d.children(self.search_suggestion_popup(cx))
             })
@@ -137,21 +146,81 @@ impl Gallery {
         };
 
         crate::controls::chip(("search-chip", position), true)
-            .h(px(24.0))
-            .px(px(8.0))
             .child(icon(name).size(px(14.0)))
             .child(term)
             .child(icon("close").size(px(12.0)))
             .on_click(cx.listener(move |this, _, _, cx| this.remove_search_term(position, cx)))
     }
 
-    /// Whether the open collection differs from its default filters.
-    fn can_reset_filters(&self) -> bool {
-        if self.stage {
-            return self.videos_only || self.images_only || !self.stage_search.applied.is_empty();
-        }
+    /// Every applied filter, shown when the field cannot hold them all.
+    fn filters_panel(&self, chips: &[String], cx: &mut Context<Self>) -> gpui::Deferred {
+        let count = chips.len();
+        let heading = if nexa_util::i18n::english() {
+            format!("All filters: {count}")
+        } else {
+            format!("Все фильтры: {count}")
+        };
 
-        self.active_filter_count() > 0 || self.sort != SortMode::Newest
+        gpui::deferred(
+            div()
+                .id("filters-panel")
+                .absolute()
+                .top(px(42.0))
+                .left(px(120.0))
+                .w(px(320.0))
+                .p(px(12.0))
+                .flex()
+                .flex_col()
+                .gap(px(10.0))
+                .occlude()
+                .rounded(px(nexa_appearance::radius::MD))
+                .bg(paint(Role::SurfaceRaised))
+                .border_1()
+                .border_color(paint(Role::LineStrong))
+                .shadow(vec![BoxShadow {
+                    color: tint(Role::Shadow, 0x8c).into(),
+                    offset: point(px(0.0), px(20.0)),
+                    blur_radius: px(56.0),
+                    spread_radius: px(0.0),
+                }])
+                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                    this.filters_popover = false;
+                    cx.notify();
+                }))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .text_size(px(nexa_appearance::text::CAPTION))
+                        .text_color(paint(MUTED))
+                        .child(heading)
+                        .child(
+                            crate::controls::button("filters-reset", "")
+                                .h(px(24.0))
+                                .px(px(6.0))
+                                .bg(nexa_appearance::clear())
+                                .border_color(nexa_appearance::clear())
+                                .text_color(paint(MUTED))
+                                .text_size(px(nexa_appearance::text::CAPTION))
+                                .child(icon("close").size(px(14.0)))
+                                .child(nexa_util::i18n::text("Сбросить все"))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.filters_popover = false;
+                                    this.reset_filters(window, cx);
+                                })),
+                        ),
+                )
+                .child(
+                    div().flex().flex_wrap().gap(px(6.0)).children(
+                        chips
+                            .iter()
+                            .enumerate()
+                            .map(|(position, term)| self.search_chip(position, term.clone(), cx)),
+                    ),
+                ),
+        )
+        .with_priority(40)
     }
 
     pub(super) fn toolbar(&self, cx: &mut Context<Self>) -> Div {
@@ -208,27 +277,6 @@ impl Gallery {
                 })),
             )
             .child(div().flex_1())
-            .when(self.can_reset_filters(), |view| {
-                view.child(
-                    crate::controls::chip("reset", false)
-                        .child(icon("reset").size(px(14.0)))
-                        .child(nexa_util::i18n::text("Сбросить"))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            if !this.stage {
-                                this.reset_filters(window, cx);
-                                return;
-                            }
-
-                            // The tag filters belong to the Library and stay as they are.
-                            this.videos_only = false;
-                            this.images_only = false;
-                            this.stage_search.clear();
-                            this.search
-                                .update(cx, |state, cx| state.set_value("", window, cx));
-                            this.refilter(true, cx);
-                        })),
-                )
-            })
             .when(!self.stage, |view| {
                 view.child(
                     crate::controls::chip("hide-untagged", untagged_hidden)
@@ -241,6 +289,7 @@ impl Gallery {
                         })),
                 )
             })
+            .when(self.stage, |view| view.child(self.scan_button(cx)))
             .child(self.sort_select(cx))
             .child(
                 view_button("grid", "grid", !self.list_mode).on_click(cx.listener(
@@ -270,6 +319,83 @@ impl Gallery {
                     },
                 )),
             )
+    }
+}
+
+impl Gallery {
+    fn scan_button(&self, cx: &mut Context<Self>) -> motion::MotionDiv {
+        let running = self.settings.scan.running;
+        let (name, label) = if running {
+            ("loader", nexa_util::i18n::text("Сканирование…"))
+        } else {
+            ("scan", nexa_util::i18n::text("Сканировать"))
+        };
+
+        crate::controls::button("toolbar-scan", "")
+            .child(icon(name).size(px(16.0)))
+            .child(label.to_owned())
+            .when(running, |view| view.opacity(0.6).cursor_default())
+            .on_click(cx.listener(|this, _, _, cx| this.settings_scan(SourceKind::Stage, cx)))
+    }
+
+    /// Progress of a running scan above the Incoming collection.
+    pub(super) fn scan_progress(&self) -> Option<Div> {
+        let scan = &self.settings.scan;
+        if !self.stage || !scan.running {
+            return None;
+        }
+
+        let amount = if scan.scanned == 0 {
+            0.0
+        } else {
+            (scan.extracted as f32 / scan.scanned as f32).clamp(0.0, 1.0)
+        };
+        let counts = if nexa_util::i18n::english() {
+            format!("Files: {} · Problems: {}", scan.scanned, scan.errors)
+        } else {
+            format!("Файлов: {} · Проблем: {}", scan.scanned, scan.errors)
+        };
+
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .flex_shrink_0()
+                .gap(px(8.0))
+                .mb(px(12.0))
+                .px(px(14.0))
+                .py(px(10.0))
+                .rounded(px(nexa_appearance::radius::LG))
+                .border_1()
+                .border_color(paint(LINE))
+                .bg(paint(Role::Surface))
+                .child(
+                    div()
+                        .flex()
+                        .justify_between()
+                        .text_size(px(nexa_appearance::text::SMALL))
+                        .child(nexa_util::i18n::text("Сканирование входящих…"))
+                        .child(
+                            div()
+                                .text_size(px(nexa_appearance::text::CAPTION))
+                                .text_color(paint(MUTED))
+                                .child(counts),
+                        ),
+                )
+                .child(
+                    div()
+                        .h(px(6.0))
+                        .rounded_full()
+                        .bg(paint(Role::SurfaceHover))
+                        .child(
+                            div()
+                                .h_full()
+                                .w(gpui::relative(amount))
+                                .rounded_full()
+                                .bg(paint(Role::Accent)),
+                        ),
+                ),
+        )
     }
 }
 

@@ -5,9 +5,9 @@ use std::{
 };
 
 use gpui::{Context, Div, RenderImage, UniformListScrollHandle, Window, div, prelude::*, px};
-use nexa_appearance::paint;
+use nexa_appearance::{Role, paint};
 
-use super::{Gallery, LINE, MUTED, collection, layout};
+use super::{Gallery, MUTED, collection, file_operations::Action, layout, shell::icon};
 use nexa_catalog::catalog::{self, Entry, SortMode};
 use nexa_catalog::catalog_db::{Kind, PAGE_SIZE, StagePage, StageQuery};
 
@@ -586,66 +586,117 @@ impl Gallery {
         .detach();
     }
 
-    pub(super) fn selection_bar(&self, cx: &mut Context<Self>) -> Div {
+    /// The floating bar of the selection boards. The Library keeps a single
+    /// file as plain focus, so its bar starts at two.
+    pub(super) fn selection_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
         let count = self.selection.len();
+        let minimum = if self.stage { 1 } else { 2 };
+        if count < minimum {
+            return None;
+        }
 
-        div()
-            .flex()
-            .items_center()
-            .h(px(56.0))
-            .flex_shrink_0()
-            .mb_3()
-            .gap(px(10.0))
-            .border_y_1()
-            .border_color(paint(LINE))
-            .text_size(px(12.0))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_color(paint(MUTED))
-                    .child(if count == 0 {
-                        nexa_util::i18n::text("Выберите файлы для распределения").to_owned()
-                    } else {
-                        if nexa_util::i18n::english() {
-                            format!("{count} files selected")
-                        } else {
-                            format!("Выбрано файлов: {count}")
-                        }
-                    }),
-            )
-            .child(
-                super::controls::button("stage-clear", nexa_util::i18n::text("Снять выделение"))
-                    .opacity(if count == 0 { 0.35 } else { 1.0 })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.selection.clear();
-                        this.selected = None;
-                        this.selection_anchor = None;
-                        cx.notify();
-                    })),
-            )
-            .child(self.distribution_button(
-                "stage-distribute-bar",
-                nexa_util::i18n::text("Распределить"),
-                cx,
-            ))
-    }
+        let first = self.selection.first().copied()?;
+        let selected = if nexa_util::i18n::english() {
+            format!("Selected: {count}")
+        } else {
+            format!("Выбрано: {count}")
+        };
+        let hint = |keys: &str, label: &str| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .child(crate::controls::key_hint(keys))
+                .child(
+                    div()
+                        .text_color(paint(MUTED))
+                        .child(nexa_util::i18n::text(label).to_owned()),
+                )
+        };
+        let action = |id: &'static str, name: &'static str, label: &str| {
+            crate::controls::button(id, "")
+                .child(icon(name).size(px(16.0)))
+                .child(nexa_util::i18n::text(label).to_owned())
+        };
 
-    /// The Incoming sidebar and selection-bar `primary-button` (`App.vue`),
-    /// disabled while nothing is selected.
-    pub(super) fn distribution_button(
-        &self,
-        id: &'static str,
-        label: &str,
-        cx: &mut Context<Self>,
-    ) -> super::motion::MotionDiv {
-        let disabled = self.selection.is_empty();
+        let delete = action("selection-delete", "trash", "Удалить")
+            .text_color(paint(Role::Danger))
+            .bg(nexa_appearance::clear())
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.run_file_action(first, Action::Delete, window, cx);
+            }));
+        let compare = action("selection-compare", "copy", "Сравнить").on_click(
+            cx.listener(move |this, _, window, cx| this.compare_files(first, window, cx)),
+        );
+        let favorite = action("selection-favorite", "heart", "В избранное")
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_selection_favorite(cx)));
 
-        super::details::detail_button(id, label, "staging", true)
-            .when(disabled, |view| view.opacity(0.35).cursor_default())
-            .on_click(cx.listener(|this, _, window, cx| this.open_distribution(window, cx)))
+        let distribute_label = if nexa_util::i18n::english() {
+            format!("Distribute {count} files")
+        } else {
+            format!("Распределить файлы: {count}")
+        };
+
+        Some(
+            div()
+                .absolute()
+                .left(px(16.0))
+                .right(px(16.0))
+                .bottom(px(16.0))
+                .h(px(64.0))
+                .px(px(16.0))
+                .flex()
+                .items_center()
+                .gap(px(14.0))
+                .occlude()
+                .rounded(px(nexa_appearance::radius::LG))
+                .bg(paint(Role::SurfaceRaised))
+                .border_1()
+                .border_color(paint(Role::LineStrong))
+                .shadow(vec![gpui::BoxShadow {
+                    color: nexa_appearance::tint(Role::Shadow, 0x8c).into(),
+                    offset: gpui::point(px(0.0), px(20.0)),
+                    blur_radius: px(56.0),
+                    spread_radius: px(0.0),
+                }])
+                .text_size(px(nexa_appearance::text::SMALL))
+                .child(
+                    div()
+                        .text_size(px(nexa_appearance::text::BODY))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .whitespace_nowrap()
+                        .child(selected),
+                )
+                .child(hint("Ctrl A", "все"))
+                .child(hint("Esc", "снять"))
+                .child(div().flex_1())
+                .child(delete)
+                .when(!self.stage, |view| view.child(favorite))
+                .when(count == 2, |view| view.child(compare))
+                .when(!self.stage, |view| {
+                    let label = format!("{} ({count})", nexa_util::i18n::text("Изменить сведения"));
+
+                    view.child(
+                        crate::controls::primary(action("selection-edit", "tag", &label)).on_click(
+                            cx.listener(move |this, _, window, cx| {
+                                this.edit_file_metadata(first, window, cx)
+                            }),
+                        ),
+                    )
+                })
+                .when(self.stage, |view| {
+                    view.child(crate::controls::key_hint("Ctrl D")).child(
+                        crate::controls::primary(action(
+                            "stage-distribute-bar",
+                            "staging",
+                            &distribute_label,
+                        ))
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.open_distribution(window, cx)),
+                        ),
+                    )
+                }),
+        )
     }
 }
 

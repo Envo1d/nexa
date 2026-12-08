@@ -106,7 +106,10 @@ fn card_bounds(layout: CollectionLayout, position: usize, inset: f32) -> Bounds<
             px(inset + 1.95 + (position % layout.columns) as f32 * (layout.card_width + GAP)),
             px((position / layout.columns) as f32 * layout.row_height),
         ),
-        gpui::size(px(layout.card_width), px(layout.row_height - GAP)),
+        gpui::size(
+            px(layout.card_width),
+            px(layout.row_height - layout.row_gap),
+        ),
     )
 }
 
@@ -219,7 +222,7 @@ impl Gallery {
             || self.compare.is_some();
         let busy = self.loading || self.dialog_open || self.marquee.is_some();
 
-        self.stage && !self.viewer && collection_focused && !covered && !busy
+        !self.viewer && collection_focused && !covered && !busy
     }
 
     pub(super) fn select_all_incoming(&mut self, cx: &mut Context<Self>) {
@@ -233,7 +236,7 @@ impl Gallery {
             true,
         );
 
-        let total = if self.native_catalog {
+        let total = if self.native_catalog && self.stage {
             self.stage_browse.total
         } else {
             self.visible.len()
@@ -250,7 +253,7 @@ impl Gallery {
             operation = "collection_selection",
             selected,
             total,
-            "All Incoming files selected"
+            "All visible files selected"
         );
         cx.notify();
     }

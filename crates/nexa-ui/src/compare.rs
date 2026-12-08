@@ -106,6 +106,13 @@ fn rows(left: &Entry, right: &Entry) -> Vec<Row> {
         .collect()
 }
 
+impl Side {
+    /// Whether this remembered file is the one at `path`.
+    pub(super) fn is_for(&self, path: &std::path::Path) -> bool {
+        self.entry.path == path
+    }
+}
+
 impl Gallery {
     fn compare_side(&self, index: usize) -> Option<Side> {
         self.entries.get(index).map(|entry| Side {
