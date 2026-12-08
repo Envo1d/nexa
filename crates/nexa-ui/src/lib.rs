@@ -18,6 +18,7 @@ mod background;
 mod collection;
 mod compare;
 mod context_menu;
+mod controls;
 mod details;
 mod dialogs;
 mod disk_sync;
@@ -971,28 +972,6 @@ impl Render for Gallery {
 
 fn button(id: impl Into<gpui::ElementId>, title: &str) -> motion::MotionDiv {
     button_with_hover(id, title, Role::SurfaceHover)
-}
-
-/// `.secondary-button` from the reference stylesheet.
-fn secondary_button(id: impl Into<gpui::ElementId>, title: &str) -> motion::MotionDiv {
-    button_with_hover(id, title, Role::SurfaceHover)
-        .hover_colors(
-            Some(paint(Role::SurfaceHover).into()),
-            None,
-            Some(paint(Role::AccentLine).into()),
-        )
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap(px(8.0))
-        .min_h(px(32.0))
-        .px(px(12.0))
-        .py(px(8.0))
-        .rounded(px(6.0))
-        .bg(paint(Role::SurfaceRaised))
-        .text_size(px(nexa_appearance::text::CAPTION))
-        .line_height(px(13.75))
-        .font_weight(gpui::FontWeight::MEDIUM)
 }
 
 fn button_with_hover(

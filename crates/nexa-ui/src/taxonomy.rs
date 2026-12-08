@@ -858,7 +858,7 @@ impl Gallery {
                         .justify_end()
                         .gap_2()
                         .child(
-                            super::secondary_button(
+                            super::controls::button(
                                 "dictionary-cancel",
                                 nexa_util::i18n::text("Отмена"),
                             )
@@ -921,7 +921,7 @@ impl Gallery {
                     // `.taxonomy-delete.secondary-button`: secondary surface, danger text.
                     view.child(
                         div().flex().child(
-                            super::secondary_button("dictionary-delete", "")
+                            super::controls::button("dictionary-delete", "")
                                 .child(icon("trash").size(px(16.0)))
                                 .child(nexa_util::i18n::text("Удалить запись"))
                                 .text_color(paint(Role::Danger))

@@ -80,16 +80,7 @@ impl Gallery {
                                 )
                             })
                             .when(search_empty, |input| {
-                                input.suffix(
-                                    div()
-                                        .px_1()
-                                        .py(px(2.0))
-                                        .rounded(px(3.0))
-                                        .bg(paint(Role::SurfaceHover))
-                                        .text_color(paint(MUTED))
-                                        .text_size(px(nexa_appearance::text::CAPTION))
-                                        .child("Ctrl F"),
-                                )
+                                input.suffix(crate::controls::key_hint("Ctrl F"))
                             }),
                     )
                     .when(!self.stage && self.search_suggestions.open, |d| {

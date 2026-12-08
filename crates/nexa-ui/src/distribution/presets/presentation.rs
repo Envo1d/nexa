@@ -1081,15 +1081,6 @@ fn reference_shadow() -> Vec<gpui::BoxShadow> {
 
 fn button(id: impl Into<gpui::ElementId>, title: &str) -> motion::MotionDiv {
     base_button(id, title)
-        .flex_shrink_0()
-        .keyboard_focus(true)
-        .focus_ring(paint(SURFACE))
-        .h(px(32.))
-        .hover_colors(
-            Some(paint(Role::SurfaceHover).into()),
-            None,
-            Some(paint(Role::AccentLine).into()),
-        )
 }
 
 fn bounds_marker(

@@ -750,7 +750,7 @@ impl Gallery {
                     }),
             )
             .child(
-                super::button("stage-clear", nexa_util::i18n::text("Снять выделение"))
+                super::controls::button("stage-clear", nexa_util::i18n::text("Снять выделение"))
                     .opacity(if count == 0 { 0.35 } else { 1.0 })
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.selection.clear();
@@ -777,7 +777,6 @@ impl Gallery {
         let disabled = self.selection.is_empty();
 
         super::details::detail_button(id, label, "staging", true)
-            .h(px(32.0))
             .when(disabled, |view| view.opacity(0.35).cursor_default())
             .on_click(cx.listener(|this, _, window, cx| this.open_distribution(window, cx)))
     }

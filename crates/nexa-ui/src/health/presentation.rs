@@ -1,38 +1,15 @@
 use gpui::{Context, Div, ElementId, FontWeight, div, prelude::*, px};
-use nexa_appearance::{Role, clear, paint};
+use nexa_appearance::{Role, paint};
 
-use super::{
-    DEMO, Gallery, HINTS, ICONS, LABELS, LINE, MUTED, PATHS, REASONS, TEXT, icon, muted, panel,
-};
+use super::{DEMO, Gallery, HINTS, ICONS, LABELS, LINE, MUTED, PATHS, REASONS, icon, muted, panel};
 use crate::motion;
 
 pub(super) fn button(id: impl Into<ElementId>, title: &str) -> motion::MotionDiv {
-    crate::button(id, title)
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap_2()
-        .min_h(px(32.0))
-        .px_3()
-        .py_2()
-        .rounded(px(6.0))
-        .text_size(px(nexa_appearance::text::CAPTION))
-        .line_height(px(14.0))
-        .font_weight(FontWeight::MEDIUM)
-        .bg(paint(Role::SurfaceRaised))
-        .text_color(paint(TEXT))
-        .flex_shrink_0()
+    crate::controls::button(id, title)
 }
 
 pub(super) fn primary(id: &'static str, title: &str) -> motion::MotionDiv {
-    button(id, title)
-        .bg(motion::Surface::gradient(
-            120.0,
-            paint(Role::AccentFill),
-            paint(Role::AccentEnd),
-        ))
-        .border_color(clear())
-        .text_color(paint(Role::OnAccent))
+    crate::controls::primary(button(id, title))
 }
 
 impl Gallery {

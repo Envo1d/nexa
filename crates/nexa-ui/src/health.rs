@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use gpui::{Context, Div, PathPromptOptions, Window, div, prelude::*, px};
 use nexa_appearance::{Role, paint};
 
-use super::{Gallery, LINE, MUTED, SURFACE, TEXT, shell::icon};
+use super::{Gallery, LINE, MUTED, SURFACE, shell::icon};
 use nexa_catalog::catalog::Entry;
 
 const LABELS: [&str; 4] = [

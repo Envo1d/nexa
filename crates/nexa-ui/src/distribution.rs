@@ -577,29 +577,7 @@ fn row(label: &str, value: String) -> Div {
 }
 
 fn button(id: impl Into<gpui::ElementId>, title: &str) -> motion::MotionDiv {
-    motion::button(id)
-        .keyboard_focus(true)
-        .focus_ring(paint(SURFACE))
-        .cursor_pointer()
-        .hover_colors(
-            Some(paint(Role::SurfaceHover).into()),
-            None,
-            Some(paint(Role::AccentLine).into()),
-        )
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap_2()
-        .px(px(12.))
-        .h(px(34.))
-        .rounded(px(6.))
-        .bg(paint(Role::SurfaceRaised))
-        .border_1()
-        .border_color(paint(LINE))
-        .text_size(px(nexa_appearance::text::CAPTION))
-        .line_height(px(13.75))
-        .font_weight(gpui::FontWeight::MEDIUM)
-        .when(!title.is_empty(), |d| d.child(title.to_owned()))
+    crate::controls::button(id, title)
 }
 
 fn input(state: &Entity<InputState>) -> Input {
