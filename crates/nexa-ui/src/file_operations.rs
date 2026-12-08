@@ -4,7 +4,7 @@
 
 use std::{collections::BTreeSet, path::PathBuf};
 
-use gpui::{AppContext, ClipboardItem, Context, Entity, FocusHandle, Window};
+use gpui::{AppContext, Context, Entity, FocusHandle, Window};
 use gpui_component::input::InputState;
 
 use super::Gallery;
@@ -18,7 +18,6 @@ pub(super) enum Action {
     Open,
     Reveal,
     Share,
-    CopyName,
     Delete,
     Replace,
     Order,
@@ -149,14 +148,6 @@ impl Gallery {
         };
         if indices.is_empty() || indices.len() > 500 {
             self.toast_notice(nexa_util::i18n::text("Выберите от 1 до 500 файлов."));
-            cx.notify();
-            return;
-        }
-        if action == Action::CopyName {
-            cx.write_to_clipboard(ClipboardItem::new_string(
-                self.entries[index].details.filename.clone(),
-            ));
-            self.toast_notice(nexa_util::i18n::text("Имя файла скопировано."));
             cx.notify();
             return;
         }

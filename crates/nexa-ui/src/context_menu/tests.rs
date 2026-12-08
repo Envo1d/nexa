@@ -11,7 +11,7 @@ fn compare_key_works_in_both_keyboard_layouts() {
 #[test]
 fn offers_compare_only_when_it_can_run() {
     let has_compare = |choice| {
-        items(false, false, true, 3, choice, false)
+        items(false, true, 3, choice, false)
             .iter()
             .any(|item| matches!(item.command, Command::Compare))
     };
@@ -23,7 +23,7 @@ fn offers_compare_only_when_it_can_run() {
 #[test]
 fn offers_file_details_for_a_single_file_only() {
     let has_details = |count| {
-        items(false, false, true, count, CompareChoice::Hidden, false)
+        items(false, true, count, CompareChoice::Hidden, false)
             .iter()
             .any(|item| matches!(item.command, Command::Details))
     };

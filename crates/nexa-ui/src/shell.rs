@@ -5,7 +5,7 @@ use gpui_component::{
 };
 use nexa_appearance::{Role, clear, paint};
 
-use super::{ACCENT, Gallery, MUTED, TEXT, button_with_hover, motion};
+use super::{Gallery, MUTED, TEXT, button_with_hover, motion};
 
 fn navigation_button(
     id: &'static str,
@@ -125,6 +125,9 @@ fn window_control(
         .border_0()
         .child(icon(name).size(px(size)))
 }
+
+/// How many of the most used tags the sidebar lists.
+const SIDEBAR_TAGS: usize = 5;
 
 impl Gallery {
     pub(super) fn titlebar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -352,22 +355,7 @@ impl Gallery {
     /// Frequent tags of the Library; a click adds the tag to the search.
     fn sidebar_tags(&self, cx: &mut Context<Self>) -> Div {
         let mut tags = self.tag_counts.clone();
-        if self.show_all_tags {
-            tags.sort_by(|left, right| left.0.cmp(&right.0));
-        } else {
-            tags.truncate(8);
-        }
-
-        let heading = if self.show_all_tags {
-            nexa_util::i18n::text("Все теги")
-        } else {
-            nexa_util::i18n::text("Частые теги")
-        };
-        let switch = if self.show_all_tags {
-            nexa_util::i18n::text("Частые")
-        } else {
-            nexa_util::i18n::text("Все")
-        };
+        tags.truncate(SIDEBAR_TAGS);
 
         div()
             .flex()
@@ -376,33 +364,13 @@ impl Gallery {
             .min_h_0()
             .child(
                 div()
-                    .flex()
                     .flex_shrink_0()
-                    .items_center()
-                    .justify_between()
-                    .pt(px(12.0))
-                    .pb(px(4.0))
-                    .pl(px(12.0))
-                    .pr(px(4.0))
+                    .pt(px(16.0))
+                    .pb(px(6.0))
+                    .px(px(12.0))
                     .text_size(px(nexa_appearance::text::CAPTION))
                     .text_color(paint(MUTED))
-                    .child(heading)
-                    .child(
-                        motion::button("tag-mode")
-                            .keyboard_focus(true)
-                            .px(px(8.0))
-                            .py(px(2.0))
-                            .rounded(px(nexa_appearance::radius::SM))
-                            .cursor_pointer()
-                            .text_color(paint(ACCENT))
-                            .hover_colors(Some(paint(Role::SurfaceHover).into()), None, None)
-                            .child(switch)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.show_all_tags = !this.show_all_tags;
-                                this.tags_scroll.set_offset(gpui::point(px(0.0), px(0.0)));
-                                cx.notify();
-                            })),
-                    ),
+                    .child(nexa_util::i18n::text("Частые теги")),
             )
             .child(
                 div()

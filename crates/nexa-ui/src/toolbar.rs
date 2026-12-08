@@ -17,7 +17,6 @@ impl Gallery {
                 .map(str::to_owned)
                 .collect()
         };
-        let typed = !self.search.read(cx).value().is_empty();
         let hidden = chips.len().saturating_sub(VISIBLE_CHIPS);
 
         div()
@@ -87,33 +86,7 @@ impl Gallery {
                     .py(px(0.0))
                     .text_color(paint(TEXT))
                     .text_size(px(nexa_appearance::text::SMALL))
-                    .when(typed, |input| {
-                        input.suffix(
-                            super::motion::button("clear-search")
-                                .w(px(18.0))
-                                .h(px(24.0))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .cursor_pointer()
-                                .text_color(paint(MUTED))
-                                .hover_colors(None, Some(paint(TEXT).into()), None)
-                                .child(icon("close").size(px(14.0)))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    if this.stage {
-                                        this.stage_search.clear();
-                                    }
-                                    this.search.update(cx, |state, cx| {
-                                        state.set_value("", window, cx);
-                                        state.focus(window, cx);
-                                    });
-                                    this.refilter(true, cx);
-                                })),
-                        )
-                    })
-                    .when(!typed, |input| {
-                        input.suffix(crate::controls::key_hint("Ctrl F"))
-                    }),
+                    .suffix(crate::controls::key_hint("Ctrl F")),
             )
             .when(hidden > 0 && self.filters_popover, |view| {
                 view.child(self.filters_panel(&chips, cx))
