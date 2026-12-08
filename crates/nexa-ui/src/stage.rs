@@ -123,7 +123,6 @@ impl Gallery {
         self.marquee = None;
         self.viewer = false;
         self.sort_open = false;
-        self.details_motion = None;
         self.library_generation = self.library_generation.wrapping_add(1);
         self.library_loading = false;
         self.library_appending = false;

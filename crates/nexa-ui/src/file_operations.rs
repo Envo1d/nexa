@@ -17,7 +17,6 @@ mod presentation;
 pub(super) enum Action {
     Open,
     Reveal,
-    Share,
     Delete,
     Replace,
     Order,
@@ -66,6 +65,8 @@ pub(super) struct Draft {
     order: Vec<usize>,
     source: Option<Choice>,
     main: Option<Choice>,
+    /// Candidate highlighted in the search step, before confirmation.
+    picked: Option<Choice>,
     candidates: Vec<Choice>,
     cursor: Option<String>,
     more: bool,
@@ -76,7 +77,6 @@ pub(super) struct Draft {
     error: Option<String>,
     needs_reload: bool,
     generation: u64,
-    acknowledged: bool,
     query: Entity<InputState>,
     applied_query: String,
     suggestions_open: bool,
@@ -192,7 +192,7 @@ impl Gallery {
             };
             let query = cx.new(|cx| {
                 InputState::new(window, cx)
-                    .placeholder(nexa_util::i18n::text("Метаданные через точку с запятой"))
+                    .placeholder(nexa_util::i18n::text("Название, автор, персонаж, тег…"))
             });
             let subscription = cx.subscribe_in(
                 &query,
@@ -204,8 +204,7 @@ impl Gallery {
                             | gpui_component::input::InputEvent::Focus
                     ) && let Some(draft) = this.file_operation.as_mut()
                     {
-                        draft.suggestions_open =
-                            query.read(cx).value().as_ref() != draft.applied_query;
+                        draft.suggestions_open = !query.read(cx).value().is_empty();
                         draft.suggestion_active = None;
                     }
                     let options = this
@@ -221,7 +220,7 @@ impl Gallery {
                     if matches!(event, gpui_component::input::InputEvent::PressEnter { .. })
                         && let Some(draft) = this.file_operation.as_mut()
                     {
-                        draft.applied_query = if draft.suggestions_open {
+                        let typed = if draft.suggestions_open {
                             draft
                                 .suggestion_active
                                 .and_then(|i| options.get(i))
@@ -235,12 +234,13 @@ impl Gallery {
                             None
                         }
                         .unwrap_or_else(|| query.read(cx).value().to_string());
+                        draft.applied_query =
+                            super::search_suggestions::append(&draft.applied_query, &typed);
                         draft.suggestions_open = false;
                         draft.main = None;
-                        draft.acknowledged = false;
+                        draft.picked = None;
                         draft.candidate_limit = 100;
-                        let value = draft.applied_query.clone();
-                        query.update(cx, |input, cx| input.set_value(value, window, cx));
+                        query.update(cx, |input, cx| input.set_value("", window, cx));
                         this.load_replacement_candidates(false, cx);
                     }
 
@@ -266,6 +266,7 @@ impl Gallery {
                 stage: self.stage,
                 source,
                 main: None,
+                picked: None,
                 candidates: Vec::new(),
                 cursor: None,
                 more: false,
@@ -276,7 +277,6 @@ impl Gallery {
                 error: None,
                 needs_reload: false,
                 generation: 0,
-                acknowledged: false,
                 query,
                 applied_query: String::new(),
                 suggestions_open: false,
@@ -314,24 +314,10 @@ impl Gallery {
             cx.notify();
             return;
         }
-        if action == Action::Share && indices.len() != 1 {
-            self.toast_notice(nexa_util::i18n::text("Для отправки выберите один файл."));
-            cx.notify();
-            return;
-        }
         let paths: Vec<_> = indices
             .iter()
             .map(|&i| self.entries[i].path.clone())
             .collect();
-        let owner = match native::owner(window) {
-            Ok(owner) => owner,
-            Err(error) => {
-                self.toast_notice(error);
-                cx.notify();
-                return;
-            }
-        };
-        let window_handle = window.window_handle();
         self.file_action_busy = true;
         tracing::info!(
             ?action,
@@ -342,56 +328,32 @@ impl Gallery {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    if action == Action::Share {
-                        if !paths[0].is_absolute() || !paths[0].is_file() {
-                            return Err(
-                                nexa_util::i18n::text("Файл недоступен на диске.").to_owned()
+                    let mut succeeded = 0;
+                    let mut failures = Vec::new();
+                    for path in paths {
+                        if !path.is_absolute() || !path.is_file() {
+                            failures.push(
+                                nexa_util::i18n::text("Файл недоступен на диске.").to_owned(),
                             );
+                            continue;
                         }
-                        native::prepare(&paths[0]).map(Some)
+                        match native::open(&path, action == Action::Reveal) {
+                            Ok(()) => succeeded += 1,
+                            Err(error) => failures.push(error),
+                        }
+                    }
+                    if failures.is_empty() {
+                        Ok(())
                     } else {
-                        let mut succeeded = 0;
-                        let mut failures = Vec::new();
-                        for path in paths {
-                            if !path.is_absolute() || !path.is_file() {
-                                failures.push(
-                                    nexa_util::i18n::text("Файл недоступен на диске.").to_owned(),
-                                );
-                                continue;
-                            }
-                            match native::open(&path, action == Action::Reveal) {
-                                Ok(()) => succeeded += 1,
-                                Err(error) => failures.push(error),
-                            }
-                        }
-                        if failures.is_empty() {
-                            Ok(None)
-                        } else {
-                            Err(nexa_util::i18n::text(
-                                "Выполнено: {completed}; ошибок: {failed}. {error}",
-                            )
-                            .replace("{completed}", &succeeded.to_string())
-                            .replace("{failed}", &failures.len().to_string())
-                            .replace("{error}", &failures[0]))
-                        }
+                        Err(nexa_util::i18n::text(
+                            "Выполнено: {completed}; ошибок: {failed}. {error}",
+                        )
+                        .replace("{completed}", &succeeded.to_string())
+                        .replace("{failed}", &failures.len().to_string())
+                        .replace("{error}", &failures[0]))
                     }
                 })
                 .await;
-            let result = match result {
-                Ok(Some(file)) => window_handle
-                    .update(cx, |_, window, _| {
-                        if native::owner(window).ok() != Some(owner) {
-                            return Err(
-                                nexa_util::i18n::text("Окно отправки больше недоступно.").into()
-                            );
-                        }
-                        native::show(owner, file)
-                            .map_err(|_| "Windows sharing is unavailable".to_owned())
-                    })
-                    .unwrap_or_else(|_| Err(nexa_util::i18n::text("Окно закрыто.").into())),
-                Ok(None) => Ok(()),
-                Err(error) => Err(error),
-            };
             let _ = this.update(cx, |this, cx| {
                 this.file_action_busy = false;
                 match result {
@@ -431,6 +393,7 @@ impl Gallery {
         draft.error = None;
         draft.needs_reload = false;
         draft.main = None;
+        draft.picked = None;
         draft.candidates.clear();
         draft.cursor = None;
         draft.more = false;
@@ -763,7 +726,7 @@ impl Gallery {
                 return;
             }
             Action::Replace => {
-                let Some(main) = draft.main.clone().filter(|_| draft.acknowledged) else {
+                let Some(main) = draft.main.clone() else {
                     return;
                 };
                 let Some(source) = draft.source.clone() else {

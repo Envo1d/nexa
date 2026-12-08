@@ -222,7 +222,7 @@ impl Gallery {
                     .flex_shrink_0()
                     .when(!self.stage, |view| view.child(heart))
                     .when(self.stage, |view| view.justify_end())
-                    .child(self.file_actions(index, false, cx)),
+                    .child(self.file_actions(index, cx)),
             );
 
         self.collection_item(index, cx)

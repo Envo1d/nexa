@@ -25,7 +25,6 @@ mod disk_sync;
 mod distribution;
 mod duplicates;
 mod file_operations;
-mod file_tags;
 mod filters;
 mod health;
 mod layout;
@@ -103,7 +102,6 @@ pub struct Gallery {
     compare_pin: Option<compare::Side>,
     file_operation: Option<file_operations::Draft>,
     file_action_busy: bool,
-    tag_editor: Option<file_tags::Editor>,
     distribution: Option<distribution::Wizard>,
     duplicates_open: bool,
     duplicates: duplicates::Duplicates,
@@ -145,10 +143,7 @@ pub struct Gallery {
     favorite_busy: std::collections::BTreeSet<i64>,
     visible: Vec<usize>,
     scroll: UniformListScrollHandle,
-    details_scroll: gpui::ScrollHandle,
     tags_scroll: gpui::ScrollHandle,
-    details_motion: Option<details::ScrollMotion>,
-    details_frame_pending: bool,
     collection_width: f32,
     previews: HashMap<usize, Arc<RenderImage>>,
     thumbnails: nexa_library::thumbnails::Thumbnails,
@@ -386,7 +381,6 @@ impl Gallery {
             compare_pin: None,
             file_operation: None,
             file_action_busy: false,
-            tag_editor: None,
             distribution: None,
             duplicates_open: false,
             duplicates: duplicates::Duplicates::new(demo_catalog),
@@ -431,10 +425,7 @@ impl Gallery {
             favorite_busy: std::collections::BTreeSet::new(),
             visible: (0..visible_count).collect(),
             scroll: UniformListScrollHandle::new(),
-            details_scroll: gpui::ScrollHandle::new(),
             tags_scroll: gpui::ScrollHandle::new(),
-            details_motion: None,
-            details_frame_pending: false,
             collection_width: 0.0,
             previews: HashMap::new(),
             thumbnails,
@@ -775,8 +766,6 @@ impl Render for Gallery {
                     this.settings_modal_tab(false, window, cx);
                 } else if this.file_operation.is_some() && !this.viewer {
                     this.file_operation_tab(false, window, cx);
-                } else if this.tag_editor.is_some() {
-                    this.file_tags_tab(false, window, cx);
                 } else {
                     this.distribution_tab(false, window, cx);
                 }
@@ -786,8 +775,6 @@ impl Render for Gallery {
                     this.settings_modal_tab(true, window, cx);
                 } else if this.file_operation.is_some() && !this.viewer {
                     this.file_operation_tab(true, window, cx);
-                } else if this.tag_editor.is_some() {
-                    this.file_tags_tab(true, window, cx);
                 } else {
                     this.distribution_tab(true, window, cx);
                 }
@@ -797,7 +784,6 @@ impl Render for Gallery {
                     || this.settings_open
                     || this.duplicates_open
                     || this.distribution.is_some()
-                    || this.tag_editor.is_some()
                     || this.file_operation.is_some()
                 {
                     return;
@@ -829,10 +815,6 @@ impl Render for Gallery {
                     return;
                 } else if this.file_operation.is_some() && !this.viewer {
                     this.close_file_operation(window, cx);
-                    return;
-                }
-                if this.tag_editor.is_some() {
-                    this.close_file_tags(window, cx);
                     return;
                 }
                 if this.distribution.is_some() {
@@ -942,9 +924,6 @@ impl Render for Gallery {
             .when(
                 (self.details_open || drawer_amount > 0.0) && !self.viewer,
                 |view| {
-                    let available = f32::from(window.viewport_size().height);
-                    let height = (available - layout::TITLEBAR_HEIGHT - 48.0).min(760.0);
-
                     view.child(
                         div()
                             .absolute()
@@ -972,13 +951,7 @@ impl Render for Gallery {
                                         cx.notify();
                                     })),
                             )
-                            .child(
-                                div()
-                                    .relative()
-                                    .w(px(560.0))
-                                    .h(px(height.max(0.0)))
-                                    .child(self.details(window, cx)),
-                            ),
+                            .child(div().relative().child(self.details(window, cx))),
                     )
                 },
             )
@@ -988,9 +961,6 @@ impl Render for Gallery {
             })
             .when(self.file_operation.is_some() && !self.viewer, |view| {
                 view.child(self.file_operation_dialog(window, cx))
-            })
-            .when(self.tag_editor.is_some(), |view| {
-                view.child(self.file_tags_dialog(window, cx))
             })
             .when(self.distribution.is_some(), |view| {
                 view.child(self.distribution_dialog(window, cx))

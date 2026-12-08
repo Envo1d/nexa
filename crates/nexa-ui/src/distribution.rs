@@ -156,7 +156,7 @@ impl Gallery {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.distribution.is_some() || self.tag_editor.is_some() || self.loading {
+        if self.distribution.is_some() || self.loading {
             return;
         }
         self.request_wizard_preview(health_target, queue[0]);

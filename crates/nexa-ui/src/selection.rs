@@ -216,7 +216,6 @@ impl Gallery {
             || self.health_open
             || self.taxonomy_open
             || self.distribution.is_some()
-            || self.tag_editor.is_some()
             || self.file_operation.is_some()
             || self.context_menu.is_some()
             || self.compare.is_some();

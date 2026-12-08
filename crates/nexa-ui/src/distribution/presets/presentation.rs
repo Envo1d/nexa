@@ -99,7 +99,7 @@ impl Gallery {
                             .font_weight(gpui::FontWeight::BOLD)
                             .child(p.name.clone()),
                     )
-                    .child(note(&p.metadata.artist).line_height(px(15.)))
+                    .child(note(&p.metadata.summary()).line_height(px(15.)))
                     .child(
                         note(&p.metadata.summary())
                             .line_height(px(15.))
@@ -225,47 +225,23 @@ impl Gallery {
         };
         let disabled = field == 2 && e.metadata.values[0].is_empty();
         let options = self.preset_options(field, cx);
-        let mut content = div().flex().flex_col().min_w_0().child(
-            div()
-                .mb_2()
-                .flex()
-                .justify_between()
-                .child(
-                    note(
-                        [
-                            nexa_util::i18n::text("Произведения"),
-                            nexa_util::i18n::text("Теги"),
-                            nexa_util::i18n::text("Персонажи"),
-                            nexa_util::i18n::text("Автор"),
-                        ][field],
-                    )
-                    .line_height(px(16.)),
+        let content = div().flex().flex_col().min_w_0().child(
+            div().mb_2().flex().justify_between().child(
+                note(
+                    [
+                        nexa_util::i18n::text("Произведения"),
+                        nexa_util::i18n::text("Теги"),
+                        nexa_util::i18n::text("Персонажи"),
+                        nexa_util::i18n::text("Автор"),
+                    ][field],
                 )
-                .when(
-                    field < 3 && !e.metadata.values[field.min(2)].is_empty(),
-                    |d| {
-                        d.child(
-                            note(
-                                &(if nexa_util::i18n::english() {
-                                    format!("{} selected", e.metadata.values[field].len())
-                                } else {
-                                    format!("{} выбрано", e.metadata.values[field].len())
-                                }),
-                            )
-                            .text_size(px(nexa_appearance::text::CAPTION)),
-                        )
-                    },
-                ),
+                .line_height(px(16.)),
+            ),
         );
-        if field < 3 && !e.metadata.values[field].is_empty() {
-            let mut chips = div()
-                .flex()
-                .flex_wrap()
-                .gap(px(6.))
-                .p(px(2.))
-                .pr(px(2.) + e.chip_scroll[field].gutter());
+        let mut chips = Vec::new();
+        if field < 3 {
             for (index, value) in e.metadata.values[field].iter().enumerate() {
-                chips = chips.child(
+                chips.push(
                     button(("preset-chip", field * 1000 + index), "")
                         .h_auto()
                         .max_w(px(280.))
@@ -300,46 +276,29 @@ impl Gallery {
                         })),
                 );
             }
-            content = content.child(
-                div()
-                    .id(("preset-chips", field))
-                    .relative()
-                    .track_scroll(&e.chip_scroll[field].handle)
-                    .max_h(px(66.))
-                    .overflow_y_scroll()
-                    .mb_2()
-                    .child(chips)
-                    .child(super::scrolling::scrollbar(
-                        &e.chip_scroll[field],
-                        cx.entity_id(),
-                    )),
-            );
         }
         let mut entry = div()
             .id(("preset-field", field))
             .relative()
             .track_focus(&state.focus_handle(cx))
-            .h(px(40.))
+            .min_h(px(40.))
             .flex_shrink_0()
             .flex()
+            .flex_wrap()
             .items_center()
-            .gap(px(9.))
-            .px_3()
+            .gap(px(6.))
+            .px(px(8.))
             .rounded(px(8.))
             .border_1()
             .border_color(paint(LINE))
             .bg(paint(Role::SurfaceAlt))
             .focus(|s| s.border_color(paint(crate::ACCENT)))
-            .when(
-                field != 3
-                    || !self.distribution.as_ref().unwrap().preset_state.catalog[3].is_empty(),
-                |d| d.child(shell::icon("search").size(px(15.)).text_color(paint(MUTED))),
-            )
+            .children(chips)
             .child(
                 div()
                     .relative()
                     .flex_1()
-                    .min_w_0()
+                    .min_w(px(120.))
                     .child(
                         Input::new(state)
                             .appearance(false)
@@ -352,14 +311,39 @@ impl Gallery {
                     )
                     .when(state.read(cx).value().is_empty(), |d| {
                         let placeholder = match field {
-                            0 => nexa_util::i18n::text("Добавить: произведения…"),
-                            1 => nexa_util::i18n::text("Добавить: теги…"),
                             2 if disabled => nexa_util::i18n::text("Сначала выберите произведение"),
-                            2 => nexa_util::i18n::text("Добавить: персонажи…"),
-                            _ => nexa_util::i18n::text("Введите: автор…"),
+                            3 => nexa_util::i18n::text("Введите: автор…"),
+                            _ => nexa_util::i18n::text("Добавить…"),
                         };
                         d.child(placeholder_label(placeholder).left_0().top(px(8.)))
-                    }),
+                    })
+                    .when(
+                        field == 3
+                            && !state.read(cx).value().is_empty()
+                            && !state.focus_handle(cx).is_focused(window),
+                        |d| {
+                            let input = state.clone();
+                            d.child(
+                                div()
+                                    .absolute()
+                                    .inset_0()
+                                    .flex()
+                                    .items_center()
+                                    .bg(paint(Role::SurfaceAlt))
+                                    .child(
+                                        crate::controls::chip("preset-artist-chip", true)
+                                            .child(state.read(cx).value().to_string())
+                                            .child(shell::icon("close").size(px(12.)))
+                                            .on_click(cx.listener(move |_, _, window, cx| {
+                                                input.update(cx, |input, cx| {
+                                                    input.set_value("", window, cx)
+                                                });
+                                                cx.notify();
+                                            })),
+                                    ),
+                            )
+                        },
+                    ),
             )
             .on_key_down(
                 cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
@@ -395,9 +379,6 @@ impl Gallery {
                     cx.notify();
                 }),
             );
-        if field < 3 && !state.read(cx).value().trim().is_empty() && !disabled {
-            entry = entry.child(note("Enter").text_size(px(nexa_appearance::text::CAPTION)));
-        }
         if (e.focused == Some(field) || e.assignment.is_some())
             && !disabled
             && (field != 3
@@ -407,7 +388,8 @@ impl Gallery {
                 .absolute()
                 .left_0()
                 .right_0()
-                .top(px(44.))
+                .top(gpui::relative(1.))
+                .mt(px(4.))
                 .p(px(5.))
                 .rounded(px(8.))
                 .bg(paint(Role::SurfaceRaised))
@@ -592,20 +574,19 @@ impl Gallery {
         }
         div()
             .flex_shrink_0()
-            .w(px(240.))
+            .w(px(248.))
             .when(compact, |d| d.w_full())
-            .p(px(18.))
+            .p(px(16.))
             .flex()
             .flex_col()
-            .gap_3()
-            .bg(paint(Role::SurfaceAlt))
+            .gap_2()
             .border_color(paint(LINE))
             .when(!compact, |d| d.border_r_1())
             .when(compact, |d| d.border_b_1())
             .child(
                 button("preset-new", "")
                     .child(shell::icon("plus").size(px(15.)))
-                    .child(nexa_util::i18n::text("Создать из текущих данных"))
+                    .child(nexa_util::i18n::text("Новый из текущих данных"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.fill_preset_editor(None, false, window, cx)
                     })),
@@ -628,19 +609,10 @@ impl Gallery {
         let mut editor = div()
             .flex_1()
             .min_w_0()
-            .px(px(22.))
-            .py(px(20.))
+            .p(px(20.))
             .flex()
             .flex_col()
-            .gap_4()
-            .child(
-                note(if e.selected.is_some() {
-                    nexa_util::i18n::text("Редактирование пресета")
-                } else {
-                    nexa_util::i18n::text("Новый пресет")
-                })
-                .line_height(px(18.)),
-            )
+            .gap_3()
             .child(
                 div()
                     .flex()
@@ -655,7 +627,7 @@ impl Gallery {
             .child(self.preset_field(1, window, cx))
             .child(
                 note(nexa_util::i18n::text(
-                    "Сохранение пресета не меняет текущую форму и файлы.",
+                    "Пресет заменяет эти четыре поля. Названия видео сохраняются.",
                 ))
                 .line_height(px(18.)),
             )
@@ -689,8 +661,9 @@ impl Gallery {
             .flex_wrap()
             .items_center()
             .gap_2()
-            .px(px(22.))
-            .py_4()
+            .px(px(20.))
+            .min_h(px(64.))
+            .py_3()
             .border_t_1()
             .border_color(paint(LINE))
             .flex_shrink_0();
@@ -741,95 +714,83 @@ impl Gallery {
             let selected = e.selected.is_some();
             let can_save = !e.name.read(cx).value().trim().is_empty()
                 && !e.artist.read(cx).value().trim().is_empty();
-            footer = footer
-                .child(
-                    button("preset-delete", "")
-                        .child(shell::icon("trash").size(px(15.)))
-                        .child(nexa_util::i18n::text("Удалить пресет"))
-                        .when(!selected, disabled_button)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            let e = this
-                                .distribution
-                                .as_mut()
-                                .unwrap()
-                                .preset_state
-                                .editor
-                                .as_mut()
-                                .unwrap();
-                            if e.selected.is_some() {
-                                e.confirming_delete = true;
-                                e.focus.focus(window);
-                            }
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    button("preset-duplicate", "")
-                        .child(shell::icon("copy").size(px(15.)))
-                        .child(nexa_util::i18n::text("Дублировать пресет"))
-                        .when(!selected, disabled_button)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            if this
-                                .distribution
-                                .as_ref()
-                                .unwrap()
-                                .preset_state
-                                .editor
-                                .as_ref()
-                                .unwrap()
-                                .selected
-                                .is_some()
-                            {
-                                this.fill_preset_editor(None, true, window, cx);
-                            }
-                        })),
-                )
-                .child(div().flex_1())
-                .child(
-                    button("preset-cancel", nexa_util::i18n::text("Отмена"))
-                        .keyboard_focus(false)
-                        .track_focus(&e.cancel_focus)
-                        .relative()
-                        .when(e.cancel_focus.is_focused(window), |d| {
-                            d.child(focus_outline(6.))
-                        })
-                        .focus(|s| s.shadow(reference_focus_ring()))
-                        .on_click(
-                            cx.listener(|this, _, window, cx| {
-                                this.close_preset_manager(window, cx)
-                            }),
-                        ),
-                )
-                .child(
-                    button(
-                        "preset-save",
-                        if selected {
-                            nexa_util::i18n::text("Обновить выбранный пресет")
-                        } else {
-                            nexa_util::i18n::text("Сохранить новый пресет")
-                        },
+            footer =
+                footer
+                    .child(
+                        button("preset-delete", "")
+                            .text_color(paint(Role::Danger))
+                            .child(shell::icon("trash-2").size(px(16.)))
+                            .child(nexa_util::i18n::text("Удалить"))
+                            .when(!selected, disabled_button)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                let e = this
+                                    .distribution
+                                    .as_mut()
+                                    .unwrap()
+                                    .preset_state
+                                    .editor
+                                    .as_mut()
+                                    .unwrap();
+                                if e.selected.is_some() {
+                                    e.confirming_delete = true;
+                                    e.focus.focus(window);
+                                }
+                                cx.notify();
+                            })),
                     )
-                    .bg(motion::Surface::gradient(
-                        120.,
-                        paint(Role::AccentFill),
-                        paint(Role::AccentEnd),
-                    ))
-                    .border_color(clear())
-                    .hover_colors(Some(paint(Role::AccentHover).into()), None, None)
-                    .when(!can_save, disabled_button)
-                    .keyboard_focus(false)
-                    .track_focus(&e.save_focus.clone().tab_stop(can_save))
-                    .relative()
-                    .when(e.save_focus.is_focused(window), |d| {
-                        d.child(focus_outline(6.))
-                    })
-                    .focus(|s| s.shadow(reference_focus_ring()))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        if can_save {
-                            this.save_preset(window, cx);
-                        }
-                    })),
-                );
+                    .child(
+                        button("preset-duplicate", "")
+                            .child(shell::icon("copy").size(px(15.)))
+                            .child(nexa_util::i18n::text("Дублировать"))
+                            .when(!selected, disabled_button)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                if this
+                                    .distribution
+                                    .as_ref()
+                                    .unwrap()
+                                    .preset_state
+                                    .editor
+                                    .as_ref()
+                                    .unwrap()
+                                    .selected
+                                    .is_some()
+                                {
+                                    this.fill_preset_editor(None, true, window, cx);
+                                }
+                            })),
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        button("preset-cancel", nexa_util::i18n::text("Отмена"))
+                            .keyboard_focus(false)
+                            .track_focus(&e.cancel_focus)
+                            .relative()
+                            .when(e.cancel_focus.is_focused(window), |d| {
+                                d.child(focus_outline(6.))
+                            })
+                            .focus(|s| s.shadow(reference_focus_ring()))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.close_preset_manager(window, cx)
+                            })),
+                    )
+                    .child(
+                        crate::controls::primary(button("preset-save", ""))
+                            .child(shell::icon("check").size(px(16.)))
+                            .child(nexa_util::i18n::text("Сохранить пресет"))
+                            .when(!can_save, disabled_button)
+                            .keyboard_focus(false)
+                            .track_focus(&e.save_focus.clone().tab_stop(can_save))
+                            .relative()
+                            .when(e.save_focus.is_focused(window), |d| {
+                                d.child(focus_outline(6.))
+                            })
+                            .focus(|s| s.shadow(reference_focus_ring()))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                if can_save {
+                                    this.save_preset(window, cx);
+                                }
+                            })),
+                    );
         }
 
         footer
@@ -841,9 +802,10 @@ impl Gallery {
         div()
             .flex()
             .items_center()
-            .gap_4()
-            .px(px(22.))
-            .py(px(18.))
+            .gap_3()
+            .h(px(64.))
+            .pl(px(20.))
+            .pr(px(12.))
             .border_b_1()
             .border_color(paint(LINE))
             .flex_shrink_0()
@@ -852,17 +814,14 @@ impl Gallery {
                     .flex_1()
                     .child(
                         div()
-                            .text_size(px(18.))
-                            .line_height(px(24.))
+                            .text_size(px(nexa_appearance::text::TITLE))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .mb(px(6.))
-                            .child(nexa_util::i18n::text("Управление пресетами метаданных")),
+                            .child(nexa_util::i18n::text("Пресеты метаданных")),
                     )
                     .child(
-                        note(nexa_util::i18n::text(
-                            "Редактируйте наборы метаданных независимо от текущего файла.",
-                        ))
-                        .line_height(px(18.)),
+                        note(nexa_util::i18n::text("Сохранение пресета не меняет файлы"))
+                            .text_size(px(nexa_appearance::text::CAPTION))
+                            .line_height(px(16.)),
                     ),
             )
             .child(
@@ -874,7 +833,7 @@ impl Gallery {
                         d.child(focus_outline(5.))
                     })
                     .focus(|s| s.shadow(reference_focus_ring()))
-                    .size(px(28.))
+                    .size(px(crate::controls::BUTTON_HEIGHT))
                     .p_0()
                     .border_0()
                     .bg(clear())
@@ -919,7 +878,7 @@ impl Gallery {
             )
             .child(super::scrolling::scrollbar(&e.scroll, cx.entity_id()));
         let viewport = window.viewport_size();
-        let width = 900_f32.min(f32::from(viewport.width) - 40.);
+        let width = 880_f32.min(f32::from(viewport.width) - 40.);
         let height = f32::from(viewport.height) - 40.;
         let panel = div()
             .id("preset-manager")
@@ -963,7 +922,7 @@ impl Gallery {
             .text_color(paint(TEXT))
             .border_1()
             .border_color(paint(LINE))
-            .rounded(px(14.))
+            .rounded(px(nexa_appearance::radius::LG))
             .shadow(reference_shadow())
             .on_mouse_down_out(
                 cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
@@ -999,7 +958,7 @@ impl Gallery {
         div()
             .absolute()
             .inset_0()
-            .bg(tint(Role::Backdrop, 0xab))
+            .bg(tint(Role::Backdrop, 0xad))
             .flex()
             .items_center()
             .justify_center()
@@ -1049,13 +1008,24 @@ fn plain_input(
             Input::new(state)
                 .appearance(false)
                 .h(px(33.))
-                .px(px(10.))
+                .pl(px(if placeholder.is_empty() { 10. } else { 34. }))
+                .pr(px(10.))
                 .py(px(7.))
                 .text_size(px(13.)),
         )
+        .when(!placeholder.is_empty(), |d| {
+            d.child(
+                shell::icon("search")
+                    .absolute()
+                    .left(px(10.))
+                    .top(px(9.))
+                    .size(px(16.))
+                    .text_color(paint(MUTED)),
+            )
+        })
         .when(
             state.read(cx).value().is_empty() && !placeholder.is_empty(),
-            |d| d.child(placeholder_label(placeholder).left(px(10.)).top(px(8.))),
+            |d| d.child(placeholder_label(placeholder).left(px(34.)).top(px(8.))),
         )
 }
 
