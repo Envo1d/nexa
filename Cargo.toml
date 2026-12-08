@@ -40,7 +40,6 @@ caseless = "=0.2.2"
 unicode-normalization = "=0.1.26"
 raw-window-handle = "0.6.2"
 windows-collections = "0.3.2"
-# Video engine (ADR-174): cadence `main`, pinned by revision.
 cadence-gpui = { git = "https://github.com/Envo1d/cadence-engine", rev = "f999b9b6e87452afda693fb9182dc5efee30f08c" }
 directories = "6.0.0"
 rusqlite = { version = "0.43.0", features = ["bundled", "collation"] }
