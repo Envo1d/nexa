@@ -11,10 +11,12 @@ use gpui::{
     Subscription, UniformListScrollHandle, Window, div, img, prelude::*, px,
 };
 use gpui_component::input::{InputEvent, InputState};
+use nexa_appearance::{Role, paint};
 
 mod assets;
 mod background;
 mod collection;
+mod compare;
 mod context_menu;
 mod details;
 mod dialogs;
@@ -78,22 +80,26 @@ pub fn init(cx: &mut App) {
     ]);
 }
 
-use nexa_appearance::rgb;
 use nexa_catalog::catalog::{self, Entry};
 
-const BACKGROUND: u32 = 0x080910;
-const SHELL: u32 = 0x0b0b13;
-const SURFACE: u32 = 0x141420;
-const LINE: u32 = 0x252434;
-const TEXT: u32 = 0xeeedf6;
-const MUTED: u32 = 0xa39bb5;
-const ACCENT: u32 = 0xa786ff;
+const BACKGROUND: Role = Role::Background;
+const SHELL: Role = Role::Shell;
+const SURFACE: Role = Role::Surface;
+const LINE: Role = Role::Line;
+const TEXT: Role = Role::Text;
+const MUTED: Role = Role::Muted;
+const ACCENT: Role = Role::Accent;
 
 pub struct Gallery {
     /// Version of the application package, shown in Settings.
     app_version: &'static str,
     mode: nexa_platform::config::Mode,
     context_menu: Option<context_menu::Menu>,
+    compare: Option<compare::Compare>,
+    /// Toast id and snapshot of the distribution that can still be reverted.
+    distribution_undo: Option<(u64, nexa_library::library_metadata::Undo)>,
+    /// The first file of a comparison that spans Library and Incoming.
+    compare_pin: Option<compare::Side>,
     file_operation: Option<file_operations::Draft>,
     file_action_busy: bool,
     tag_editor: Option<file_tags::Editor>,
@@ -365,6 +371,9 @@ impl Gallery {
             app_version,
             mode,
             context_menu: None,
+            compare: None,
+            distribution_undo: None,
+            compare_pin: None,
             file_operation: None,
             file_action_busy: false,
             tag_editor: None,
@@ -618,7 +627,7 @@ impl Gallery {
         div()
             .size_full()
             .overflow_hidden()
-            .bg(rgb(BACKGROUND))
+            .bg(paint(BACKGROUND))
             .when(card_list.is_none() && cover, |view| view.rounded(px(5.0)))
             .when(entry.demo, |this| {
                 this.child(
@@ -652,13 +661,13 @@ impl Gallery {
                 this.flex()
                     .items_center()
                     .justify_center()
-                    .text_color(rgb(MUTED))
+                    .text_color(paint(MUTED))
                     .child(shell::icon(if entry.video { "video" } else { "image" }).size(px(32.0)))
                     .when(thumbnail_failed, |this| {
                         this.child(
                             div()
                                 .mt(px(6.0))
-                                .text_size(px(11.0))
+                                .text_size(px(nexa_appearance::text::CAPTION))
                                 .child(nexa_util::i18n::text("Превью недоступно")),
                         )
                     })
@@ -760,6 +769,10 @@ impl Render for Gallery {
                 }
             }))
             .on_action(cx.listener(|this, _: &CloseDetails, window, cx| {
+                if this.compare.is_some() {
+                    this.close_compare(window, cx);
+                    return;
+                }
                 if this.settings.workflow.modal {
                     this.settings_close_modal(window, cx);
                     return;
@@ -790,8 +803,8 @@ impl Render for Gallery {
             .overflow_hidden()
             .flex()
             .flex_col()
-            .bg(rgb(SHELL))
-            .text_color(rgb(TEXT))
+            .bg(paint(SHELL))
+            .text_color(paint(TEXT))
             .text_size(px(13.0))
             .font_family("Segoe UI")
             // Stretched edge texels mix with neighboring pictures of GPUI's
@@ -866,9 +879,9 @@ impl Render for Gallery {
                                     .min_w_0()
                                     .min_h_0()
                                     .border_1()
-                                    .border_color(rgb(LINE))
+                                    .border_color(paint(LINE))
                                     .rounded_lg()
-                                    .bg(rgb(0x10101a))
+                                    .bg(paint(Role::SurfaceAlt))
                                     .when(!self.stage || self.viewer, |view| view.px_4())
                                     .pb(px(12.0))
                                     .child(
@@ -893,19 +906,43 @@ impl Render for Gallery {
             .when(
                 (self.details_open || drawer_amount > 0.0) && !self.viewer,
                 |view| {
+                    let available = f32::from(window.viewport_size().height);
+                    let height = (available - layout::TITLEBAR_HEIGHT - 48.0).min(760.0);
+
                     view.child(
                         div()
                             .absolute()
-                            .top(px(layout::DRAWER_TOP))
-                            .right(px(8.0 - 367.0 * (1.0 - drawer_amount)))
-                            .bottom(px(8.0))
-                            .w(px(360.0))
+                            .top(px(layout::TITLEBAR_HEIGHT))
+                            .left_0()
+                            .right_0()
+                            .bottom_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
                             .opacity(drawer_amount)
                             .when(!self.details_open, |view| {
                                 view.capture_any_mouse_down(|_, _, cx| cx.stop_propagation())
                                     .capture_any_mouse_up(|_, _, cx| cx.stop_propagation())
                             })
-                            .child(self.details(window, cx)),
+                            .child(
+                                div()
+                                    .id("details-backdrop")
+                                    .absolute()
+                                    .inset_0()
+                                    .occlude()
+                                    .bg(nexa_appearance::tint(Role::Backdrop, 0xad))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.details_open = false;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .relative()
+                                    .w(px(560.0))
+                                    .h(px(height.max(0.0)))
+                                    .child(self.details(window, cx)),
+                            ),
                     )
                 },
             )
@@ -922,6 +959,9 @@ impl Render for Gallery {
             .when(self.distribution.is_some(), |view| {
                 view.child(self.distribution_dialog(window, cx))
             })
+            .when(self.compare.is_some(), |view| {
+                view.child(self.compare_dialog(window, cx))
+            })
             .when(self.context_menu.is_some(), |view| {
                 view.child(self.card_context_menu(window, cx))
             })
@@ -930,13 +970,17 @@ impl Render for Gallery {
 }
 
 fn button(id: impl Into<gpui::ElementId>, title: &str) -> motion::MotionDiv {
-    button_with_hover(id, title, 0x242034)
+    button_with_hover(id, title, Role::SurfaceHover)
 }
 
 /// `.secondary-button` from the reference stylesheet.
 fn secondary_button(id: impl Into<gpui::ElementId>, title: &str) -> motion::MotionDiv {
-    button_with_hover(id, title, 0x242034)
-        .hover_colors(Some(rgb(0x242034).into()), None, Some(rgb(0x6d5aa4).into()))
+    button_with_hover(id, title, Role::SurfaceHover)
+        .hover_colors(
+            Some(paint(Role::SurfaceHover).into()),
+            None,
+            Some(paint(Role::AccentLine).into()),
+        )
         .flex()
         .items_center()
         .justify_center()
@@ -945,8 +989,8 @@ fn secondary_button(id: impl Into<gpui::ElementId>, title: &str) -> motion::Moti
         .px(px(12.0))
         .py(px(8.0))
         .rounded(px(6.0))
-        .bg(rgb(0x1a1827))
-        .text_size(px(11.0))
+        .bg(paint(Role::SurfaceRaised))
+        .text_size(px(nexa_appearance::text::CAPTION))
         .line_height(px(13.75))
         .font_weight(gpui::FontWeight::MEDIUM)
 }
@@ -954,16 +998,16 @@ fn secondary_button(id: impl Into<gpui::ElementId>, title: &str) -> motion::Moti
 fn button_with_hover(
     id: impl Into<gpui::ElementId>,
     title: &str,
-    hover_background: u32,
+    hover_background: Role,
 ) -> motion::MotionDiv {
     motion::button(id)
         .px_3()
         .py_2()
         .rounded_md()
-        .bg(rgb(SURFACE))
+        .bg(paint(SURFACE))
         .border_1()
-        .border_color(rgb(LINE))
+        .border_color(paint(LINE))
         .cursor_pointer()
-        .hover_colors(Some(rgb(hover_background).into()), None, None)
+        .hover_colors(Some(paint(hover_background).into()), None, None)
         .when(!title.is_empty(), |view| view.child(title.to_owned()))
 }

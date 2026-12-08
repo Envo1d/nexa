@@ -1,12 +1,12 @@
 //! Suggestion fields of the metadata dialog.
 
 use gpui::{Context, Div, div, prelude::*, px};
+use nexa_appearance::{Role, paint};
 
 use super::{
     ARTIST, CHARACTERS, COPYRIGHTS, Gallery, LINE, MUTED, SUGGESTION_LIMIT, SUGGESTIONS_MAX_HEIGHT,
     TAGS, TITLE, button, input, input_surface, metadata_options, note, shell,
 };
-use nexa_appearance::rgb;
 
 impl Gallery {
     pub(super) fn wizard_matches(&self, field: usize, cx: &Context<Self>) -> Vec<String> {
@@ -101,16 +101,16 @@ impl Gallery {
                             .flex_shrink_0()
                             .mr(px(9.))
                             .text_size(px(12.))
-                            .text_color(rgb(MUTED))
+                            .text_color(paint(MUTED))
                             .child("Enter"),
                     )
                 })
                 .child(
                     button(("wizard-add", field), "")
                         .child(shell::icon("plus").size(px(18.)))
-                        .text_color(rgb(crate::ACCENT))
-                        .bg(rgb(0x242034))
-                        .hover_colors(Some(rgb(0x37304d).into()), None, None)
+                        .text_color(paint(crate::ACCENT))
+                        .bg(paint(Role::SurfaceHover))
+                        .hover_colors(Some(paint(Role::AccentSoftStrong).into()), None, None)
                         .when(disabled || empty, |d| {
                             d.opacity(0.35)
                                 .cursor_default()
@@ -145,9 +145,9 @@ impl Gallery {
                         d.top(px(44.))
                     }
                 })
-                .bg(rgb(0x1a1827))
+                .bg(paint(Role::SurfaceRaised))
                 .border_1()
-                .border_color(rgb(LINE))
+                .border_color(paint(LINE))
                 .rounded_lg()
                 .shadow_lg()
                 .occlude()
@@ -201,10 +201,10 @@ impl Gallery {
                         .font_weight(gpui::FontWeight::NORMAL)
                         .justify_start()
                         .border_0()
-                        .bg(rgb(if w.active == Some(i) {
-                            0x2c263e
+                        .bg(paint(if w.active == Some(i) {
+                            Role::AccentSoft
                         } else {
-                            0x1a1827
+                            Role::SurfaceRaised
                         }))
                         .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
                             window.prevent_default()

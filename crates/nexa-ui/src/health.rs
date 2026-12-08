@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 
 use gpui::{Context, Div, PathPromptOptions, Window, div, prelude::*, px};
+use nexa_appearance::{Role, paint};
 
 use super::{Gallery, LINE, MUTED, SURFACE, TEXT, shell::icon};
-use nexa_appearance::rgb;
 use nexa_catalog::catalog::Entry;
 
 const LABELS: [&str; 4] = [
@@ -145,7 +145,7 @@ fn category_name(index: usize) -> &'static str {
 
 fn muted(text: impl Into<String>) -> Div {
     div()
-        .text_color(rgb(MUTED))
+        .text_color(paint(MUTED))
         .line_height(px(19.5))
         .child(text.into())
 }
@@ -156,8 +156,8 @@ fn panel() -> Div {
         .min_h_0()
         .rounded(px(8.0))
         .border_1()
-        .border_color(rgb(LINE))
-        .bg(rgb(SURFACE))
+        .border_color(paint(LINE))
+        .bg(paint(SURFACE))
 }
 
 fn empty() -> Div {
@@ -174,7 +174,7 @@ fn empty() -> Div {
         .child(
             icon("circle-check")
                 .size(px(40.0))
-                .text_color(rgb(0xa786ff)),
+                .text_color(paint(Role::Accent)),
         )
         .child(
             div()
@@ -303,7 +303,7 @@ impl Gallery {
                 .child(
                     div()
                         .py_3()
-                        .text_color(rgb(0xefbc79))
+                        .text_color(paint(Role::Warning))
                         .flex()
                         .gap_2()
                         .child(icon("warning").size(px(18.0)))
@@ -317,7 +317,7 @@ impl Gallery {
                         .gap_3()
                         .py_4()
                         .border_y_1()
-                        .border_color(rgb(LINE))
+                        .border_color(paint(LINE))
                         .children(
                             [
                                 (nexa_util::i18n::text("Автор"), "Demo artist"),
@@ -341,7 +341,11 @@ impl Gallery {
                                     .flex()
                                     .flex_col()
                                     .gap_1()
-                                    .child(muted(label).line_height(px(16.5)).text_size(px(11.0)))
+                                    .child(
+                                        muted(label)
+                                            .line_height(px(16.5))
+                                            .text_size(px(nexa_appearance::text::CAPTION)),
+                                    )
                                     .child(value)
                             }),
                         ),

@@ -215,7 +215,8 @@ impl Gallery {
             || self.distribution.is_some()
             || self.tag_editor.is_some()
             || self.file_operation.is_some()
-            || self.context_menu.is_some();
+            || self.context_menu.is_some()
+            || self.compare.is_some();
         let busy = self.loading || self.dialog_open || self.marquee.is_some();
 
         self.stage && !self.viewer && collection_focused && !covered && !busy

@@ -1,9 +1,9 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{Context, Div, IntoElement, Stateful, Window, div, prelude::*, px, uniform_list};
+use nexa_appearance::{Role, paint, tint};
 
 use super::{ACCENT, Gallery, LINE, MUTED, TEXT, shell::icon};
-use nexa_appearance::rgb;
 
 pub(super) fn first_visible_position(offset_y: f32, columns: usize, row_height: f32) -> usize {
     if row_height <= 0.0 {
@@ -180,6 +180,11 @@ impl Gallery {
                     return;
                 }
                 let key = event.keystroke.key.as_str();
+                if this.run_collection_shortcut(key, window, cx) {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    return;
+                }
                 if !matches!(
                     key,
                     "left"
@@ -267,13 +272,13 @@ impl Gallery {
                                 .justify_center()
                                 .rounded(px(20.0))
                                 .border_1()
-                                .border_color(rgb(LINE))
+                                .border_color(paint(LINE))
                                 .bg(gpui::linear_gradient(
                                     160.0,
-                                    gpui::linear_color_stop(rgb(0x372f56), 0.0),
-                                    gpui::linear_color_stop(rgb(0x2c2644), 1.0),
+                                    gpui::linear_color_stop(paint(Role::AccentSoftStrong), 0.0),
+                                    gpui::linear_color_stop(paint(Role::AccentSoft), 1.0),
                                 ))
-                                .text_color(rgb(0xd0b4fa))
+                                .text_color(paint(Role::TextAccent))
                                 .child(icon("search").size(px(32.0))),
                         )
                         .child(
@@ -281,7 +286,7 @@ impl Gallery {
                                 .mb(px(10.0))
                                 .text_size(px(18.0))
                                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .text_color(rgb(TEXT))
+                                .text_color(paint(TEXT))
                                 .child(heading),
                         )
                         .child(
@@ -289,7 +294,7 @@ impl Gallery {
                                 .mb(px(20.0))
                                 .text_size(px(12.0))
                                 .line_height(px(20.4))
-                                .text_color(rgb(MUTED))
+                                .text_color(paint(MUTED))
                                 .child(body),
                         )
                         .when(collection_error.is_some(), |view| {
@@ -416,8 +421,8 @@ impl Gallery {
                         .w(rectangle.size.width)
                         .h(rectangle.size.height)
                         .border_1()
-                        .border_color(rgb(ACCENT))
-                        .bg(nexa_appearance::rgba(0xa786ff2e)),
+                        .border_color(paint(ACCENT))
+                        .bg(tint(Role::Accent, 0x2e)),
                 )
             })
             .child(gpui_component::scroll::Scrollbar::vertical(&self.scroll))
@@ -434,17 +439,21 @@ impl Gallery {
                         .justify_center()
                         .rounded_full()
                         .border_1()
-                        .border_color(rgb(0x6d5aa4))
-                        .bg(rgb(0x2c2644))
-                        .text_color(rgb(TEXT))
+                        .border_color(paint(Role::AccentLine))
+                        .bg(paint(Role::AccentSoft))
+                        .text_color(paint(TEXT))
                         .shadow(vec![gpui::BoxShadow {
-                            color: nexa_appearance::rgba(0x00000080).into(),
+                            color: tint(Role::Shadow, 0x80).into(),
                             offset: gpui::point(px(0.0), px(4.0)),
                             blur_radius: px(16.0),
                             spread_radius: px(0.0),
                         }])
                         .cursor_pointer()
-                        .hover_colors(Some(rgb(0x372f56).into()), None, Some(rgb(ACCENT).into()))
+                        .hover_colors(
+                            Some(paint(Role::AccentSoftStrong).into()),
+                            None,
+                            Some(paint(ACCENT).into()),
+                        )
                         .child(icon("up").size(px(20.0)))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.collection_focus.focus(window);
@@ -475,8 +484,8 @@ impl Gallery {
                 .justify_center()
                 .gap(px(10.0))
                 .p(px(10.0))
-                .text_size(px(11.0))
-                .text_color(rgb(MUTED))
+                .text_size(px(nexa_appearance::text::CAPTION))
+                .text_color(paint(MUTED))
                 .child(error.unwrap_or_else(|| {
                     nexa_util::i18n::text("Чтение сохранённой информации о файлах…").to_owned()
                 }))
@@ -484,7 +493,7 @@ impl Gallery {
                     view.child(
                         div()
                             .id("collection-status-retry")
-                            .text_color(rgb(ACCENT))
+                            .text_color(paint(ACCENT))
                             .cursor_pointer()
                             .child(nexa_util::i18n::text("Повторить"))
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -545,7 +554,7 @@ impl Gallery {
                 view.flex()
                     .items_center()
                     .justify_center()
-                    .bg(rgb(0x242034))
+                    .bg(paint(Role::SurfaceHover))
                     .child(icon(if entry.video { "video" } else { "image" }))
             })
             .child(
@@ -556,8 +565,8 @@ impl Gallery {
                     .h(gpui::relative(0.35))
                     .bg(gpui::linear_gradient(
                         180.0,
-                        gpui::linear_color_stop(nexa_appearance::rgba(0x0a0a1200), 0.0),
-                        gpui::linear_color_stop(nexa_appearance::rgba(0x0a0a1226), 1.0),
+                        gpui::linear_color_stop(tint(Role::MediaScrim, 0x00), 0.0),
+                        gpui::linear_color_stop(tint(Role::MediaScrim, 0x26), 1.0),
                     )),
             )
             .child(
@@ -568,9 +577,9 @@ impl Gallery {
                     .px(px(5.0))
                     .py(px(3.0))
                     .rounded(px(4.0))
-                    .bg(nexa_appearance::rgba(0x0a0a12c2))
-                    .text_color(rgb(0xffffff))
-                    .text_size(px(if list { 8.0 } else { 10.0 }))
+                    .bg(tint(Role::MediaScrim, 0xc2))
+                    .text_color(paint(Role::OnAccent))
+                    .text_size(px(12.0))
                     .line_height(px(if list { 10.0 } else { 12.5 }))
                     .child(entry.extension.clone()),
             )
@@ -583,9 +592,9 @@ impl Gallery {
                         .px(px(5.0))
                         .py(px(3.0))
                         .rounded(px(4.0))
-                        .bg(nexa_appearance::rgba(0x0a0a12c2))
-                        .text_color(rgb(0xffffff))
-                        .text_size(px(if list { 8.0 } else { 10.0 }))
+                        .bg(tint(Role::MediaScrim, 0xc2))
+                        .text_color(paint(Role::OnAccent))
+                        .text_size(px(12.0))
                         .line_height(px(if list { 10.0 } else { 12.5 }))
                         .child(duration),
                 )
@@ -634,9 +643,9 @@ impl Gallery {
                             .w_full()
                             .overflow_hidden()
                             .whitespace_nowrap()
-                            .text_size(px(10.4))
+                            .text_size(px(nexa_appearance::text::CAPTION))
                             .line_height(px(16.9))
-                            .text_color(rgb(MUTED))
+                            .text_color(paint(MUTED))
                             .child(icon("folder").size(px(12.0)))
                             .child(folder),
                     )
@@ -650,14 +659,14 @@ impl Gallery {
             .min_w_0()
             .when(!list, |view| {
                 view.h(px(35.75))
-                    .bg(rgb(0x10101a))
+                    .bg(paint(Role::SurfaceAlt))
                     .flex_shrink_0()
                     .px(px(7.8))
                     .border_t_1()
-                    .border_color(rgb(LINE))
+                    .border_color(paint(LINE))
             })
-            .text_color(rgb(MUTED))
-            .text_size(px(if wide { 11.0 } else { 10.4 }))
+            .text_color(paint(MUTED))
+            .text_size(px(12.0))
             .line_height(px(if wide { 13.75 } else { 13.0 }))
             .child(div().flex_shrink_0().child(date))
             .when(self.stage, |view| {
@@ -679,13 +688,21 @@ impl Gallery {
                         .min_w_0()
                         .flex_1()
                         .when(!list, |view| view.justify_end())
-                        .text_color(rgb(if characters { 0xb0dfc7 } else { 0xd0b4fa }))
-                        .text_size(px(11.05))
+                        .text_color(paint(if characters {
+                            Role::CharacterText
+                        } else {
+                            Role::TextAccent
+                        }))
+                        .text_size(px(nexa_appearance::text::CAPTION))
                         .line_height(px(13.8125))
                         .child(
                             icon(if characters { "person" } else { "tag" })
                                 .size(px(15.0))
-                                .text_color(rgb(if characters { 0xb0dfc7 } else { ACCENT })),
+                                .text_color(paint(if characters {
+                                    Role::CharacterText
+                                } else {
+                                    ACCENT
+                                })),
                         )
                         .child(div().min_w_0().truncate().child(metadata))
                         .tooltip(move |window, cx| {
@@ -720,11 +737,11 @@ impl Gallery {
             .rounded(px(8.0))
             .overflow_hidden()
             .border_1()
-            .border_color(rgb(if selected { ACCENT } else { LINE }))
-            .bg(rgb(0x10101a))
+            .border_color(paint(if selected { ACCENT } else { LINE }))
+            .bg(paint(Role::SurfaceAlt))
             .when(selected, |view| {
                 view.shadow(vec![gpui::BoxShadow {
-                    color: nexa_appearance::rgba(0xa786ff3b).into(),
+                    color: tint(Role::Accent, 0x3b).into(),
                     offset: gpui::point(px(0.0), px(0.0)),
                     blur_radius: px(0.0),
                     spread_radius: px(1.0),
@@ -733,8 +750,8 @@ impl Gallery {
             .when(list, |view| view.flex_row())
             .cursor_pointer()
             .hover(move |view| {
-                view.border_color(rgb(if selected { ACCENT } else { 0x514361 }))
-                    .bg(rgb(0x242034))
+                view.border_color(paint(if selected { ACCENT } else { Role::LineStrong }))
+                    .bg(paint(Role::SurfaceHover))
             })
             .on_click(
                 cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
@@ -775,7 +792,7 @@ impl Gallery {
                                         div().absolute().inset_0().child(
                                             icon("viewer-heart-filled")
                                                 .size(px(17.0))
-                                                .text_color(nexa_appearance::rgba(0xa786ff42)),
+                                                .text_color(tint(Role::Accent, 0x42)),
                                         ),
                                     )
                                 })
@@ -793,14 +810,14 @@ impl Gallery {
                         .px(px(5.0))
                         .py(px(5.0))
                         .border_0()
-                        .bg(nexa_appearance::rgba(0x0a0a1273))
-                        .text_color(rgb(0xffffff))
+                        .bg(tint(Role::MediaScrim, 0x73))
+                        .text_color(paint(Role::OnAccent))
                         .text_color(if entry.favorite {
-                            nexa_appearance::media_accent()
+                            paint(Role::MediaAccent)
                         } else {
-                            rgb(0xffffff)
+                            paint(Role::OnAccent)
                         })
-                        .hover(|view| view.bg(nexa_appearance::rgba(0x0a0a1273)))
+                        .hover(|view| view.bg(tint(Role::MediaScrim, 0x73)))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
                             this.toggle_favorite(index, cx);
@@ -844,11 +861,11 @@ impl Gallery {
             .items_center()
             .justify_center()
             .rounded(px(5.0))
-            .text_color(rgb(MUTED))
+            .text_color(paint(MUTED))
             .cursor_pointer()
             .hover_colors(
-                Some(rgb(0x242034).into()),
-                Some(rgb(super::TEXT).into()),
+                Some(paint(Role::SurfaceHover).into()),
+                Some(paint(super::TEXT).into()),
                 None,
             )
             .child(icon("more").size(px(17.0)))

@@ -16,6 +16,10 @@ use nexa_catalog::catalog_db;
 use nexa_platform::config::{Config, Paths};
 use nexa_util::naming::name_key;
 
+mod undo;
+
+pub use undo::{Undo, undo};
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Draft {
     pub copyrights: Vec<String>,
@@ -26,13 +30,14 @@ pub struct Draft {
 }
 
 /// Saves metadata for Library rows or distributes Stage rows into the Library.
+/// A distribution returns the snapshot that can revert it.
 pub fn save(
     paths: &Paths,
     config: &Config,
     distribute: bool,
     ids: &[i64],
     draft: &Draft,
-) -> Result<(), String> {
+) -> Result<Undo, String> {
     if ids.is_empty() || ids.len() > 500 || draft.artists.len() != 1 {
         return Err("Choose exactly one artist and 1-500 files".into());
     }
@@ -53,6 +58,11 @@ pub fn save(
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|error| error.to_string())?;
 
+    let mut snapshot = if distribute {
+        undo::capture(&transaction, ids)?
+    } else {
+        Undo::default()
+    };
     save_in(
         &transaction,
         root.as_deref(),
@@ -60,6 +70,7 @@ pub fn save(
         ids,
         draft,
     )?;
+    undo::seal(&transaction, &mut snapshot)?;
 
     transaction.commit().map_err(|error| error.to_string())?;
     tracing::info!(
@@ -73,7 +84,7 @@ pub fn save(
         "Metadata saved to the catalog"
     );
 
-    Ok(())
+    Ok(snapshot)
 }
 
 /// Mirrors the reference `save_library_tags` (`viewer: false`) and

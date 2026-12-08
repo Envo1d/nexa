@@ -1,14 +1,14 @@
 use gpui::{Context, Div, FontWeight, ObjectFit, Window, div, img, prelude::*, px, relative};
+use nexa_appearance::{Role, clear, paint, tint};
 
 use super::{Action, Version};
 use crate::{ACCENT, BACKGROUND, Gallery, LINE, MUTED, SURFACE, TEXT, button, motion, shell::icon};
-use nexa_appearance::rgb;
 
 const EXPLANATION: &str = "Поиск среди проиндексированных файлов Main и Stage. Точные совпадения проверяются по SHA-256, похожие изображения — по превью. Файлы и метаданные сохраняются независимо до выбранного вами действия.";
 
 fn muted(text: impl Into<String>) -> Div {
     div()
-        .text_color(rgb(MUTED))
+        .text_color(paint(MUTED))
         .line_height(px(19.2))
         .child(text.into())
 }
@@ -28,23 +28,27 @@ fn action(
         .min_h(px(32.0))
         .px(px(12.0))
         .py(px(8.0))
-        .text_size(px(11.0))
+        .text_size(px(nexa_appearance::text::CAPTION))
         .line_height(px(14.0))
         .font_weight(FontWeight::MEDIUM)
         .rounded(px(6.0))
-        .bg(rgb(0x1a1827))
-        .text_color(rgb(TEXT))
+        .bg(paint(Role::SurfaceRaised))
+        .text_color(paint(TEXT))
         .keyboard_focus(enabled)
-        .hover_colors(Some(rgb(0x242034).into()), None, Some(rgb(0x6d5aa4).into()))
+        .hover_colors(
+            Some(paint(Role::SurfaceHover).into()),
+            None,
+            Some(paint(Role::AccentLine).into()),
+        )
         .when(primary, |view| {
             view.bg(motion::Surface::gradient(
                 120.0,
-                rgb(0x7b43d9),
-                rgb(0x6839ce),
+                paint(Role::AccentFill),
+                paint(Role::AccentEnd),
             ))
-            .border_color(nexa_appearance::rgba(0))
-            .text_color(rgb(0xffffff))
-            .hover_colors(Some(rgb(0x925bea).into()), None, None)
+            .border_color(clear())
+            .text_color(paint(Role::OnAccent))
+            .hover_colors(Some(paint(Role::AccentHover).into()), None, None)
         })
         .when(!enabled, |view| {
             view.opacity(0.35)
@@ -67,11 +71,11 @@ impl Gallery {
             .py(px(16.0))
             .flex_shrink_0()
             .border_b_1()
-            .border_color(rgb(LINE))
+            .border_color(paint(LINE))
             .bg(gpui::linear_gradient(
                 110.0,
-                gpui::linear_color_stop(rgb(0x251b3b), 0.0),
-                gpui::linear_color_stop(rgb(SURFACE), 0.65),
+                gpui::linear_color_stop(paint(Role::AccentSoft), 0.0),
+                gpui::linear_color_stop(paint(SURFACE), 0.65),
             ))
             .child(
                 div()
@@ -80,10 +84,10 @@ impl Gallery {
                     .justify_center()
                     .size(px(48.0))
                     .rounded(px(14.0))
-                    .bg(rgb(0x2a203d))
+                    .bg(paint(Role::AccentSoft))
                     .border_1()
-                    .border_color(rgb(0x49345f))
-                    .text_color(rgb(ACCENT))
+                    .border_color(paint(Role::AccentLine))
+                    .text_color(paint(ACCENT))
                     .child(icon("files").size(px(24.0))),
             )
             .child(
@@ -171,9 +175,13 @@ impl Gallery {
             .px(px(14.0))
             .py(px(12.0))
             .rounded(px(10.0))
-            .bg(rgb(SURFACE))
+            .bg(paint(SURFACE))
             .border_1()
-            .border_color(rgb(if state.running { 0x49345f } else { LINE }))
+            .border_color(paint(if state.running {
+                Role::AccentLine
+            } else {
+                LINE
+            }))
             .child(
                 div()
                     .flex()
@@ -191,7 +199,7 @@ impl Gallery {
                     .when(known_total, |view| {
                         view.child(
                             div()
-                                .text_color(rgb(0xd0b4fa))
+                                .text_color(paint(Role::TextAccent))
                                 .font_weight(FontWeight::BOLD)
                                 .child(format!("{progress}%")),
                         )
@@ -202,7 +210,7 @@ impl Gallery {
                     .h(px(6.0))
                     .mt(px(4.0))
                     .rounded(px(20.0))
-                    .bg(rgb(0x30263e))
+                    .bg(paint(Role::SurfacePressed))
                     .overflow_hidden()
                     .child(
                         div()
@@ -211,8 +219,8 @@ impl Gallery {
                             .rounded(px(20.0))
                             .bg(gpui::linear_gradient(
                                 90.0,
-                                gpui::linear_color_stop(rgb(0x7b43d9), 0.0),
-                                gpui::linear_color_stop(rgb(ACCENT), 1.0),
+                                gpui::linear_color_stop(paint(Role::AccentFill), 0.0),
+                                gpui::linear_color_stop(paint(ACCENT), 1.0),
                             )),
                     ),
             )
@@ -220,8 +228,8 @@ impl Gallery {
                 div()
                     .flex()
                     .justify_between()
-                    .text_size(px(11.0))
-                    .text_color(rgb(MUTED))
+                    .text_size(px(nexa_appearance::text::CAPTION))
+                    .text_color(paint(MUTED))
                     .child(if known_total {
                         let (processed, total) = state.scanned();
 
@@ -250,14 +258,14 @@ impl Gallery {
             .px(px(20.0))
             .py(px(16.0))
             .flex_shrink_0()
-            .bg(rgb(0x11111c))
+            .bg(paint(Role::SurfaceAlt))
             .border_b_1()
-            .border_color(rgb(LINE))
+            .border_color(paint(LINE))
             .child(muted(nexa_util::i18n::text(EXPLANATION)).max_w(px(950.0)))
             .child(
                 muted(state.storage_note())
-                    .text_size(px(11.0))
-                    .text_color(rgb(ACCENT)),
+                    .text_size(px(nexa_appearance::text::CAPTION))
+                    .text_color(paint(ACCENT)),
             )
             .child(actions)
             .when_some(state.saved_at.clone().filter(|_| !state.running), |view, date| {
@@ -276,8 +284,8 @@ impl Gallery {
                         .when(state.has_last_rejected(), |view| {
                             view.child(
                                 motion::button("duplicate-undo")
-                                    .text_size(px(11.0))
-                                    .text_color(rgb(0xd0b4fa))
+                                    .text_size(px(nexa_appearance::text::CAPTION))
+                                    .text_color(paint(Role::TextAccent))
                                     .when(state.busy(), |view| view.opacity(0.35).cursor_default())
                                     .when(!state.busy(), |view| view.cursor_pointer())
                                     .child(nexa_util::i18n::text("Отменить последнее исключение"))
@@ -287,7 +295,7 @@ impl Gallery {
                 )
             })
             .when_some(state.feedback(), |view, message| {
-                view.child(muted(message).text_color(rgb(ACCENT)))
+                view.child(muted(message).text_color(paint(ACCENT)))
             });
 
         controls.child(
@@ -299,8 +307,8 @@ impl Gallery {
                 .items_start()
                 .rounded(px(10.0))
                 .border_1()
-                .border_color(rgb(LINE))
-                .bg(rgb(BACKGROUND))
+                .border_color(paint(LINE))
+                .bg(paint(BACKGROUND))
                 .children([true, false].into_iter().map(|exact| {
                     action(
                         if exact {
@@ -320,24 +328,25 @@ impl Gallery {
                     .rounded(px(7.0))
                     .text_size(px(13.0))
                     .font_weight(FontWeight::NORMAL)
-                    .bg(nexa_appearance::rgba(0))
-                    .border_color(nexa_appearance::rgba(0))
+                    .bg(clear())
+                    .border_color(clear())
                     .hover_colors(None, None, None)
-                    .text_color(rgb(if state.exact == exact {
-                        0xd0b4fa
+                    .text_color(paint(if state.exact == exact {
+                        Role::TextAccent
                     } else {
                         MUTED
                     }))
                     .when(state.exact == exact, |view| {
-                        view.bg(rgb(0x2c2644)).border_color(rgb(0x6d5aa4))
+                        view.bg(paint(Role::AccentSoft))
+                            .border_color(paint(Role::AccentLine))
                     })
                     .child(
                         div()
                             .px(px(6.0))
                             .py(px(2.0))
                             .rounded(px(5.0))
-                            .bg(nexa_appearance::rgba(0xeeedf60a))
-                            .text_size(px(11.0))
+                            .bg(tint(Role::Text, 0x0a))
+                            .text_size(px(nexa_appearance::text::CAPTION))
                             .child(state.count(exact).to_string()),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -368,8 +377,8 @@ impl Gallery {
             .track_scroll(&state.results_scroll)
             .p(px(12.0))
             .border_r_1()
-            .border_color(rgb(LINE))
-            .bg(rgb(0x11111c))
+            .border_color(paint(LINE))
+            .bg(paint(Role::SurfaceAlt))
             .child(
                 div()
                     .flex()
@@ -377,8 +386,8 @@ impl Gallery {
                     .px_1()
                     .pt(px(5.0))
                     .pb(px(14.0))
-                    .text_size(px(11.0))
-                    .text_color(rgb(MUTED))
+                    .text_size(px(nexa_appearance::text::CAPTION))
+                    .text_color(paint(MUTED))
                     .child(nexa_util::i18n::text("Пары совпавших файлов"))
                     .child(count.to_string()),
             )
@@ -391,7 +400,7 @@ impl Gallery {
                         .gap_3()
                         .py(px(30.0))
                         .px(px(14.0))
-                        .text_color(rgb(MUTED))
+                        .text_color(paint(MUTED))
                         .child(
                             icon(if state.running {
                                 "search"
@@ -423,11 +432,15 @@ impl Gallery {
                     .keyboard_focus(true)
                     .relative()
                     .overflow_hidden()
-                    .text_color(rgb(TEXT))
-                    .hover_colors(Some(rgb(0x242034).into()), None, Some(rgb(0x514361).into()))
+                    .text_color(paint(TEXT))
+                    .hover_colors(
+                        Some(paint(Role::SurfaceHover).into()),
+                        None,
+                        Some(paint(Role::LineStrong).into()),
+                    )
                     .when(active, |view| {
-                        view.bg(rgb(0x2a203d))
-                            .border_color(rgb(0x60477e))
+                        view.bg(paint(Role::AccentSoft))
+                            .border_color(paint(Role::AccentLine))
                             .hover_colors(None, None, None)
                             .child(
                                 div()
@@ -436,7 +449,7 @@ impl Gallery {
                                     .bottom_0()
                                     .left_0()
                                     .w(px(3.0))
-                                    .bg(rgb(ACCENT)),
+                                    .bg(paint(ACCENT)),
                             )
                     })
                     .child(
@@ -444,9 +457,9 @@ impl Gallery {
                             .flex()
                             .items_center()
                             .gap(px(6.0))
-                            .text_size(px(10.0))
+                            .text_size(px(nexa_appearance::text::CAPTION))
                             .mb(px(2.0))
-                            .text_color(rgb(0xd0b4fa))
+                            .text_color(paint(Role::TextAccent))
                             .child(icon(if pair.exact { "copy" } else { "image" }).size(px(14.0)))
                             .child(nexa_util::i18n::text(if pair.versions[0].main {
                                 "Библиотека"
@@ -472,10 +485,10 @@ impl Gallery {
                         div()
                             .w_full()
                             .border_t_1()
-                            .border_color(rgb(LINE))
+                            .border_color(paint(LINE))
                             .pt(px(8.0))
-                            .text_size(px(10.0))
-                            .text_color(rgb(MUTED))
+                            .text_size(px(nexa_appearance::text::CAPTION))
+                            .text_color(paint(MUTED))
                             .child(if pair.exact {
                                 nexa_util::i18n::text("Точные совпадения").into()
                             } else {
@@ -508,11 +521,11 @@ impl Gallery {
             .track_scroll(&state.comparison_scroll)
             .px(px(20.0))
             .py(px(16.0))
-            .bg(rgb(BACKGROUND));
+            .bg(paint(BACKGROUND));
         let comparison = if let Some(pair) = state.selected_pair() {
             comparison
-                .child(div().flex().items_start().gap(px(10.0)).px(px(14.0)).py(px(12.0)).mb(px(16.0)).rounded(px(10.0)).border_1().border_color(rgb(LINE)).bg(rgb(SURFACE))
-                    .child(icon(if pair.exact { "circle-check" } else { "info" }).size(px(18.0)).mt(px(1.0)).flex_shrink_0().text_color(rgb(0xd0b4fa)))
+                .child(div().flex().items_start().gap(px(10.0)).px(px(14.0)).py(px(12.0)).mb(px(16.0)).rounded(px(10.0)).border_1().border_color(paint(LINE)).bg(paint(SURFACE))
+                    .child(icon(if pair.exact { "circle-check" } else { "info" }).size(px(18.0)).mt(px(1.0)).flex_shrink_0().text_color(paint(Role::TextAccent)))
                     .child(muted(if pair.exact {
                         nexa_util::i18n::text("Одинаковое содержимое по SHA-256. Каждая дополнительная копия сравнивается с первой в группе. Перед удалением проверьте метаданные.")
                     } else {
@@ -521,7 +534,7 @@ impl Gallery {
                 .child(div().flex().gap(px(20.0)).mb(px(20.0)).when(compact, |view| view.flex_col())
                     .children(pair.versions.iter().enumerate().map(|(side, version)| self.duplicate_version(version, side, compact, window, cx))))
                 .child(div().flex().flex_wrap().justify_between().gap_3()
-                    .when(!pair.exact, |view| view.child(action("duplicate-reject", nexa_util::i18n::text("Не похоже"), "close", !state.busy(), false).border_color(rgb(0x514361))
+                    .when(!pair.exact, |view| view.child(action("duplicate-reject", nexa_util::i18n::text("Не похоже"), "close", !state.busy(), false).border_color(paint(Role::LineStrong))
                         .on_click(cx.listener(|this, _, _, cx| this.review_duplicate(false, cx)))))
                     .when(state.can_replace(), |view| view.child(action("duplicate-replace", nexa_util::i18n::text("Заменить Main этой версией из Stage…"), "", !state.busy(), true)
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -550,9 +563,9 @@ impl Gallery {
                             .mb(px(20.0))
                             .rounded(px(24.0))
                             .border_1()
-                            .border_color(rgb(0x49345f))
-                            .bg(rgb(0x2a203d))
-                            .text_color(rgb(ACCENT))
+                            .border_color(paint(Role::AccentLine))
+                            .bg(paint(Role::AccentSoft))
+                            .text_color(paint(ACCENT))
                             .child(icon("image").size(px(38.0))),
                     )
                     .child(
@@ -575,8 +588,8 @@ impl Gallery {
                             .flex()
                             .items_center()
                             .gap(px(7.0))
-                            .text_size(px(11.0))
-                            .text_color(rgb(ACCENT))
+                            .text_size(px(nexa_appearance::text::CAPTION))
+                            .text_color(paint(ACCENT))
                             .child(icon("circle-check").size(px(15.0)))
                             .child(nexa_util::i18n::text("Вы решаете, какую версию оставить")),
                     ),
@@ -648,8 +661,8 @@ impl Gallery {
             .p(px(16.0))
             .rounded(px(12.0))
             .border_1()
-            .border_color(rgb(LINE))
-            .bg(rgb(SURFACE))
+            .border_color(paint(LINE))
+            .bg(paint(SURFACE))
             .child(
                 div()
                     .flex()
@@ -672,9 +685,9 @@ impl Gallery {
                             .py(px(3.0))
                             .rounded(px(5.0))
                             .border_1()
-                            .border_color(rgb(0x514361))
-                            .text_size(px(10.0))
-                            .text_color(rgb(MUTED))
+                            .border_color(paint(Role::LineStrong))
+                            .text_size(px(nexa_appearance::text::CAPTION))
+                            .text_color(paint(MUTED))
                             .child(extension.clone()),
                     ),
             )
@@ -686,7 +699,7 @@ impl Gallery {
                     .my(px(12.0))
                     .rounded(px(8.0))
                     .overflow_hidden()
-                    .bg(rgb(BACKGROUND))
+                    .bg(paint(BACKGROUND))
                     .when(self.show_previews, |view| {
                         view.child(
                             img(entry.path.clone())
@@ -711,10 +724,10 @@ impl Gallery {
                     .pb(px(12.0))
                     .mb(px(13.0))
                     .border_b_1()
-                    .border_color(rgb(LINE))
-                    .text_size(px(11.0))
+                    .border_color(paint(LINE))
+                    .text_size(px(nexa_appearance::text::CAPTION))
                     .line_height(px(17.6))
-                    .text_color(rgb(0xd0b4fa))
+                    .text_color(paint(Role::TextAccent))
                     .child(format!("{width} × {height} · {size} · {extension}")),
             )
             .child(
@@ -750,7 +763,7 @@ impl Gallery {
                             enabled,
                             false,
                         )
-                        .text_size(px(11.0))
+                        .text_size(px(nexa_appearance::text::CAPTION))
                         .flex_1()
                         .on_click(cx.listener(
                             move |this, _, window, cx| {
@@ -766,7 +779,7 @@ impl Gallery {
                             enabled,
                             false,
                         )
-                        .text_size(px(11.0))
+                        .text_size(px(nexa_appearance::text::CAPTION))
                         .flex_1()
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if !this.duplicates.running {
@@ -838,8 +851,8 @@ impl Gallery {
             .mt_4()
             .rounded_lg()
             .border_1()
-            .border_color(rgb(0x60477e))
-            .bg(rgb(SURFACE))
+            .border_color(paint(Role::AccentLine))
+            .bg(paint(SURFACE))
             .child(label)
             .child(muted(detail))
             .child(

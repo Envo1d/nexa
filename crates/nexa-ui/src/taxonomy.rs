@@ -3,9 +3,9 @@ use gpui::{
     point, prelude::*, px, uniform_list,
 };
 use gpui_component::input::{Input, InputEvent, InputState};
+use nexa_appearance::{Role, clear, paint, tint};
 
 use super::{ACCENT, Gallery, LINE, MUTED, SURFACE, TEXT, button, shell::icon};
-use nexa_appearance::{rgb, rgba};
 use nexa_library::taxonomy::{Catalog, Category};
 
 mod select;
@@ -100,11 +100,11 @@ fn field_surface(
         .items_center()
         .rounded(px(6.0))
         .border_1()
-        .border_color(rgb(LINE))
-        .bg(rgb(0x1a1827))
+        .border_color(paint(LINE))
+        .bg(paint(Role::SurfaceRaised))
         .focus(|style| {
-            style.border_color(rgb(ACCENT)).shadow(vec![BoxShadow {
-                color: rgba(0xa786ff1c).into(),
+            style.border_color(paint(ACCENT)).shadow(vec![BoxShadow {
+                color: tint(Role::Accent, 0x1c).into(),
                 offset: point(px(0.0), px(0.0)),
                 blur_radius: px(0.0),
                 spread_radius: px(2.0),
@@ -121,7 +121,7 @@ fn field_input(input: &Entity<InputState>) -> Input {
         .py(px(9.5))
         .gap(px(8.0))
         .text_size(px(12.0))
-        .text_color(rgb(TEXT))
+        .text_color(paint(TEXT))
 }
 
 fn field(input: &Entity<InputState>, disabled: bool, cx: &Context<Gallery>) -> gpui::Stateful<Div> {
@@ -481,16 +481,16 @@ impl Gallery {
                     .px(px(13.0))
                     .h(px(40.0))
                     .bg(if category == editor.category {
-                        rgb(0x242034)
+                        paint(Role::SurfaceHover)
                     } else {
-                        nexa_appearance::rgba(0)
+                        clear()
                     })
                     .border_color(if category == editor.category {
-                        rgb(LINE)
+                        paint(LINE)
                     } else {
-                        nexa_appearance::rgba(0)
+                        clear()
                     })
-                    .text_color(rgb(if category == editor.category {
+                    .text_color(paint(if category == editor.category {
                         TEXT
                     } else {
                         MUTED
@@ -498,13 +498,13 @@ impl Gallery {
                     .child(
                         icon(category.icon())
                             .size(px(17.0))
-                            .text_color(rgb(category.color())),
+                            .text_color(paint(category_color(category))),
                     )
                     .child(category.label())
                     .child(
                         div()
-                            .text_size(px(11.0))
-                            .text_color(rgb(MUTED))
+                            .text_size(px(nexa_appearance::text::CAPTION))
+                            .text_color(paint(MUTED))
                             .child(count.to_string()),
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -528,8 +528,8 @@ impl Gallery {
             .p(px(3.0))
             .rounded(px(8.0))
             .border_1()
-            .border_color(rgb(LINE))
-            .bg(rgb(SURFACE));
+            .border_color(paint(LINE))
+            .bg(paint(SURFACE));
         for (index, (value, label)) in [
             (None, nexa_util::i18n::text("Все связи")),
             (Some(0), nexa_util::i18n::text("0 связей")),
@@ -548,23 +548,23 @@ impl Gallery {
                     .py(px(7.0))
                     .rounded(px(6.0))
                     .border_1()
-                    .border_color(nexa_appearance::rgba(0))
+                    .border_color(clear())
                     .text_size(px(12.0))
                     .line_height(px(15.0))
                     .bg(if editor.links == value {
-                        rgb(0x242034)
+                        paint(Role::SurfaceHover)
                     } else {
-                        nexa_appearance::rgba(0)
+                        clear()
                     })
-                    .text_color(rgb(if editor.links == value {
-                        0xd0b4fa
+                    .text_color(paint(if editor.links == value {
+                        Role::TextAccent
                     } else {
                         MUTED
                     }))
                     .when(editor.links != value, |view| {
                         view.hover_colors(
-                            Some(rgba(0xeeedf60a).into()),
-                            Some(rgb(TEXT).into()),
+                            Some(tint(Role::Text, 0x0a).into()),
+                            Some(paint(TEXT).into()),
                             None,
                         )
                     })
@@ -602,7 +602,7 @@ impl Gallery {
                 view.child(
                     div()
                         .p_4()
-                        .text_color(rgb(MUTED))
+                        .text_color(paint(MUTED))
                         .child(nexa_util::i18n::text("Загрузка справочников…")),
                 )
             })
@@ -615,7 +615,7 @@ impl Gallery {
                     div()
                         .p(px(32.0))
                         .text_center()
-                        .text_color(rgb(MUTED))
+                        .text_color(paint(MUTED))
                         .child(nexa_util::i18n::text(if filtered {
                             "Подходящих имён нет."
                         } else {
@@ -655,12 +655,12 @@ impl Gallery {
             .gap(px(13.0))
             .rounded(px(5.0))
             // `.taxonomy-entry + .taxonomy-entry` separators only.
-            .when(!first, |view| view.border_t_1().border_color(rgb(LINE)))
+            .when(!first, |view| view.border_t_1().border_color(paint(LINE)))
             .cursor_pointer()
             .bg(if editor.selected == Some(id) {
-                rgb(0x2c2644)
+                paint(Role::AccentSoft)
             } else {
-                nexa_appearance::rgba(0)
+                clear()
             })
             .when(editor.selected == Some(id), |view| {
                 view.child(
@@ -671,10 +671,10 @@ impl Gallery {
                         .bottom_0()
                         .w(px(3.0))
                         .rounded(px(3.0))
-                        .bg(rgb(ACCENT)),
+                        .bg(paint(ACCENT)),
                 )
             })
-            .hover_colors(Some(rgb(0x242034).into()), None, None)
+            .hover_colors(Some(paint(Role::SurfaceHover).into()), None, None)
             .child(
                 div()
                     .flex()
@@ -683,8 +683,8 @@ impl Gallery {
                     .size(px(34.0))
                     .flex_shrink_0()
                     .rounded(px(8.0))
-                    .bg(rgb(0x242034))
-                    .text_color(rgb(MUTED))
+                    .bg(paint(Role::SurfaceHover))
+                    .text_color(paint(MUTED))
                     .child(
                         record
                             .name
@@ -707,15 +707,22 @@ impl Gallery {
                             .font_weight(gpui::FontWeight::MEDIUM)
                             .child(record.name.clone()),
                     )
-                    .child(div().text_size(px(11.0)).text_color(rgb(MUTED)).child(
-                        if record.copyright.is_empty() {
-                            category.singular().to_owned()
-                        } else {
-                            record.copyright.clone()
-                        },
-                    )),
+                    .child(
+                        div()
+                            .text_size(px(nexa_appearance::text::CAPTION))
+                            .text_color(paint(MUTED))
+                            .child(if record.copyright.is_empty() {
+                                category.singular().to_owned()
+                            } else {
+                                record.copyright.clone()
+                            }),
+                    ),
             )
-            .child(div().text_color(rgb(MUTED)).child(record.count.to_string()))
+            .child(
+                div()
+                    .text_color(paint(MUTED))
+                    .child(record.count.to_string()),
+            )
             .on_click(cx.listener(move |this, _, window, cx| {
                 if this.taxonomy.busy || this.taxonomy.loading {
                     return;
@@ -742,16 +749,16 @@ impl Gallery {
             .overflow_y_scroll()
             .track_scroll(&editor.detail_scroll)
             .border_l_1()
-            .border_color(rgb(LINE))
+            .border_color(paint(LINE))
             .p(px(24.0))
-            .bg(rgb(0x10101a))
+            .bg(paint(Role::SurfaceAlt))
             .flex()
             .flex_col()
             .gap(px(18.0));
         if editor.loading {
             detail = detail.child(
                 div()
-                    .text_color(rgb(MUTED))
+                    .text_color(paint(MUTED))
                     .child(nexa_util::i18n::text("Загрузка справочников…")),
             );
         } else if let Some(record) = selected {
@@ -769,12 +776,12 @@ impl Gallery {
                         .flex()
                         .items_center()
                         .gap_2()
-                        .text_size(px(11.0))
-                        .text_color(rgb(MUTED))
+                        .text_size(px(nexa_appearance::text::CAPTION))
+                        .text_color(paint(MUTED))
                         .child(
                             icon(category.icon())
                                 .size(px(16.0))
-                                .text_color(rgb(category.color())),
+                                .text_color(paint(category_color(category))),
                         )
                         .child(category.singular()),
                 )
@@ -785,7 +792,11 @@ impl Gallery {
                         .child(record.name.clone()),
                 )
                 .when(!record.copyright.is_empty(), |view| {
-                    view.child(div().text_color(rgb(MUTED)).child(record.copyright.clone()))
+                    view.child(
+                        div()
+                            .text_color(paint(MUTED))
+                            .child(record.copyright.clone()),
+                    )
                 });
             detail = detail.child(heading);
             if editor.deleting {
@@ -799,7 +810,7 @@ impl Gallery {
                     ))
                     .child(
                         div()
-                            .text_color(rgb(MUTED))
+                            .text_color(paint(MUTED))
                             .child(delete_notice(category, record.count)),
                     );
             } else {
@@ -811,7 +822,7 @@ impl Gallery {
                         .child(
                             div()
                                 .text_size(px(12.0))
-                                .text_color(rgb(MUTED))
+                                .text_color(paint(MUTED))
                                 .child(nexa_util::i18n::text("Имя")),
                         )
                         .child(field(&editor.name, editor.busy || editor.loading, cx)),
@@ -825,16 +836,16 @@ impl Gallery {
                             .child(
                                 div()
                                     .text_size(px(12.0))
-                                    .text_color(rgb(MUTED))
+                                    .text_color(paint(MUTED))
                                     .child(nexa_util::i18n::text("Произведение")),
                             )
                             .child(self.copyright_select(cx)),
                     );
                 }
-                detail = detail.child(div().text_size(px(12.0)).text_color(rgb(MUTED)).child(if category == Category::Character {
+                detail = detail.child(div().text_size(px(12.0)).text_color(paint(MUTED)).child(if category == Category::Character {
                     nexa_util::i18n::text("Смена произведения обновляет все связанные файлы. Предыдущее произведение удаляется, если его больше не использует ни один персонаж файла.")
                 } else { nexa_util::i18n::text("Изменения применяются ко всем связанным файлам.") }))
-                    .when(dirty, |view| view.child(div().text_size(px(11.0)).text_color(rgb(ACCENT)).child(nexa_util::i18n::text("Несохранённые изменения"))));
+                    .when(dirty, |view| view.child(div().text_size(px(nexa_appearance::text::CAPTION)).text_color(paint(ACCENT)).child(nexa_util::i18n::text("Несохранённые изменения"))));
             }
             let can_save = !editor.busy
                 && !editor.loading
@@ -874,8 +885,12 @@ impl Gallery {
                                     nexa_util::i18n::text("Сохранить изменения")
                                 },
                             )
-                            .text_size(px(11.0))
-                            .bg(rgb(if editor.deleting { 0x8e354b } else { 0x6839ce }))
+                            .text_size(px(nexa_appearance::text::CAPTION))
+                            .bg(paint(if editor.deleting {
+                                Role::DangerFill
+                            } else {
+                                Role::AccentEnd
+                            }))
                             .when(!can_save, |v| v.opacity(0.35).cursor_default())
                             .on_click(cx.listener(
                                 move |this, _, window, cx| {
@@ -894,7 +909,7 @@ impl Gallery {
                         .gap(px(8.0))
                         .mt(px(4.0))
                         .text_size(px(12.0))
-                        .text_color(rgb(MUTED))
+                        .text_color(paint(MUTED))
                         .child(icon("files").size(px(16.0)))
                         .child(if nexa_util::i18n::english() {
                             format!("Linked files: {}", record.count)
@@ -909,7 +924,7 @@ impl Gallery {
                             super::secondary_button("dictionary-delete", "")
                                 .child(icon("trash").size(px(16.0)))
                                 .child(nexa_util::i18n::text("Удалить запись"))
-                                .text_color(rgb(0xf292a7))
+                                .text_color(paint(Role::Danger))
                                 .when(editor.busy || editor.loading, |v| {
                                     v.opacity(0.35).cursor_default()
                                 })
@@ -941,9 +956,9 @@ impl Gallery {
                     .child(nexa_util::i18n::text("Персонажи"))
                     .child(
                         div()
-                            .text_size(px(11.0))
+                            .text_size(px(nexa_appearance::text::CAPTION))
                             .font_weight(gpui::FontWeight::NORMAL)
-                            .text_color(rgb(MUTED))
+                            .text_color(paint(MUTED))
                             .child(related.len().to_string()),
                     );
                 let chips_empty = related.is_empty();
@@ -959,21 +974,21 @@ impl Gallery {
                             .px(px(9.0))
                             .py(px(7.0))
                             .border_1()
-                            .border_color(rgb(LINE))
+                            .border_color(paint(LINE))
                             .rounded(px(6.0))
-                            .bg(rgb(SURFACE))
+                            .bg(paint(SURFACE))
                             .cursor_pointer()
-                            .hover_colors(Some(rgb(0x242034).into()), None, None)
+                            .hover_colors(Some(paint(Role::SurfaceHover).into()), None, None)
                             .child(
                                 icon("person")
                                     .size(px(14.0))
-                                    .text_color(rgb(Category::Character.color())),
+                                    .text_color(paint(category_color(Category::Character))),
                             )
                             .child(div().min_w_0().child(character.name.clone()))
                             .child(
                                 div()
-                                    .text_size(px(11.0))
-                                    .text_color(rgb(MUTED))
+                                    .text_size(px(nexa_appearance::text::CAPTION))
+                                    .text_color(paint(MUTED))
                                     .child(character.count.to_string()),
                             )
                             .on_click(cx.listener(move |this, _, window, cx| {
@@ -995,13 +1010,13 @@ impl Gallery {
                 detail = detail.child(
                     div()
                         .border_t_1()
-                        .border_color(rgb(LINE))
+                        .border_color(paint(LINE))
                         .mt(px(6.0))
                         .pt(px(18.0))
                         .child(heading)
                         .map(|view| {
                             if empty {
-                                view.child(div().text_color(rgb(MUTED)).child(
+                                view.child(div().text_color(paint(MUTED)).child(
                                     nexa_util::i18n::text("В этом копирайте пока нет персонажей."),
                                 ))
                             } else {
@@ -1011,7 +1026,7 @@ impl Gallery {
                 );
             }
         } else {
-            detail = detail.child(div().text_color(rgb(MUTED)).child(nexa_util::i18n::text(
+            detail = detail.child(div().text_color(paint(MUTED)).child(nexa_util::i18n::text(
                 "Выберите запись, чтобы изменить её данные.",
             )));
         }
@@ -1058,7 +1073,7 @@ impl Gallery {
                                 div()
                                     .text_size(px(12.0))
                                     .line_height(px(15.0))
-                                    .text_color(rgb(MUTED))
+                                    .text_color(paint(MUTED))
                                     .mb_1()
                                     .child(nexa_util::i18n::text("Метаданные коллекции")),
                             )
@@ -1069,7 +1084,7 @@ impl Gallery {
                                     .font_weight(gpui::FontWeight::BOLD)
                                     .child(nexa_util::i18n::text("Справочники")),
                             )
-                            .child(div().text_color(rgb(MUTED)).child(nexa_util::i18n::text(
+                            .child(div().text_color(paint(MUTED)).child(nexa_util::i18n::text(
                                 "Выберите запись слева, чтобы изменить её данные.",
                             ))),
                     )
@@ -1079,7 +1094,7 @@ impl Gallery {
                                 .flex()
                                 .items_center()
                                 .gap_2()
-                                .text_size(px(11.0))
+                                .text_size(px(nexa_appearance::text::CAPTION))
                                 .when(editor.busy || editor.loading, |v| v.opacity(0.45))
                                 .child(icon("reset").size(px(15.0)))
                                 .on_click(cx.listener(|this, _, window, cx| {
@@ -1107,7 +1122,7 @@ impl Gallery {
                             .child(
                                 field_input(&editor.search)
                                     .disabled(editor.busy || editor.loading)
-                                    .prefix(icon("search").size(px(17.0)).text_color(rgb(MUTED)))
+                                    .prefix(icon("search").size(px(17.0)).text_color(paint(MUTED)))
                                     .when(!editor.search.read(cx).value().is_empty(), |input| {
                                         input.suffix(
                                             super::motion::button("dictionary-clear-search")
@@ -1140,25 +1155,25 @@ impl Gallery {
                                         .px(px(10.0))
                                         .py(px(7.0))
                                         .border_1()
-                                        .border_color(rgba(0))
+                                        .border_color(clear())
                                         .rounded(px(6.0))
                                         .cursor_pointer()
                                         .text_size(px(12.0))
                                         .line_height(px(15.0))
-                                        .text_color(rgb(if editor.repeated {
-                                            0xd0b4fa
+                                        .text_color(paint(if editor.repeated {
+                                            Role::TextAccent
                                         } else {
                                             MUTED
                                         }))
                                         .bg(if editor.repeated {
-                                            rgb(0x242034)
+                                            paint(Role::SurfaceHover)
                                         } else {
-                                            nexa_appearance::rgba(0)
+                                            clear()
                                         })
                                         .when(!editor.repeated, |view| {
                                             view.hover_colors(
-                                                Some(rgba(0xeeedf60a).into()),
-                                                Some(rgb(TEXT).into()),
+                                                Some(tint(Role::Text, 0x0a).into()),
+                                                Some(paint(TEXT).into()),
                                                 None,
                                             )
                                         })
@@ -1171,14 +1186,14 @@ impl Gallery {
                                                 .justify_center()
                                                 .border_1()
                                                 .rounded(px(4.0))
-                                                .border_color(rgb(if editor.repeated {
+                                                .border_color(paint(if editor.repeated {
                                                     ACCENT
                                                 } else {
                                                     MUTED
                                                 }))
                                                 .when(editor.repeated, |view| {
-                                                    view.bg(rgb(0x7b43d9))
-                                                        .text_color(rgb(0xffffff))
+                                                    view.bg(paint(Role::AccentFill))
+                                                        .text_color(paint(Role::OnAccent))
                                                         .child(
                                                             gpui_component::Icon::new(
                                                                 gpui_component::IconName::Check,
@@ -1192,8 +1207,8 @@ impl Gallery {
                                         ))
                                         .child(
                                             div()
-                                                .text_color(rgb(MUTED))
-                                                .text_size(px(11.0))
+                                                .text_color(paint(MUTED))
+                                                .text_size(px(nexa_appearance::text::CAPTION))
                                                 .child(editor.catalog.repeated().len().to_string()),
                                         )
                                         .on_click(cx.listener(|this, _, window, cx| {
@@ -1211,8 +1226,8 @@ impl Gallery {
                 div()
                     .flex()
                     .justify_between()
-                    .text_size(px(11.0))
-                    .text_color(rgb(MUTED))
+                    .text_size(px(nexa_appearance::text::CAPTION))
+                    .text_color(paint(MUTED))
                     .child(format!("{} · {} / {total}", category.label(), visible))
                     .when(category == Category::Character, |view| {
                         view.child(nexa_util::i18n::text("Имена различаются по копирайту."))
@@ -1221,7 +1236,7 @@ impl Gallery {
             .when_some(editor.error.clone(), |view, error| {
                 view.child(
                     div()
-                        .text_color(rgb(0xf09aa9))
+                        .text_color(paint(Role::Danger))
                         .child(nexa_util::i18n::text(&error).to_owned()),
                 )
             })
@@ -1231,10 +1246,10 @@ impl Gallery {
                     .flex_1()
                     .min_h_0()
                     .border_1()
-                    .border_color(rgb(LINE))
+                    .border_color(paint(LINE))
                     .rounded(px(12.0))
                     .overflow_hidden()
-                    .bg(rgb(SURFACE))
+                    .bg(paint(SURFACE))
                     .child(
                         div()
                             .flex_1()
@@ -1252,12 +1267,12 @@ impl Gallery {
                                     .justify_between()
                                     .px(px(20.0))
                                     .py(px(13.0))
-                                    .text_size(px(11.0))
-                                    .text_color(rgb(MUTED))
+                                    .text_size(px(nexa_appearance::text::CAPTION))
+                                    .text_color(paint(MUTED))
                                     .line_height(px(13.75))
-                                    .bg(rgb(0x10101a))
+                                    .bg(paint(Role::SurfaceAlt))
                                     .border_b_1()
-                                    .border_color(rgb(LINE))
+                                    .border_color(paint(LINE))
                                     .child(nexa_util::i18n::text("Имя"))
                                     .child(nexa_util::i18n::text("Связанные файлы")),
                             )
@@ -1266,14 +1281,29 @@ impl Gallery {
                     .child(detail),
             )
             .when(!self.native_catalog, |view| {
-                view.child(div().text_size(px(11.0)).text_color(rgb(MUTED)).child(
-                    nexa_util::i18n::text("Демобиблиотека · Изменения действуют до конца сеанса."),
-                ))
+                view.child(
+                    div()
+                        .text_size(px(nexa_appearance::text::CAPTION))
+                        .text_color(paint(MUTED))
+                        .child(nexa_util::i18n::text(
+                            "Демобиблиотека · Изменения действуют до конца сеанса.",
+                        )),
+                )
             })
     }
 }
 
 /// Deletion copy from TagsPanel.vue, followed by "Files on disk stay unchanged."
+/// Icon color of a dictionary category.
+fn category_color(category: Category) -> Role {
+    match category {
+        Category::Copyright => Role::CopyrightText,
+        Category::Artist => Role::Info,
+        Category::Character => Role::CharacterText,
+        Category::Tag => Role::Accent,
+    }
+}
+
 fn delete_notice(category: Category, count: usize) -> String {
     let english = nexa_util::i18n::english();
     let body = match category {

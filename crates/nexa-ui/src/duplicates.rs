@@ -1,9 +1,9 @@
 use std::{collections::BTreeSet, time::Duration};
 
 use gpui::{Context, Div, Window, div, prelude::*, px};
+use nexa_appearance::paint;
 
 use super::{Gallery, LINE, SURFACE, TEXT, motion};
-use nexa_appearance::rgb;
 use nexa_catalog::catalog::Entry;
 
 mod native;
@@ -648,9 +648,9 @@ impl Gallery {
             .rounded(px(10.0))
             .overflow_hidden()
             .border_1()
-            .border_color(rgb(LINE))
-            .bg(rgb(SURFACE))
-            .text_color(rgb(TEXT))
+            .border_color(paint(LINE))
+            .bg(paint(SURFACE))
+            .text_color(paint(TEXT))
             .text_size(px(12.0))
             .child(self.duplicates_header())
             .child(self.duplicates_controls(cx))

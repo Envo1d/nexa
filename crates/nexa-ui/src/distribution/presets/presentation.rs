@@ -1,7 +1,7 @@
 use super::matching_presets;
 use gpui::{Context, Div, Entity, Focusable, Window, div, prelude::*, px};
 use gpui_component::input::{Input, InputState};
-use nexa_appearance::rgb;
+use nexa_appearance::{Role, clear, paint, tint};
 
 use super::super::super::motion;
 use super::super::{button as base_button, note};
@@ -88,8 +88,12 @@ impl Gallery {
                     .items_start()
                     .gap(px(4.))
                     .border_color(gpui::transparent_black())
-                    .bg(nexa_appearance::rgba(0))
-                    .hover_colors(Some(rgb(0x2c2644).into()), None, Some(rgb(0x6d5aa4).into()))
+                    .bg(clear())
+                    .hover_colors(
+                        Some(paint(Role::AccentSoft).into()),
+                        None,
+                        Some(paint(Role::AccentLine).into()),
+                    )
                     .child(
                         div()
                             .font_weight(gpui::FontWeight::BOLD)
@@ -121,7 +125,7 @@ impl Gallery {
         let actions = div()
             .pt_3()
             .border_t_1()
-            .border_color(rgb(LINE))
+            .border_color(paint(LINE))
             .flex()
             .flex_col()
             .gap_2()
@@ -168,8 +172,8 @@ impl Gallery {
             .p_4()
             .rounded(px(10.))
             .border_1()
-            .border_color(rgb(LINE))
-            .bg(rgb(0x1a1827))
+            .border_color(paint(LINE))
+            .bg(paint(Role::SurfaceRaised))
             .shadow(reference_shadow())
             .occlude()
             .flex()
@@ -198,7 +202,7 @@ impl Gallery {
                     note(error)
                         .mt(px(5.))
                         .line_height(px(18.))
-                        .text_color(rgb(0xf292a7)),
+                        .text_color(paint(Role::Danger)),
                 )
             })
             .child(actions)
@@ -248,7 +252,7 @@ impl Gallery {
                                     format!("{} выбрано", e.metadata.values[field].len())
                                 }),
                             )
-                            .text_size(px(10.)),
+                            .text_size(px(nexa_appearance::text::CAPTION)),
                         )
                     },
                 ),
@@ -273,14 +277,10 @@ impl Gallery {
                         .gap(px(6.))
                         .rounded(px(12.))
                         .border_0()
-                        .text_size(px(if f32::from(window.viewport_size().width) >= 1450. {
-                            11.
-                        } else {
-                            10.
-                        }))
+                        .text_size(px(nexa_appearance::text::CAPTION))
                         .line_height(px(14.))
-                        .text_color(rgb(0xd0b4fa))
-                        .bg(rgb(0x2c263e))
+                        .text_color(paint(Role::TextAccent))
+                        .bg(paint(Role::AccentSoft))
                         .child(div().min_w_0().truncate().child(value.clone()))
                         .child(shell::icon("close").size(px(12.)).flex_shrink_0())
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -327,13 +327,13 @@ impl Gallery {
             .px_3()
             .rounded(px(8.))
             .border_1()
-            .border_color(rgb(LINE))
-            .bg(rgb(0x10101a))
-            .focus(|s| s.border_color(rgb(crate::ACCENT)))
+            .border_color(paint(LINE))
+            .bg(paint(Role::SurfaceAlt))
+            .focus(|s| s.border_color(paint(crate::ACCENT)))
             .when(
                 field != 3
                     || !self.distribution.as_ref().unwrap().preset_state.catalog[3].is_empty(),
-                |d| d.child(shell::icon("search").size(px(15.)).text_color(rgb(MUTED))),
+                |d| d.child(shell::icon("search").size(px(15.)).text_color(paint(MUTED))),
             )
             .child(
                 div()
@@ -396,7 +396,7 @@ impl Gallery {
                 }),
             );
         if field < 3 && !state.read(cx).value().trim().is_empty() && !disabled {
-            entry = entry.child(note("Enter").text_size(px(10.)));
+            entry = entry.child(note("Enter").text_size(px(nexa_appearance::text::CAPTION)));
         }
         if (e.focused == Some(field) || e.assignment.is_some())
             && !disabled
@@ -410,9 +410,9 @@ impl Gallery {
                 .top(px(44.))
                 .p(px(5.))
                 .rounded(px(8.))
-                .bg(rgb(0x1a1827))
+                .bg(paint(Role::SurfaceRaised))
                 .border_1()
-                .border_color(rgb(LINE))
+                .border_color(paint(LINE))
                 .shadow_lg()
                 .occlude()
                 .flex()
@@ -429,12 +429,12 @@ impl Gallery {
                         .flex_wrap()
                         .text_size(px(12.))
                         .line_height(px(18.))
-                        .text_color(rgb(MUTED))
+                        .text_color(paint(MUTED))
                         .child(nexa_util::i18n::text("К какому произведению относится "))
                         .child(
                             div()
                                 .font_weight(gpui::FontWeight::BOLD)
-                                .text_color(rgb(TEXT))
+                                .text_color(paint(TEXT))
                                 .child(name.clone()),
                         )
                         .child("?"),
@@ -454,7 +454,7 @@ impl Gallery {
                             .h(px(35.))
                             .border_0()
                             .rounded(px(5.))
-                            .bg(nexa_appearance::rgba(0))
+                            .bg(clear())
                             .text_size(px(12.))
                             .line_height(px(15.))
                             .font_weight(gpui::FontWeight::NORMAL)
@@ -473,8 +473,8 @@ impl Gallery {
                         .justify_start()
                         .h(px(33.75))
                         .border_0()
-                        .bg(nexa_appearance::rgba(0))
-                        .text_color(rgb(crate::ACCENT))
+                        .bg(clear())
+                        .text_color(paint(crate::ACCENT))
                         .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
                             window.prevent_default()
                         })
@@ -496,10 +496,10 @@ impl Gallery {
                             .text_size(px(13.))
                             .font_weight(gpui::FontWeight::NORMAL)
                             .h(px(36.25))
-                            .bg(rgb(if e.active == Some(i) {
-                                0x2c263e
+                            .bg(paint(if e.active == Some(i) {
+                                Role::AccentSoft
                             } else {
-                                0x1a1827
+                                Role::SurfaceRaised
                             }))
                             .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
                                 window.prevent_default()
@@ -559,10 +559,11 @@ impl Gallery {
                     .items_start()
                     .gap(px(4.))
                     .rounded(px(7.))
-                    .bg(nexa_appearance::rgba(0))
+                    .bg(clear())
                     .border_color(gpui::transparent_black())
                     .when(e.selected == Some(id), |d| {
-                        d.bg(rgb(0x2c263e)).border_color(rgb(0x6d5aa4))
+                        d.bg(paint(Role::AccentSoft))
+                            .border_color(paint(Role::AccentLine))
                     })
                     .child(
                         div()
@@ -571,7 +572,7 @@ impl Gallery {
                     )
                     .child(
                         note(&p.metadata.artist)
-                            .text_size(px(10.833))
+                            .text_size(px(nexa_appearance::text::CAPTION))
                             .line_height(px(13.54)),
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -597,8 +598,8 @@ impl Gallery {
             .flex()
             .flex_col()
             .gap_3()
-            .bg(rgb(0x10101a))
-            .border_color(rgb(LINE))
+            .bg(paint(Role::SurfaceAlt))
+            .border_color(paint(LINE))
             .when(!compact, |d| d.border_r_1())
             .when(compact, |d| d.border_b_1())
             .child(
@@ -670,7 +671,11 @@ impl Gallery {
             editor = editor.child(note(notice).line_height(px(18.)));
         }
         if let Some(error) = &state.error {
-            editor = editor.child(note(error).text_color(rgb(0xf292a7)).line_height(px(18.)));
+            editor = editor.child(
+                note(error)
+                    .text_color(paint(Role::Danger))
+                    .line_height(px(18.)),
+            );
         }
 
         editor
@@ -687,7 +692,7 @@ impl Gallery {
             .px(px(22.))
             .py_4()
             .border_t_1()
-            .border_color(rgb(LINE))
+            .border_color(paint(LINE))
             .flex_shrink_0();
         if e.confirming_delete {
             footer = footer
@@ -806,11 +811,11 @@ impl Gallery {
                     )
                     .bg(motion::Surface::gradient(
                         120.,
-                        rgb(0x7b43d9),
-                        rgb(0x6839ce),
+                        paint(Role::AccentFill),
+                        paint(Role::AccentEnd),
                     ))
-                    .border_color(nexa_appearance::rgba(0))
-                    .hover_colors(Some(rgb(0x8853e1).into()), None, None)
+                    .border_color(clear())
+                    .hover_colors(Some(paint(Role::AccentHover).into()), None, None)
                     .when(!can_save, disabled_button)
                     .keyboard_focus(false)
                     .track_focus(&e.save_focus.clone().tab_stop(can_save))
@@ -840,7 +845,7 @@ impl Gallery {
             .px(px(22.))
             .py(px(18.))
             .border_b_1()
-            .border_color(rgb(LINE))
+            .border_color(paint(LINE))
             .flex_shrink_0()
             .child(
                 div()
@@ -872,11 +877,11 @@ impl Gallery {
                     .size(px(28.))
                     .p_0()
                     .border_0()
-                    .bg(nexa_appearance::rgba(0))
-                    .text_color(rgb(MUTED))
+                    .bg(clear())
+                    .text_color(paint(MUTED))
                     .hover_colors(
-                        Some(nexa_appearance::rgba(0xa786ff1a).into()),
-                        Some(rgb(TEXT).into()),
+                        Some(tint(Role::Accent, 0x1a).into()),
+                        Some(paint(TEXT).into()),
                         None,
                     )
                     .child(shell::icon("close").size(px(18.)))
@@ -954,10 +959,10 @@ impl Gallery {
             .max_h(px(height))
             .flex()
             .flex_col()
-            .bg(rgb(SURFACE))
-            .text_color(rgb(TEXT))
+            .bg(paint(SURFACE))
+            .text_color(paint(TEXT))
             .border_1()
-            .border_color(rgb(LINE))
+            .border_color(paint(LINE))
             .rounded(px(14.))
             .shadow(reference_shadow())
             .on_mouse_down_out(
@@ -994,7 +999,7 @@ impl Gallery {
         div()
             .absolute()
             .inset_0()
-            .bg(nexa_appearance::rgba(0x05040cab))
+            .bg(tint(Role::Backdrop, 0xab))
             .flex()
             .items_center()
             .justify_center()
@@ -1027,7 +1032,7 @@ fn plain_input(
         .id(("preset-text", state.entity_id()))
         .track_focus(&state.focus_handle(cx))
         .focus(|s| {
-            s.border_color(rgb(crate::ACCENT))
+            s.border_color(paint(crate::ACCENT))
                 .shadow(reference_focus_ring())
         })
         .relative()
@@ -1038,8 +1043,8 @@ fn plain_input(
         .flex_shrink_0()
         .rounded(px(7.))
         .border_1()
-        .border_color(rgb(LINE))
-        .bg(rgb(0x1a1927))
+        .border_color(paint(LINE))
+        .bg(paint(Role::SurfaceInput))
         .child(
             Input::new(state)
                 .appearance(false)
@@ -1061,13 +1066,13 @@ fn placeholder_label(text: &str) -> Div {
         .truncate()
         .text_size(px(13.))
         .line_height(px(16.25))
-        .text_color(rgb(0x757575))
+        .text_color(paint(Role::Subtle))
         .child(text.to_owned())
 }
 
 fn reference_shadow() -> Vec<gpui::BoxShadow> {
     vec![gpui::BoxShadow {
-        color: nexa_appearance::rgba(0x00000080).into(),
+        color: tint(Role::Shadow, 0x80).into(),
         offset: gpui::point(px(0.), px(20.)),
         blur_radius: px(70.),
         spread_radius: px(0.),
@@ -1078,9 +1083,13 @@ fn button(id: impl Into<gpui::ElementId>, title: &str) -> motion::MotionDiv {
     base_button(id, title)
         .flex_shrink_0()
         .keyboard_focus(true)
-        .focus_ring(rgb(SURFACE))
+        .focus_ring(paint(SURFACE))
         .h(px(32.))
-        .hover_colors(Some(rgb(0x242034).into()), None, Some(rgb(0x6d5aa4).into()))
+        .hover_colors(
+            Some(paint(Role::SurfaceHover).into()),
+            None,
+            Some(paint(Role::AccentLine).into()),
+        )
 }
 
 fn bounds_marker(
@@ -1096,7 +1105,7 @@ fn reference_focus_ring() -> Vec<gpui::BoxShadow> {
     [(crate::ACCENT, 5.), (SURFACE, 3.)]
         .into_iter()
         .map(|(color, spread)| gpui::BoxShadow {
-            color: rgb(color).into(),
+            color: paint(color).into(),
             offset: gpui::point(px(0.), px(0.)),
             blur_radius: px(0.),
             spread_radius: px(spread),
@@ -1113,5 +1122,5 @@ fn focus_outline(radius: f32) -> Div {
         .left(px(-5.))
         .rounded(px(radius + 5.))
         .border_2()
-        .border_color(rgb(crate::ACCENT))
+        .border_color(paint(crate::ACCENT))
 }

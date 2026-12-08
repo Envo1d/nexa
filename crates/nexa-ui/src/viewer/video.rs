@@ -1,10 +1,10 @@
 use std::time::{Duration, Instant};
 
 use gpui::{App, Context, Div, MouseButton, Point, Window, div, prelude::*, px};
+use nexa_appearance::{Role, paint, tint};
 
 use super::{Gallery, presentation::video_icon_button as icon_button};
 use crate::{ACCENT, MUTED};
-use nexa_appearance::rgb;
 use nexa_platform::config::PlayerPrefs;
 
 const RESUME_LIMIT: Duration = Duration::from_secs(1);
@@ -284,9 +284,9 @@ impl Gallery {
             .w(px(toolbar_width))
             .px(px(padding))
             .py(px(if compact { 10.0 } else { 12.0 }))
-            .bg(rgb(0x141420))
+            .bg(paint(Role::Surface))
             .border_1()
-            .border_color(rgb(0x514361))
+            .border_color(paint(Role::LineStrong))
             .rounded(px(if fullscreen { 0.0 } else { 24.0 }))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
@@ -333,7 +333,7 @@ impl Gallery {
                         div()
                             .min_w(px(80.0))
                             .text_size(px(12.0))
-                            .text_color(rgb(MUTED))
+                            .text_color(paint(MUTED))
                             .child(format!("{} / {}", time(position), time(duration))),
                     )
                     .child(
@@ -418,13 +418,13 @@ impl Gallery {
                 .my(px(4.0))
                 .flex()
                 .gap(px(12.0))
-                .child(div().flex_1().text_color(rgb(MUTED)).child(label))
+                .child(div().flex_1().text_color(paint(MUTED)).child(label))
                 .child(value)
         });
         let note = div()
             .mt(px(10.0))
             .line_height(px(18.0))
-            .text_color(rgb(MUTED))
+            .text_color(paint(MUTED))
             .child(nexa_util::i18n::text("Данные движка cadence. Недоступные измерения отмечены знаком —. Частота физического отображения монитором не измеряется."));
 
         div()
@@ -435,9 +435,9 @@ impl Gallery {
             .p(px(12.0))
             .rounded(px(8.0))
             .border_1()
-            .border_color(nexa_appearance::rgba(0xffffff30))
-            .bg(nexa_appearance::rgba(0x0a0a12c2))
-            .text_color(rgb(0xffffff))
+            .border_color(tint(Role::OnMedia, 0x30))
+            .bg(tint(Role::MediaScrim, 0xc2))
+            .text_color(paint(Role::OnMedia))
             .text_size(px(12.0))
             .children(measurements)
             .child(note)
@@ -452,13 +452,13 @@ fn track(width: f32, value: f32) -> Div {
         .h(px(5.0))
         .w_full()
         .rounded(px(8.0))
-        .bg(rgb(0x514361))
+        .bg(paint(Role::LineStrong))
         .child(
             div()
                 .h_full()
                 .w(px(progress))
                 .rounded(px(8.0))
-                .bg(rgb(ACCENT)),
+                .bg(paint(ACCENT)),
         )
         .child(
             div()
@@ -467,7 +467,7 @@ fn track(width: f32, value: f32) -> Div {
                 .left(px((progress - 6.0).clamp(0.0, width - 12.0)))
                 .size(px(12.0))
                 .rounded_full()
-                .bg(rgb(ACCENT)),
+                .bg(paint(ACCENT)),
         )
 }
 

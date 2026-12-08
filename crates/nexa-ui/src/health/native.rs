@@ -1,8 +1,8 @@
 use gpui::{Context, Div, FontWeight, div, prelude::*, px};
+use nexa_appearance::{Role, paint};
 
 use super::presentation::{button, primary};
 use super::{Gallery, HINTS, ICONS, LABELS, LINE, MUTED, REASONS, empty, icon, muted, panel};
-use nexa_appearance::rgb;
 
 fn reason_key(reason: &str) -> &str {
     match reason {
@@ -68,7 +68,7 @@ impl Gallery {
             .gap_3()
             .p_4()
             .border_b_1()
-            .border_color(rgb(LINE))
+            .border_color(paint(LINE))
             .child(
                 div()
                     .flex_1()
@@ -116,12 +116,13 @@ impl Gallery {
                     .px_3()
                     .py_2()
                     .rounded(px(6.0))
-                    .bg(rgb(0x1a1827))
+                    .bg(paint(Role::SurfaceRaised))
                     .flex()
                     .items_center()
                     .gap_2()
                     .when(category == index, |view| {
-                        view.bg(rgb(0x2c263f)).border_color(rgb(0x6d5a90))
+                        view.bg(paint(Role::AccentSoft))
+                            .border_color(paint(Role::AccentLine))
                     })
                     .when(disabled, |view| view.opacity(0.35).cursor_default())
                     .child(icon(ICONS[index]).size(px(16.0)))
@@ -131,9 +132,9 @@ impl Gallery {
                             .px(px(6.0))
                             .py(px(2.0))
                             .rounded(px(4.0))
-                            .bg(rgb(0x242034))
-                            .text_size(px(11.0))
-                            .text_color(rgb(MUTED))
+                            .bg(paint(Role::SurfaceHover))
+                            .text_size(px(nexa_appearance::text::CAPTION))
+                            .text_color(paint(MUTED))
                             .child(native.page.counts[index].to_string()),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -151,11 +152,11 @@ impl Gallery {
             .p_4()
             .rounded(px(10.0))
             .border_1()
-            .border_color(rgb(LINE))
+            .border_color(paint(LINE))
             .bg(gpui::linear_gradient(
                 110.0,
-                gpui::linear_color_stop(rgb(0x141420), 0.0),
-                gpui::linear_color_stop(rgb(0x10101a), 1.0),
+                gpui::linear_color_stop(paint(Role::Surface), 0.0),
+                gpui::linear_color_stop(paint(Role::SurfaceAlt), 1.0),
             ))
             .child(
                 div()
@@ -217,7 +218,7 @@ impl Gallery {
             .child(
                 muted(feedback.0)
                     .min_h(px(24.0))
-                    .when(feedback.1, |view| view.text_color(rgb(0xf292a7))),
+                    .when(feedback.1, |view| view.text_color(paint(Role::Danger))),
             )
             .child(category_buttons)
             .child(
@@ -262,21 +263,21 @@ impl Gallery {
             .p_3()
             .rounded(px(8.0))
             .bg(if selected {
-                rgb(0x2c263f)
+                paint(Role::AccentSoft)
             } else {
-                rgb(0x141420)
+                paint(Role::Surface)
             })
             .border_color(if selected {
-                rgb(0x6d5a90)
+                paint(Role::AccentLine)
             } else {
-                rgb(0x141420)
+                paint(Role::Surface)
             })
             .child(
                 div()
                     .p_2()
                     .rounded(px(6.0))
-                    .bg(rgb(0x1a1827))
-                    .text_color(rgb(0xa786ff))
+                    .bg(paint(Role::SurfaceRaised))
+                    .text_color(paint(Role::Accent))
                     .child(icon(icon_name).size(px(22.0))),
             )
             .child(
@@ -290,15 +291,15 @@ impl Gallery {
                     .child(div().font_weight(FontWeight::BOLD).child(title))
                     .child(
                         muted(caption)
-                            .text_size(px(11.0))
+                            .text_size(px(nexa_appearance::text::CAPTION))
                             .line_height(px(14.0))
                             .whitespace_nowrap(),
                     )
                     .child(
                         div()
-                            .text_size(px(11.0))
+                            .text_size(px(nexa_appearance::text::CAPTION))
                             .line_height(px(14.0))
-                            .text_color(rgb(0xefbc79))
+                            .text_color(paint(Role::Warning))
                             .child(reason_key(&issue.reason).to_owned()),
                     ),
             )
@@ -341,8 +342,12 @@ impl Gallery {
             .px_4()
             .py_3()
             .border_t_1()
-            .border_color(rgb(LINE))
-            .child(muted(label).flex_1().text_size(px(11.0)))
+            .border_color(paint(LINE))
+            .child(
+                muted(label)
+                    .flex_1()
+                    .text_size(px(nexa_appearance::text::CAPTION)),
+            )
             .child(
                 button("health-prev", nexa_util::i18n::text("Назад"))
                     .when(disabled || native.offset == 0, |view| {
@@ -393,7 +398,7 @@ impl Gallery {
                     .gap_3()
                     .p_4()
                     .text_center()
-                    .child(icon("info").size(px(32.0)).text_color(rgb(0xa786ff)))
+                    .child(icon("info").size(px(32.0)).text_color(paint(Role::Accent)))
                     .child(muted(nexa_util::i18n::text(
                         "Выберите проблему, чтобы посмотреть разметку и доступные исправления.",
                     ))),
@@ -422,7 +427,7 @@ impl Gallery {
             .child(
                 div()
                     .py_3()
-                    .text_color(rgb(0xefbc79))
+                    .text_color(paint(Role::Warning))
                     .flex()
                     .gap_2()
                     .child(icon("warning").size(px(18.0)))
@@ -486,13 +491,17 @@ impl Gallery {
                     .gap_3()
                     .py_4()
                     .border_y_1()
-                    .border_color(rgb(LINE))
+                    .border_color(paint(LINE))
                     .children(fields.into_iter().map(|(label, value)| {
                         div()
                             .flex()
                             .flex_col()
                             .gap_1()
-                            .child(muted(label).line_height(px(16.5)).text_size(px(11.0)))
+                            .child(
+                                muted(label)
+                                    .line_height(px(16.5))
+                                    .text_size(px(nexa_appearance::text::CAPTION)),
+                            )
                             .child(value)
                     })),
             );
@@ -537,9 +546,9 @@ impl Gallery {
                         nexa_util::i18n::text("Настройки индексирования"),
                     )
                     .when(native.busy, |view| view.opacity(0.35))
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.open_settings_at(3, window, cx)),
-                    ),
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_settings_at(crate::settings::INDEXING_SECTION, window, cx)
+                    })),
                 );
             }
             2 => {
@@ -589,8 +598,8 @@ impl Gallery {
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .bg(rgb(0x10101a))
-                    .border_color(rgb(0x6d5a90))
+                    .bg(paint(Role::SurfaceAlt))
+                    .border_color(paint(Role::AccentLine))
                     .child(
                         div()
                             .text_size(px(14.0))
@@ -607,8 +616,8 @@ impl Gallery {
                                 .px_3()
                                 .py_2()
                                 .rounded(px(8.0))
-                                .bg(rgb(0x152b46))
-                                .text_color(rgb(0x8bbbff))
+                                .bg(paint(Role::InfoBg))
+                                .text_color(paint(Role::Info))
                                 .child(nexa_util::i18n::text(
                                     "По этому пути уже есть найденная запись без разметки. После подтверждения она будет объединена с отсутствующей записью с сохранением её тегов и избранного.",
                                 )),
@@ -627,9 +636,9 @@ impl Gallery {
                                     .mt(px(3.0))
                                     .flex_shrink_0()
                                     .border_1()
-                                    .border_color(rgb(MUTED))
+                                    .border_color(paint(MUTED))
                                     .rounded(px(2.0))
-                                    .bg(rgb(if native.confirmed { 0xa786ff } else { 0x393939 }))
+                                    .bg(paint(if native.confirmed { Role::Accent } else { Role::LineStrong }))
                                     .flex()
                                     .items_center()
                                     .justify_center()
@@ -637,7 +646,7 @@ impl Gallery {
                                         view.child(
                                             icon("check")
                                                 .size(px(11.0))
-                                                .text_color(rgb(0xffffff)),
+                                                .text_color(paint(Role::OnAccent)),
                                         )
                                     }),
                             )

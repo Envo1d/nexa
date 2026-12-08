@@ -2,7 +2,7 @@ use std::path::Path;
 
 use rusqlite::{Connection, params};
 
-use super::{Draft, normalize, save};
+use super::{Draft, normalize, save, undo};
 use nexa_platform::config::{Config, Paths};
 
 fn paths(database: std::path::PathBuf) -> Paths {
@@ -152,6 +152,53 @@ fn distribution_assigns_library_metadata_and_incoming_order() {
         )
         .unwrap();
     assert_eq!(title, "Clip");
+}
+
+#[test]
+fn undo_returns_distributed_files_to_stage_unless_they_changed() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("vault.db");
+    fixture(&database);
+    let paths = paths(database.clone());
+    let config = Config {
+        library_path: Some("C:/Library".into()),
+        staging_path: Some("C:/Stage".into()),
+        ..Default::default()
+    };
+    let state = || {
+        Connection::open(&database)
+            .unwrap()
+            .query_row(
+                concat!(
+                    "SELECT COUNT(*),COUNT(artist_id),COUNT(library_assignment),",
+                    "COUNT(naming_order),(SELECT COUNT(*) FROM media_tags),",
+                    "(SELECT COUNT(*) FROM media_characters),",
+                    "(SELECT COUNT(*) FROM video_metadata) FROM media",
+                ),
+                [],
+                |row| {
+                    (0..7)
+                        .map(|index| row.get(index))
+                        .collect::<Result<Vec<i64>, _>>()
+                },
+            )
+            .unwrap()
+    };
+    let before = state();
+
+    let snapshot = save(&paths, &config, true, &[2, 3], &draft()).unwrap();
+    assert_ne!(state(), before);
+    undo(&paths, &snapshot).unwrap();
+    assert_eq!(state(), before);
+
+    let snapshot = save(&paths, &config, true, &[2, 3], &draft()).unwrap();
+    Connection::open(&database)
+        .unwrap()
+        .execute("UPDATE media SET relative_path='moved.png' WHERE id=3", [])
+        .unwrap();
+    let distributed = state();
+    assert!(undo(&paths, &snapshot).is_err());
+    assert_eq!(state(), distributed);
 }
 
 #[test]

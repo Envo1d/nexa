@@ -137,6 +137,10 @@ pub(super) fn text(key: &str) -> &'static str {
         "staging" => nexa_util::i18n::text("Входящие"),
         "stagingDescription" => nexa_util::i18n::text("Выберите папку для входящих медиафайлов."),
         "stagingPath" => nexa_util::i18n::text("Папка входящих файлов"),
+        "folders" => nexa_util::i18n::text("Папки"),
+        "foldersDescription" => nexa_util::i18n::text("Папки библиотеки и входящих."),
+        "data" => nexa_util::i18n::text("Данные"),
+        "dataDescription" => nexa_util::i18n::text("Кэш, резервные копии и журналы."),
         "structure" => nexa_util::i18n::text("Структура"),
         "structureDescription" => {
             nexa_util::i18n::text("Настройте организацию библиотеки на диске.")
@@ -149,10 +153,9 @@ pub(super) fn text(key: &str) -> &'static str {
         "theme" => nexa_util::i18n::text("Тема"),
         "theme-arctic-blue" => nexa_util::i18n::text("Арктический синий"),
         "theme-forest" => nexa_util::i18n::text("Лес"),
-        "theme-graphite" => nexa_util::i18n::text("Графит"),
-        "theme-paper" => nexa_util::i18n::text("Бумага"),
-        "theme-rosewood" => nexa_util::i18n::text("Розовое дерево"),
-        "theme-warm-amber" => nexa_util::i18n::text("Тёплый янтарь"),
+        "theme-aurora" => nexa_util::i18n::text("Аврора"),
+        "theme-sunset" => nexa_util::i18n::text("Закат"),
+        "theme-mist" => nexa_util::i18n::text("Туман"),
         "themeDescription" => {
             nexa_util::i18n::text("Выберите цветовую тему. Применяется после сохранения.")
         }

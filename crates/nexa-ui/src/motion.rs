@@ -4,8 +4,7 @@ use gpui::{
     AnyElement, App, Background, Div, ElementId, Hsla, Interactivity, IntoElement, ParentElement,
     RenderOnce, Rgba, Stateful, StyleRefinement, Styled, Window, div, prelude::*,
 };
-
-use nexa_appearance::rgba;
+use nexa_appearance::{Role, clear, paint, tint};
 
 pub(super) fn enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -166,7 +165,7 @@ pub(super) fn button(id: impl Into<ElementId>) -> MotionDiv {
     MotionDiv {
         element: div().id(id.clone()),
         id,
-        background: rgba(0).into(),
+        background: clear().into(),
         hover_background: None,
         hover_text: None,
         hover_border: None,
@@ -271,13 +270,13 @@ impl RenderOnce for MotionDiv {
                     return style;
                 }
                 let mut shadows = vec![gpui::BoxShadow {
-                    color: nexa_appearance::rgba(0xa786ff80).into(),
+                    color: tint(Role::Accent, 0x80).into(),
                     offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
                     blur_radius: gpui::px(0.0),
                     spread_radius: gpui::px(if ring_background.is_some() { 5.0 } else { 2.0 }),
                 }];
                 if let Some(background) = ring_background {
-                    shadows[0].color = nexa_appearance::rgb(super::ACCENT).into();
+                    shadows[0].color = paint(super::ACCENT).into();
                     shadows.push(gpui::BoxShadow {
                         color: background.into(),
                         offset: gpui::point(gpui::px(0.), gpui::px(0.)),
@@ -286,9 +285,7 @@ impl RenderOnce for MotionDiv {
                     });
                     style.shadow(shadows)
                 } else {
-                    style
-                        .border_color(nexa_appearance::rgb(super::ACCENT))
-                        .shadow(shadows)
+                    style.border_color(paint(super::ACCENT)).shadow(shadows)
                 }
             });
             if !quiet && ring_background.is_some() && focus.is_focused(window) {
@@ -301,7 +298,7 @@ impl RenderOnce for MotionDiv {
                         .left(gpui::px(-5.))
                         .rounded(gpui::px(11.))
                         .border_2()
-                        .border_color(nexa_appearance::rgb(super::ACCENT)),
+                        .border_color(paint(super::ACCENT)),
                 );
             }
         }

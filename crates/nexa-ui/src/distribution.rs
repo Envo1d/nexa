@@ -1,8 +1,8 @@
 use gpui::{Context, Div, Entity, Focusable, Window, div, prelude::*, px};
 use gpui_component::input::{Input, InputEvent, InputState};
+use nexa_appearance::{Role, paint, tint};
 
 use super::{Gallery, LINE, MUTED, SHELL, SURFACE, TEXT, metadata_options, motion, shell};
-use nexa_appearance::rgb;
 use nexa_catalog::catalog_db::Dictionary;
 
 mod batch;
@@ -35,6 +35,8 @@ pub(super) struct Wizard {
     done: bool,
     completed: usize,
     dirty: bool,
+    /// Distributed files of this run that can still return to Stage.
+    undo: nexa_library::library_metadata::Undo,
     saving: bool,
     all: bool,
     retain: bool,
@@ -196,6 +198,7 @@ impl Gallery {
             done: false,
             completed: 0,
             dirty: false,
+            undo: Default::default(),
             saving: false,
             all: false,
             retain: false,
@@ -348,7 +351,8 @@ impl Gallery {
                     w.saving = false;
                     let saved = result.is_ok();
                     match result {
-                        Ok(()) => {
+                        Ok(snapshot) => {
+                            w.undo.extend(snapshot);
                             w.completed = count;
                             w.done = true;
                             w.dirty = true;
@@ -459,7 +463,12 @@ impl Gallery {
             if self.native_catalog {
                 if w.dirty {
                     self.reload_catalog(cx);
-                    self.request_disk_sync(cx);
+                    if w.undo.is_empty() {
+                        self.request_disk_sync(cx);
+                    } else {
+                        // Files stay where they are while Undo is offered.
+                        self.offer_distribution_undo(w.undo, cx);
+                    }
                 }
                 if w.health_target {
                     self.load_health(cx);
@@ -528,7 +537,7 @@ fn heading(text: &str) -> Div {
         .text_size(px(15.))
         .line_height(px(18.75))
         .font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(rgb(TEXT))
+        .text_color(paint(TEXT))
         .child(text.to_owned())
 }
 
@@ -544,7 +553,7 @@ fn note(text: &str) -> Div {
     div()
         .text_size(px(12.))
         .line_height(px(15.6))
-        .text_color(rgb(MUTED))
+        .text_color(paint(MUTED))
         .child(text.to_owned())
 }
 
@@ -553,7 +562,7 @@ fn row(label: &str, value: String) -> Div {
         .w_full()
         .py(px(9.))
         .border_b_1()
-        .border_color(rgb(LINE))
+        .border_color(paint(LINE))
         .flex()
         .gap(px(16.))
         .child(div().w(px(140.)).child(note(label)))
@@ -570,9 +579,13 @@ fn row(label: &str, value: String) -> Div {
 fn button(id: impl Into<gpui::ElementId>, title: &str) -> motion::MotionDiv {
     motion::button(id)
         .keyboard_focus(true)
-        .focus_ring(rgb(SURFACE))
+        .focus_ring(paint(SURFACE))
         .cursor_pointer()
-        .hover_colors(Some(rgb(0x242034).into()), None, Some(rgb(0x6d568f).into()))
+        .hover_colors(
+            Some(paint(Role::SurfaceHover).into()),
+            None,
+            Some(paint(Role::AccentLine).into()),
+        )
         .flex()
         .items_center()
         .justify_center()
@@ -580,10 +593,10 @@ fn button(id: impl Into<gpui::ElementId>, title: &str) -> motion::MotionDiv {
         .px(px(12.))
         .h(px(34.))
         .rounded(px(6.))
-        .bg(rgb(0x1a1827))
+        .bg(paint(Role::SurfaceRaised))
         .border_1()
-        .border_color(rgb(LINE))
-        .text_size(px(11.))
+        .border_color(paint(LINE))
+        .text_size(px(nexa_appearance::text::CAPTION))
         .line_height(px(13.75))
         .font_weight(gpui::FontWeight::MEDIUM)
         .when(!title.is_empty(), |d| d.child(title.to_owned()))
@@ -616,14 +629,14 @@ fn input_surface(
         .items_center()
         .rounded(px(8.))
         .border_1()
-        .border_color(rgb(LINE))
-        .bg(rgb(0x10101a))
-        .focus(|style| style.border_color(rgb(super::ACCENT)))
+        .border_color(paint(LINE))
+        .bg(paint(Role::SurfaceAlt))
+        .focus(|style| style.border_color(paint(super::ACCENT)))
         .when(search_icon, |field| {
             field.child(
                 div()
                     .ml_3()
-                    .text_color(rgb(MUTED))
+                    .text_color(paint(MUTED))
                     .child(shell::icon("search").size(px(15.))),
             )
         })
@@ -643,7 +656,7 @@ fn wizard_glow(width: f32, height: f32) -> Div {
         .h(px(glow_height))
         .rounded_full()
         .shadow(vec![gpui::BoxShadow {
-            color: nexa_appearance::rgba((super::ACCENT << 8) | 0x21).into(),
+            color: tint(Role::Accent, 0x21).into(),
             offset: gpui::point(px(0.), px(0.)),
             blur_radius: px(width * 0.14),
             spread_radius: px(0.),

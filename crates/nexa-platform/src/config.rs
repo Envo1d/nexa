@@ -80,25 +80,29 @@ impl Locale {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Theme {
+    // Aliases keep settings written before the redesign loadable; the next save
+    // stores the replacement name.
     #[default]
+    #[serde(alias = "graphite")]
     MidnightViolet,
-    Graphite,
     ArcticBlue,
     Forest,
-    WarmAmber,
-    Rosewood,
-    Paper,
+    #[serde(alias = "rosewood")]
+    Aurora,
+    #[serde(alias = "warm-amber")]
+    Sunset,
+    #[serde(alias = "paper")]
+    Mist,
 }
 
 impl Theme {
     pub fn from_index(index: usize) -> Self {
         match index {
-            1 => Self::Graphite,
-            2 => Self::ArcticBlue,
-            3 => Self::Forest,
-            4 => Self::WarmAmber,
-            5 => Self::Rosewood,
-            6 => Self::Paper,
+            1 => Self::ArcticBlue,
+            2 => Self::Forest,
+            3 => Self::Aurora,
+            4 => Self::Sunset,
+            5 => Self::Mist,
             _ => Self::MidnightViolet,
         }
     }
@@ -106,12 +110,11 @@ impl Theme {
     pub fn index(self) -> usize {
         match self {
             Self::MidnightViolet => 0,
-            Self::Graphite => 1,
-            Self::ArcticBlue => 2,
-            Self::Forest => 3,
-            Self::WarmAmber => 4,
-            Self::Rosewood => 5,
-            Self::Paper => 6,
+            Self::ArcticBlue => 1,
+            Self::Forest => 2,
+            Self::Aurora => 3,
+            Self::Sunset => 4,
+            Self::Mist => 5,
         }
     }
 }
@@ -589,7 +592,7 @@ mod tests {
         changed.video_subfolder = "Clips".into();
         changed.gif_subfolder = "Gifs".into();
         changed.locale = Locale::Russian;
-        changed.theme = Theme::Paper;
+        changed.theme = Theme::Mist;
         let mut store = store;
         store.save(changed.clone()).unwrap();
 
@@ -609,7 +612,7 @@ mod tests {
         assert_eq!(store.config(), &Config::default());
 
         let mut changed = store.config().clone();
-        changed.theme = Theme::Paper;
+        changed.theme = Theme::Mist;
         store.save(changed.clone()).unwrap();
         assert_eq!(store.config(), &changed);
         assert_eq!(std::fs::read(&paths.config).unwrap(), original);
@@ -703,11 +706,30 @@ mod tests {
     }
 
     #[test]
+    fn replaced_themes_load_as_their_successors() {
+        let successors = [
+            ("graphite", Theme::MidnightViolet),
+            ("warm-amber", Theme::Sunset),
+            ("rosewood", Theme::Aurora),
+            ("paper", Theme::Mist),
+        ];
+
+        for (legacy, expected) in successors {
+            let theme: Theme = serde_json::from_str(&format!("\"{legacy}\"")).unwrap();
+            assert_eq!(theme, expected);
+            assert_ne!(
+                serde_json::to_string(&theme).unwrap(),
+                format!("\"{legacy}\"")
+            );
+        }
+    }
+
+    #[test]
     fn locale_and_theme_indices_round_trip() {
         for index in 0..=2 {
             assert_eq!(Locale::from_index(index).index(), index);
         }
-        for index in 0..=6 {
+        for index in 0..=5 {
             assert_eq!(Theme::from_index(index).index(), index);
         }
         assert_eq!(Locale::from_index(99), Locale::System);

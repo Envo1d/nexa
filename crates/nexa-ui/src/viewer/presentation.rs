@@ -2,10 +2,10 @@ use gpui::{
     Context, Div, Focusable, FontWeight, MouseButton, ObjectFit, StyledImage, Window, div, img,
     point, prelude::*, px,
 };
+use nexa_appearance::{Role, clear, paint, tint};
 
 use super::{Gallery, Panel, UNSUPPORTED};
 use crate::{ACCENT, LINE, MUTED, TEXT, motion, shell::icon};
-use nexa_appearance::{rgb, rgba};
 
 pub(super) fn icon_button(
     id: impl Into<gpui::ElementId>,
@@ -69,10 +69,18 @@ pub(super) fn sized_icon_button(
         .justify_center()
         .rounded(px(5.0))
         .cursor_pointer()
-        .text_color(rgb(if active { ACCENT } else { MUTED }))
-        .bg(if active { rgb(0x2c2644) } else { rgba(0) })
+        .text_color(paint(if active { ACCENT } else { MUTED }))
+        .bg(if active {
+            paint(Role::AccentSoft)
+        } else {
+            clear()
+        })
         .when(!active, |view| {
-            view.hover_colors(Some(rgba(0xa786ff1a).into()), Some(rgb(TEXT).into()), None)
+            view.hover_colors(
+                Some(tint(Role::Accent, 0x1a).into()),
+                Some(paint(TEXT).into()),
+                None,
+            )
         })
         .child(icon(name).size(px(size)))
         .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(label).build(window, cx))
@@ -84,7 +92,7 @@ pub(super) fn label_button(id: &'static str, label: &str) -> motion::MotionDiv {
         .min_h(px(32.0))
         .px(px(12.0))
         .py(px(8.0))
-        .text_size(px(11.0))
+        .text_size(px(nexa_appearance::text::CAPTION))
         .line_height(px(13.75))
         .font_weight(FontWeight::MEDIUM)
         .flex()
@@ -92,8 +100,8 @@ pub(super) fn label_button(id: &'static str, label: &str) -> motion::MotionDiv {
         .justify_center()
         .rounded(px(6.0))
         .cursor_pointer()
-        .text_color(rgb(TEXT))
-        .hover_colors(Some(rgb(0x242034).into()), None, None)
+        .text_color(paint(TEXT))
+        .hover_colors(Some(paint(Role::SurfaceHover).into()), None, None)
         .child(label.to_owned())
 }
 
@@ -217,7 +225,7 @@ impl Gallery {
             .min_h_0()
             .w_full()
             .overflow_hidden()
-            .bg(rgb(0x090a0e))
+            .bg(paint(Role::MediaBackdrop))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
@@ -266,10 +274,10 @@ impl Gallery {
                             .max_w(px(width * 0.7))
                             .p(px(20.0))
                             .rounded(px(12.0))
-                            .bg(rgba(0x0a0a12c2))
-                            .text_color(rgb(0xffffff))
+                            .bg(tint(Role::MediaScrim, 0xc2))
+                            .text_color(paint(Role::OnMedia))
                             .border_1()
-                            .border_color(rgba(0xffffff20))
+                            .border_color(tint(Role::OnMedia, 0x20))
                             .flex()
                             .flex_col()
                             .items_center()
@@ -278,9 +286,9 @@ impl Gallery {
                             .child(error)
                             .child(
                                 label_button("viewer-retry", nexa_util::i18n::text("Повторить"))
-                                    .bg(rgb(0x1a1827))
+                                    .bg(paint(Role::SurfaceRaised))
                                     .border_1()
-                                    .border_color(rgb(LINE))
+                                    .border_color(paint(LINE))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         if let Some(index) = this.selected {
                                             gpui::ImageSource::from(
@@ -324,9 +332,9 @@ impl Gallery {
                     .px(px(12.0))
                     .py(px(8.0))
                     .rounded(px(8.0))
-                    .bg(rgba(0x0a0a12c2))
-                    .text_size(px(11.0))
-                    .text_color(rgb(0xf292a7))
+                    .bg(tint(Role::MediaScrim, 0xc2))
+                    .text_size(px(nexa_appearance::text::CAPTION))
+                    .text_color(paint(Role::Danger))
                     .child(error),
             );
         }
@@ -402,8 +410,8 @@ impl Gallery {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .bg(rgb(0x141420))
-            .text_color(rgb(TEXT))
+            .bg(paint(Role::Surface))
+            .text_color(paint(TEXT))
             .font_family("Segoe UI")
             .text_size(px(13.0))
             .line_height(px(17.0))
@@ -494,7 +502,7 @@ impl Gallery {
             .px(px(20.0))
             .py(px(8.0))
             .border_b_1()
-            .border_color(rgb(LINE))
+            .border_color(paint(LINE))
             .flex()
             .items_center()
             .gap(px(if compact { 12.0 } else { 20.0 }))
@@ -508,7 +516,7 @@ impl Gallery {
                     .font_weight(FontWeight::MEDIUM)
                     .child(title),
             )
-            .child(div().text_color(rgb(MUTED)).child(format!(
+            .child(div().text_color(paint(MUTED)).child(format!(
                 "{} / {}",
                 position + 1,
                 self.visible.len()
@@ -539,14 +547,14 @@ impl Gallery {
         .items_center()
         .justify_center()
         .border_1()
-        .border_color(rgba(0xffffff20))
-        .bg(rgba(0x0a0a12c2))
-        .text_color(rgb(0xffffff))
-        .text_color(rgb(0xf4f4f8))
+        .border_color(tint(Role::OnMedia, 0x20))
+        .bg(tint(Role::MediaScrim, 0xc2))
+        .text_color(paint(Role::OnMedia))
+        .text_color(paint(Role::Text))
         .opacity(if enabled { 1.0 } else { 0.4 })
         .when(enabled, |view| {
             view.cursor_pointer()
-                .hover(|style| style.bg(rgba(0x30303ee6)))
+                .hover(|style| style.bg(tint(Role::MediaHover, 0xe6)))
         })
         .child(icon(if next { "arrow-right" } else { "arrow-left" }).size(px(20.0)))
         .on_click(cx.listener(move |this, _, window, cx| {
@@ -570,9 +578,9 @@ impl Gallery {
             .px(px(12.0))
             .py(px(8.0))
             .border_1()
-            .border_color(rgb(0x514361))
+            .border_color(paint(Role::LineStrong))
             .rounded(px(32.0))
-            .bg(rgb(0x141420))
+            .bg(paint(Role::Surface))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 icon_button("zoom-out", "minus", false)
@@ -731,9 +739,9 @@ fn status(message: &str) -> Div {
                 .p(px(20.0))
                 .rounded(px(12.0))
                 .border_1()
-                .border_color(rgba(0xffffff20))
-                .bg(rgba(0x0a0a12c2))
-                .text_color(rgb(0xffffff))
+                .border_color(tint(Role::OnMedia, 0x20))
+                .bg(tint(Role::MediaScrim, 0xc2))
+                .text_color(paint(Role::OnMedia))
                 .child(message.to_owned()),
         )
 }

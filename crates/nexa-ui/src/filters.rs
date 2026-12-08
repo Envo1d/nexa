@@ -1,8 +1,8 @@
 use gpui::{Context, Div, Stateful, Window, div, prelude::*, px};
 use gpui_component::scroll::{Scrollbar, ScrollbarShow};
+use nexa_appearance::{Role, paint, tint};
 
 use super::{ACCENT, Gallery, LINE, MUTED, SURFACE, shell::control};
-use nexa_appearance::{rgb, rgba};
 
 mod switch;
 pub(super) use switch::Switch;
@@ -54,11 +54,11 @@ impl Gallery {
             .flex_shrink_0()
             .rounded(px(10.0))
             .border_1()
-            .border_color(rgb(LINE))
+            .border_color(paint(LINE))
             .bg(gpui::linear_gradient(
                 120.0,
-                gpui::linear_color_stop(rgb(SURFACE), 0.0),
-                gpui::linear_color_stop(rgb(0x10101a), 1.0),
+                gpui::linear_color_stop(paint(SURFACE), 0.0),
+                gpui::linear_color_stop(paint(Role::SurfaceAlt), 1.0),
             ))
             .child(
                 div()
@@ -78,10 +78,10 @@ impl Gallery {
                                 .px(px(6.0))
                                 .py(px(2.0))
                                 .rounded(px(5.0))
-                                .bg(rgb(0x1a1827))
+                                .bg(paint(Role::SurfaceRaised))
                                 .text_size(px(12.0))
                                 .font_weight(gpui::FontWeight::NORMAL)
-                                .text_color(rgb(MUTED))
+                                .text_color(paint(MUTED))
                                 .child(self.active_filter_count().to_string()),
                         )
                     }),
@@ -108,9 +108,9 @@ impl Gallery {
                                     .mb_3()
                                     .p(px(2.0))
                                     .border_1()
-                                    .border_color(rgb(LINE))
+                                    .border_color(paint(LINE))
                                     .rounded(px(7.0))
-                                    .bg(rgb(0x1a1927))
+                                    .bg(paint(Role::SurfaceInput))
                                     .child(
                                         tag_mode(
                                             "frequent",
@@ -167,11 +167,11 @@ impl Gallery {
                                                         .line_height(px(16.25))
                                                         .px(px(8.0))
                                                         .border_b_1()
-                                                        .border_color(rgb(LINE))
+                                                        .border_color(paint(LINE))
                                                         .cursor_pointer()
                                                         .hover_colors(
-                                                            Some(rgba(0xeeedf60a).into()),
-                                                            Some(rgb(0xd0b4fa).into()),
+                                                            Some(tint(Role::Text, 0x0a).into()),
+                                                            Some(paint(Role::TextAccent).into()),
                                                             None,
                                                         )
                                                         .child(
@@ -191,7 +191,7 @@ impl Gallery {
                                                                 .flex_shrink_0()
                                                                 .h(px(4.0))
                                                                 .rounded_md()
-                                                                .bg(rgb(0x242034))
+                                                                .bg(paint(Role::SurfaceHover))
                                                                 .child(
                                                                     div()
                                                                         .w(px(usage_width
@@ -199,7 +199,7 @@ impl Gallery {
                                                                             / maximum as f32))
                                                                         .h_full()
                                                                         .rounded_md()
-                                                                        .bg(rgb(ACCENT)),
+                                                                        .bg(paint(ACCENT)),
                                                                 ),
                                                         )
                                                         .child(
@@ -207,8 +207,10 @@ impl Gallery {
                                                                 .w(px(count_width))
                                                                 .flex_shrink_0()
                                                                 .text_right()
-                                                                .text_size(px(11.0))
-                                                                .text_color(rgb(MUTED))
+                                                                .text_size(px(
+                                                                    nexa_appearance::text::CAPTION,
+                                                                ))
+                                                                .text_color(paint(MUTED))
                                                                 .child(count.to_string()),
                                                         )
                                                         .on_click(cx.listener(
@@ -290,7 +292,7 @@ impl Gallery {
                     .py(px(if compact { 8.0 } else { 16.0 }))
                     .gap_2()
                     .border_t_1()
-                    .border_color(rgb(LINE))
+                    .border_color(paint(LINE))
                     .child(
                         control(
                             "reset",
@@ -301,7 +303,7 @@ impl Gallery {
                         .h(px(32.0))
                         .py_0()
                         .justify_center()
-                        .text_size(px(11.0))
+                        .text_size(px(nexa_appearance::text::CAPTION))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.reset_filters(window, cx);
                         })),
@@ -324,8 +326,8 @@ fn tag_mode(id: &'static str, label: &str, active: bool) -> Stateful<Div> {
         .rounded(px(5.0))
         .text_size(px(13.0))
         .line_height(px(16.25))
-        .text_color(rgb(if active { 0xffffff } else { MUTED }))
-        .when(active, |view| view.bg(rgb(0x7b43d9)))
+        .text_color(paint(if active { Role::OnAccent } else { MUTED }))
+        .when(active, |view| view.bg(paint(Role::AccentFill)))
         .cursor_pointer()
         .child(label.to_owned())
 }
@@ -341,5 +343,9 @@ pub(super) fn toggle(id: &'static str, label: &str, active: bool) -> Stateful<Di
         .line_height(px(16.5))
         .cursor_pointer()
         .child(switch::Switch { active })
-        .child(div().text_size(px(11.0)).child(label.to_owned()))
+        .child(
+            div()
+                .text_size(px(nexa_appearance::text::CAPTION))
+                .child(label.to_owned()),
+        )
 }

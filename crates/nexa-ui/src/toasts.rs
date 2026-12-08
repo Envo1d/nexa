@@ -11,9 +11,14 @@ use gpui::{
     Animation, AnimationExt, Context, Div, SharedString, Stateful, Transformation, div, percentage,
     prelude::*, px, relative,
 };
+use nexa_appearance::{Role, paint, tint};
+use nexa_library::library_metadata::Undo;
 
-use super::{Gallery, shell::icon};
-use nexa_appearance::{rgb, rgba};
+use super::{
+    Gallery,
+    settings::{DATA_SECTION, INDEXING_SECTION, UPDATES_SECTION},
+    shell::icon,
+};
 
 const DURATION: Duration = Duration::from_millis(4500);
 const ACTION_DURATION: Duration = Duration::from_millis(10_000);
@@ -34,6 +39,7 @@ pub(super) enum ToastAction {
     RetryStage,
     ViewUpdate,
     ManageCache,
+    UndoDistribution,
 }
 
 impl ToastAction {
@@ -42,6 +48,7 @@ impl ToastAction {
             Self::RetryLibrary | Self::RetryStage => nexa_util::i18n::text("Повторить"),
             Self::ViewUpdate => nexa_util::i18n::text("К обновлению"),
             Self::ManageCache => nexa_util::i18n::text("Кэш"),
+            Self::UndoDistribution => nexa_util::i18n::text("Отменить"),
         }
     }
 }
@@ -134,6 +141,10 @@ impl Toasts {
         id
     }
 
+    fn contains(&self, id: u64) -> bool {
+        self.items.iter().any(|toast| toast.id == id)
+    }
+
     pub(super) fn dismiss(&mut self, id: u64) {
         self.items.retain(|toast| toast.id != id);
     }
@@ -210,6 +221,71 @@ impl Gallery {
         );
     }
 
+    /// Offers to revert a distribution; disk synchronization waits until the
+    /// offer is gone.
+    pub(super) fn offer_distribution_undo(&mut self, snapshot: Undo, cx: &mut Context<Self>) {
+        let mut snapshot = snapshot;
+        if let Some((id, mut earlier)) = self.distribution_undo.take() {
+            self.toasts.dismiss(id);
+            earlier.extend(snapshot);
+            snapshot = earlier;
+        }
+
+        let count = snapshot.len();
+        let message = if nexa_util::i18n::english() {
+            format!("Files distributed: {count}")
+        } else {
+            format!("Распределено файлов: {count}")
+        };
+        let id =
+            self.toasts
+                .push_action(ToastKind::Success, message, ToastAction::UndoDistribution);
+        self.distribution_undo = Some((id, snapshot));
+        self.schedule_toasts(cx);
+    }
+
+    /// Starts the postponed synchronization once the Undo offer has left the
+    /// stack (expired, dismissed or pushed out).
+    fn settle_distribution_undo(&mut self, cx: &mut Context<Self>) {
+        let gone = self
+            .distribution_undo
+            .as_ref()
+            .is_some_and(|(id, _)| !self.toasts.contains(*id));
+        if gone {
+            self.distribution_undo = None;
+            tracing::debug!(operation = "distribution_undo", "Undo offer closed");
+            self.request_disk_sync(cx);
+        }
+    }
+
+    fn undo_distribution(&mut self, snapshot: Undo, cx: &mut Context<Self>) {
+        let paths = self.settings.store.paths().clone();
+        let task = cx.background_executor().spawn(async move {
+            let _guard = nexa_util::operations::lock()?;
+            nexa_library::library_metadata::undo(&paths, &snapshot)
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                if let Err(error) = result {
+                    tracing::error!(
+                        operation = "distribution_undo",
+                        reason = %error,
+                        "Distribution could not be reverted"
+                    );
+                    this.toast_error(nexa_util::i18n::text(
+                        "Не удалось отменить распределение: файлы уже изменены.",
+                    ));
+                    this.request_disk_sync(cx);
+                }
+                this.reload_catalog(cx);
+                this.schedule_toasts(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn schedule_toasts(&mut self, cx: &mut Context<Self>) {
         if self.toast_timer_pending {
             return;
@@ -225,6 +301,7 @@ impl Gallery {
                 this.toast_timer_pending = false;
                 let now = Instant::now();
                 if this.toasts.expire(now) {
+                    this.settle_distribution_undo(cx);
                     cx.notify();
                 }
                 this.schedule_toasts(cx);
@@ -260,29 +337,41 @@ impl Gallery {
             .children(self.toasts.items.iter().map(|toast| {
                 let id = toast.id;
                 let (name, color) = match toast.kind {
-                    ToastKind::Info => ("info", 0xd0b4fa),
-                    ToastKind::Success => ("check-circle", 0xb0dfc7),
-                    ToastKind::Error => ("warning", 0xf292a7),
-                    ToastKind::Update => ("download", 0xd0b4fa),
+                    ToastKind::Info => ("info", Role::TextAccent),
+                    ToastKind::Success => ("check-circle", Role::CharacterText),
+                    ToastKind::Error => ("warning", Role::Danger),
+                    ToastKind::Update => ("download", Role::TextAccent),
                 };
                 let group: SharedString = format!("toast-{id}").into();
 
                 toast_card(("toast", id as usize))
                     .group(group.clone())
-                    .child(icon(name).size(px(18.0)).text_color(rgb(color)))
+                    .child(icon(name).size(px(18.0)).text_color(paint(color)))
                     .child(toast_content(&toast.message, toast.description.clone()))
                     .children(toast.action.map(|action| {
                         toast_action(("toast-action", id as usize), action.label()).on_click(
                             cx.listener(move |this, _, window, cx| {
+                                // Taken first: dismissing settles an unused offer.
+                                let undo = (action == ToastAction::UndoDistribution)
+                                    .then(|| this.distribution_undo.take())
+                                    .flatten();
                                 this.toasts.dismiss(id);
                                 match action {
                                     ToastAction::RetryLibrary => this.retry_library(cx),
                                     ToastAction::RetryStage => this.retry_stage(cx),
-                                    ToastAction::ViewUpdate => this.open_settings_at(7, window, cx),
+                                    ToastAction::ViewUpdate => {
+                                        this.open_settings_at(UPDATES_SECTION, window, cx)
+                                    }
                                     ToastAction::ManageCache => {
-                                        this.open_settings_at(4, window, cx)
+                                        this.open_settings_at(DATA_SECTION, window, cx)
+                                    }
+                                    ToastAction::UndoDistribution => {
+                                        if let Some((_, snapshot)) = undo {
+                                            this.undo_distribution(snapshot, cx);
+                                        }
                                     }
                                 }
+                                this.settle_distribution_undo(cx);
                                 cx.notify();
                             }),
                         )
@@ -300,16 +389,21 @@ impl Gallery {
                             .justify_center()
                             .rounded_full()
                             .border_1()
-                            .border_color(rgb(0x514361))
-                            .bg(rgb(0x1a1827))
-                            .text_color(rgb(0xa39bb5))
+                            .border_color(paint(Role::LineStrong))
+                            .bg(paint(Role::SurfaceRaised))
+                            .text_color(paint(Role::Muted))
                             .opacity(0.0)
                             .group_hover(group, |style| style.opacity(1.0))
                             .cursor_pointer()
-                            .hover(|style| style.bg(rgb(0x242034)).text_color(rgb(0xeeedf6)))
+                            .hover(|style| {
+                                style
+                                    .bg(paint(Role::SurfaceHover))
+                                    .text_color(paint(Role::Text))
+                            })
                             .child(icon("close").size(px(14.0)))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.toasts.dismiss(id);
+                                this.settle_distribution_undo(cx);
                                 cx.notify();
                             })),
                     )
@@ -339,7 +433,7 @@ impl Gallery {
         };
 
         toast_card("toast-indexing")
-            .child(spinner("indexing-spinner", 0xd0b4fa))
+            .child(spinner("indexing-spinner", Role::TextAccent))
             .child(
                 toast_content(nexa_util::i18n::text("Индексация файлов"), Some(message))
                     .child(description(counts))
@@ -347,9 +441,9 @@ impl Gallery {
             )
             .child(
                 toast_action("toast-indexing-details", nexa_util::i18n::text("Подробнее"))
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.open_settings_at(3, window, cx)),
-                    ),
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_settings_at(INDEXING_SECTION, window, cx)
+                    })),
             )
     }
 
@@ -384,10 +478,10 @@ impl Gallery {
             .child(if failed {
                 icon("warning")
                     .size(px(18.0))
-                    .text_color(rgb(0xf292a7))
+                    .text_color(paint(Role::Danger))
                     .into_any_element()
             } else {
-                spinner("disk-sync-spinner", 0xd0b4fa).into_any_element()
+                spinner("disk-sync-spinner", Role::TextAccent).into_any_element()
             })
             .child(
                 toast_content(
@@ -424,17 +518,17 @@ fn toast_card(id: impl Into<gpui::ElementId>) -> Stateful<Div> {
         .w_full()
         .p(px(16.0))
         .border_1()
-        .border_color(rgb(0x514361))
+        .border_color(paint(Role::LineStrong))
         .rounded(px(12.0))
         .bg(gpui::linear_gradient(
             125.0,
-            gpui::linear_color_stop(rgb(0x1a1827), 0.0),
-            gpui::linear_color_stop(rgb(0x141420), 1.0),
+            gpui::linear_color_stop(paint(Role::SurfaceRaised), 0.0),
+            gpui::linear_color_stop(paint(Role::Surface), 1.0),
         ))
-        .text_color(rgb(0xeeedf6))
+        .text_color(paint(Role::Text))
         .text_size(px(12.0))
         .shadow(vec![gpui::BoxShadow {
-            color: rgba(0x0000004d).into(),
+            color: tint(Role::Shadow, 0x4d).into(),
             offset: gpui::point(px(0.0), px(6.0)),
             blur_radius: px(18.0),
             spread_radius: px(0.0),
@@ -461,9 +555,9 @@ fn toast_content(title: &str, detail: Option<String>) -> Div {
 fn description(text: String) -> Div {
     div()
         .mt(px(3.0))
-        .text_size(px(11.0))
+        .text_size(px(nexa_appearance::text::CAPTION))
         .line_height(px(16.5))
-        .text_color(rgb(0xa39bb5))
+        .text_color(paint(Role::Muted))
         .whitespace_normal()
         .child(text)
 }
@@ -477,23 +571,23 @@ fn toast_action(id: impl Into<gpui::ElementId>, label: &str) -> Stateful<Div> {
         .px(px(10.0))
         .py(px(7.0))
         .border_1()
-        .border_color(rgb(0x6d5aa4))
+        .border_color(paint(Role::AccentLine))
         .rounded(px(6.0))
-        .bg(rgb(0x2c2644))
-        .text_color(rgb(0xd0b4fa))
-        .text_size(px(11.0))
+        .bg(paint(Role::AccentSoft))
+        .text_color(paint(Role::TextAccent))
+        .text_size(px(nexa_appearance::text::CAPTION))
         .line_height(px(13.75))
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .cursor_pointer()
-        .hover(|style| style.bg(rgb(0x372f56)))
+        .hover(|style| style.bg(paint(Role::AccentSoftStrong)))
         .child(label.to_owned())
 }
 
 /// `.toast-spinner`: the loader icon turning once every 1.2 s.
-fn spinner(id: &'static str, color: u32) -> impl IntoElement {
+fn spinner(id: &'static str, color: Role) -> impl IntoElement {
     icon("loader")
         .size(px(18.0))
-        .text_color(rgb(color))
+        .text_color(paint(color))
         .with_animation(
             id,
             Animation::new(Duration::from_millis(1200)).repeat(),
@@ -511,7 +605,7 @@ fn progress(id: &'static str, value: Option<f32>) -> Div {
         .h(px(6.0))
         .rounded(px(3.0))
         .overflow_hidden()
-        .bg(rgb(0x30263e));
+        .bg(paint(Role::SurfacePressed));
 
     match value {
         Some(value) => track.child(
@@ -519,7 +613,7 @@ fn progress(id: &'static str, value: Option<f32>) -> Div {
                 .h_full()
                 .w(relative(value.clamp(0.0, 1.0)))
                 .rounded(px(3.0))
-                .bg(rgb(0xd0b4fa)),
+                .bg(paint(Role::TextAccent)),
         ),
         None => track.child(
             div()
@@ -528,7 +622,7 @@ fn progress(id: &'static str, value: Option<f32>) -> Div {
                 .h_full()
                 .w(relative(0.3))
                 .rounded(px(3.0))
-                .bg(rgb(0xd0b4fa))
+                .bg(paint(Role::TextAccent))
                 .with_animation(
                     id,
                     Animation::new(Duration::from_millis(1500)).repeat(),

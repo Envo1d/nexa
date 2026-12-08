@@ -1,8 +1,7 @@
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{IntoElement, Pixels, ScrollHandle, Styled, canvas, fill, point, px, size};
-
-use nexa_appearance::rgb;
+use nexa_appearance::{Role, paint};
 
 /// Match the reference's five-pixel scrollbar without a component-library rail.
 #[derive(Default)]
@@ -51,7 +50,7 @@ pub(in crate::distribution) fn scrollbar(
                 point(rail.origin.x, rail.origin.y + top),
                 size(px(5.), thumb_height),
             );
-            let mut paint = fill(thumb, rgb(0x4d4a5c));
+            let mut paint = fill(thumb, paint(Role::ScrollThumb));
             paint.corner_radii = px(3.).into();
             window.paint_quad(paint);
 
