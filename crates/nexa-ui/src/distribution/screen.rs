@@ -616,7 +616,9 @@ impl Gallery {
         footer
             .when(show_retain, |d| d.child(retain))
             .child(div().flex_1())
-            .when(!w.done, |d| d.child(note("Ctrl+Enter")))
+            .when(!w.done, |d| {
+                d.child(crate::controls::key_hint("Ctrl Enter"))
+            })
             .when(!w.done && !w.editing, |d| {
                 d.child(
                     button("wizard-save-preset", "")

@@ -6,19 +6,7 @@ use nexa_appearance::{Role, paint, tint};
 use super::super::{ACCENT, Gallery, LINE, MUTED, SURFACE, TEXT, motion, shell::icon};
 
 fn button(id: &'static str, label: &str) -> motion::MotionDiv {
-    super::super::button(id, label)
-        .keyboard_focus(true)
-        .flex()
-        .items_center()
-        .justify_center()
-        .py(px(0.))
-        .gap(px(8.))
-        .line_height(px(13.75))
-        .h(px(34.))
-        .px(px(18.))
-        .rounded(px(6.))
-        .text_size(px(nexa_appearance::text::CAPTION))
-        .font_weight(FontWeight::MEDIUM)
+    crate::controls::button(id, label)
 }
 
 impl Gallery {

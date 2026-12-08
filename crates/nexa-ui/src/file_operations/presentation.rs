@@ -6,20 +6,7 @@ use super::{Action, Gallery};
 use crate::{ACCENT, LINE, MUTED, SURFACE, TEXT, motion, shell::icon};
 
 fn operation_button(id: impl Into<gpui::ElementId>, label: &str) -> motion::MotionDiv {
-    super::super::button(id, label)
-        .keyboard_focus(true)
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .py(px(0.))
-        .gap(px(8.))
-        .line_height(px(13.75))
-        .h(px(34.))
-        .px(px(18.))
-        .rounded(px(6.))
-        .text_size(px(nexa_appearance::text::CAPTION))
-        .font_weight(gpui::FontWeight::MEDIUM)
+    crate::controls::button(id, label)
 }
 
 impl Gallery {

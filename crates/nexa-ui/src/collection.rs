@@ -299,7 +299,7 @@ impl Gallery {
                         )
                         .when(collection_error.is_some(), |view| {
                             view.child(
-                                super::secondary_button(
+                                super::controls::button(
                                     "retry-collection",
                                     nexa_util::i18n::text("Повторить"),
                                 )
@@ -316,7 +316,7 @@ impl Gallery {
                         })
                         .when(filtered, |view| {
                             view.child(
-                                super::secondary_button(
+                                super::controls::button(
                                     "empty-reset",
                                     nexa_util::i18n::text("Сбросить фильтры"),
                                 )
