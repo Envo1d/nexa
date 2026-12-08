@@ -151,7 +151,7 @@ impl Gallery {
             .id("viewer-tag-suggestions")
             .absolute()
             .left(bounds.origin.x)
-            .top(bounds.bottom() - px(60.0) + px(4.0))
+            .top(bounds.bottom() - px(super::HEADER_HEIGHT) + px(4.0))
             .w(bounds.size.width)
             .max_h(px(220.0))
             .overflow_y_scroll()
@@ -249,13 +249,7 @@ impl Gallery {
                             .details
                             .character_copyrights
                             .iter()
-                            .map(|(name, copyright)| {
-                                if entry.demo {
-                                    name.clone()
-                                } else {
-                                    format!("{name} · {copyright}")
-                                }
-                            })
+                            .map(|(name, _)| name.clone())
                             .collect(),
                         true,
                         false,
@@ -293,44 +287,30 @@ impl Gallery {
                 }
             }
             Panel::Help => {
-                let mut rows = vec![(
-                    "← / →",
-                    nexa_util::i18n::text("Предыдущий / следующий файл"),
-                )];
+                let mut rows = vec![("← →", nexa_util::i18n::text("Предыдущий и следующий файл"))];
                 if entry.video {
                     rows.extend([
-                        (
-                            "Space / K",
-                            nexa_util::i18n::text("Воспроизведение / пауза"),
-                        ),
-                        ("F", nexa_util::i18n::text("Полный экран")),
-                        ("M", nexa_util::i18n::text("Громкость")),
+                        ("Space K", nexa_util::i18n::text("Пуск и пауза")),
+                        ("F", nexa_util::i18n::text("Во весь экран")),
+                        ("M", nexa_util::i18n::text("Звук")),
                         ("R", nexa_util::i18n::text("Повтор видео")),
-                        ("T", nexa_util::i18n::text("Диагностика воспроизведения")),
                     ]);
                 } else {
                     rows.extend([
-                        ("+ / −", nexa_util::i18n::text("Масштаб")),
+                        ("+ −", nexa_util::i18n::text("Масштаб")),
                         ("0", nexa_util::i18n::text("Вписать")),
                     ]);
                 }
-                rows.push(("Esc", nexa_util::i18n::text("Закрыть панель / просмотрщик")));
-                let help = if entry.video {
-                    nexa_util::i18n::text(
-                        "В полном экране: Влево / Вправо — перемотка на 5 секунд; Вверх / Вниз — громкость с шагом 5%. На паузе панель видима постоянно, после перемотки, изменения громкости или движения мыши — ненадолго.",
-                    )
-                } else {
-                    nexa_util::i18n::text(
-                        "Колесо меняет масштаб, перетаскивание перемещает фото. Двойной щелчок или 0 вписывают изображение в окно.",
-                    )
-                };
-                let shortcut_count = rows.len();
-                content = content
-                    .children(rows.into_iter().enumerate().map(|(index, (key, label))| {
-                        shortcut_row(key, label)
-                            .when(index + 1 == shortcut_count, |view| view.mb_0())
-                    }))
-                    .child(note(help));
+                rows.extend([
+                    ("I", nexa_util::i18n::text("Сведения")),
+                    ("Del", nexa_util::i18n::text("Удалить")),
+                    ("Esc", nexa_util::i18n::text("Закрыть панель или просмотр")),
+                ]);
+
+                content = content.children(
+                    rows.into_iter()
+                        .map(|(key, label)| shortcut_row(key, label)),
+                );
             }
         }
 
@@ -338,7 +318,7 @@ impl Gallery {
             .id("viewer-popover")
             .absolute()
             .top(px(12.0))
-            .right(px(20.0))
+            .right(px(16.0))
             .w(px(360.0))
             .max_h(px(f32::from(window.viewport_size().height) - 170.0))
             .overflow_y_scroll()
@@ -352,7 +332,7 @@ impl Gallery {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 div()
-                    .mb(px(16.0))
+                    .pb(px(12.0))
                     .flex()
                     .items_center()
                     .gap(px(12.0))
@@ -360,7 +340,7 @@ impl Gallery {
                         div()
                             .flex_1()
                             .text_size(px(14.0))
-                            .font_weight(FontWeight::BOLD)
+                            .font_weight(FontWeight::SEMIBOLD)
                             .child(title),
                     )
                     .child(
@@ -378,55 +358,45 @@ impl Gallery {
 }
 
 fn shortcut_row(key: &str, label: &str) -> Div {
-    let keycap = div()
-        .px(px(6.0))
-        .py(px(1.0))
-        .rounded(px(5.0))
-        .bg(paint(Role::SurfaceRaised))
-        .border_1()
-        .border_color(paint(LINE))
-        .text_size(px(12.0))
-        .line_height(px(19.2))
-        .child(key.to_owned());
-
     div()
-        .mb(px(12.0))
+        .py(px(4.0))
         .flex()
-        .items_start()
+        .items_center()
         .gap(px(12.0))
-        .line_height(px(20.8))
         .child(
             div()
-                .w(px(84.0))
+                .w(px(76.0))
                 .flex_shrink_0()
                 .flex()
-                .items_start()
-                .child(keycap),
+                .child(crate::controls::key_hint(key)),
         )
         .child(div().flex_1().child(label.to_owned()))
 }
 
 fn note(message: &str) -> Div {
     div()
-        .mt(px(18.0))
+        .mt(px(14.0))
         .text_size(px(12.0))
-        .line_height(px(20.4))
+        .line_height(px(19.0))
         .text_color(paint(MUTED))
         .child(message.to_owned())
 }
 
 fn info_row(label: &str, values: Vec<String>, characters: bool, technical: bool) -> Div {
     div()
-        .mb(px(14.0))
+        .py(px(5.0))
         .flex()
         .items_start()
-        .gap(px(12.0))
+        .gap(px(8.0))
         .when(technical, |view| {
-            view.border_t_1().border_color(paint(LINE)).pt(px(16.0))
+            view.mt(px(8.0))
+                .pt(px(12.0))
+                .border_t_1()
+                .border_color(paint(LINE))
         })
         .child(
             div()
-                .w(px(105.0))
+                .w(px(112.0))
                 .flex_shrink_0()
                 .text_color(paint(MUTED))
                 .child(label.to_owned()),
@@ -453,13 +423,15 @@ fn info_row(label: &str, values: Vec<String>, characters: bool, technical: bool)
                             div()
                                 .text_color(paint(TEXT))
                                 .when(characters, |view| {
-                                    view.text_color(paint(Role::CharacterText))
-                                        .bg(paint(Role::CharacterBg))
+                                    view.h(px(24.0))
+                                        .px(px(8.0))
+                                        .flex()
+                                        .items_center()
+                                        .rounded_full()
                                         .border_1()
-                                        .border_color(paint(Role::CharacterLine))
-                                        .px(px(7.0))
-                                        .py(px(3.0))
-                                        .rounded(px(5.0))
+                                        .border_color(paint(LINE))
+                                        .text_size(px(nexa_appearance::text::CAPTION))
+                                        .text_color(paint(MUTED))
                                 })
                                 .child(value)
                         }),

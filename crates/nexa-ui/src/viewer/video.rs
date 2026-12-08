@@ -3,8 +3,8 @@ use std::time::{Duration, Instant};
 use gpui::{App, Context, Div, MouseButton, Point, Window, div, prelude::*, px};
 use nexa_appearance::{Role, paint, tint};
 
-use super::{Gallery, presentation::video_icon_button as icon_button};
-use crate::{ACCENT, MUTED};
+use super::{Gallery, presentation::icon_button};
+use crate::{ACCENT, MUTED, TEXT, motion, shell::icon};
 use nexa_platform::config::PlayerPrefs;
 
 const RESUME_LIMIT: Duration = Duration::from_secs(1);
@@ -268,11 +268,11 @@ impl Gallery {
         let toolbar_width = if fullscreen {
             width
         } else {
-            760.0_f32.min(width - 144.0)
+            820.0_f32.min(width - 144.0)
         };
         let compact = width <= 1000.0;
-        let padding = if compact { 10.0 } else { 18.0 };
-        let volume_width = if compact { 54.0 } else { 76.0 };
+        let padding = if compact { 10.0 } else { 16.0 };
+        let volume_width = if compact { 54.0 } else { 104.0 };
         let gallery = cx.weak_entity();
         let volume_gallery = gallery.clone();
         let seek_width = toolbar_width - padding * 2.0 - 2.0;
@@ -283,18 +283,24 @@ impl Gallery {
             .left(px((width - toolbar_width) / 2.0))
             .w(px(toolbar_width))
             .px(px(padding))
-            .py(px(if compact { 10.0 } else { 12.0 }))
-            .bg(paint(Role::Surface))
+            .py(px(padding))
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .bg(tint(Role::Surface, 0xf5))
             .border_1()
-            .border_color(paint(Role::LineStrong))
-            .rounded(px(if fullscreen { 0.0 } else { 24.0 }))
+            .border_color(tint(Role::OnMedia, 0x1a))
+            .rounded(px(if fullscreen {
+                0.0
+            } else {
+                nexa_appearance::radius::LG
+            }))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 div()
                     .id("video-seek")
                     .relative()
-                    .h(px(5.0))
-                    .mb(px(10.0))
+                    .h(px(12.0))
                     .cursor_pointer()
                     .child(
                         gpui::canvas(
@@ -307,7 +313,7 @@ impl Gallery {
                         .absolute()
                         .size_full(),
                     )
-                    .child(track(seek_width, progress).top_0())
+                    .child(track(seek_width, progress))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
@@ -320,9 +326,9 @@ impl Gallery {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(if compact { 5.0 } else { 10.0 }))
+                    .gap(px(if compact { 6.0 } else { 10.0 }))
                     .child(
-                        icon_button("video-play", if playing { "pause" } else { "play" }, false)
+                        play_button(playing)
                             .on_click(cx.listener(|this, _, _, cx| this.toggle_video(cx))),
                     )
                     .child(
@@ -331,9 +337,10 @@ impl Gallery {
                     )
                     .child(
                         div()
-                            .min_w(px(80.0))
-                            .text_size(px(12.0))
-                            .text_color(paint(MUTED))
+                            .whitespace_nowrap()
+                            .font_family("Consolas")
+                            .text_size(px(nexa_appearance::text::SMALL))
+                            .text_color(paint(TEXT))
                             .child(format!("{} / {}", time(position), time(duration))),
                     )
                     .child(
@@ -371,13 +378,6 @@ impl Gallery {
                     )
                     .child(div().flex_1())
                     .child(self.video_speed_control(speed, cx))
-                    .child(
-                        icon_button("video-diagnostics", "info", self.viewer_state.diagnostics)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.viewer_state.diagnostics = !this.viewer_state.diagnostics;
-                                cx.notify();
-                            })),
-                    )
                     .child(
                         icon_button(
                             "video-fullscreen",
@@ -444,28 +444,48 @@ impl Gallery {
     }
 }
 
+fn play_button(playing: bool) -> motion::MotionDiv {
+    let (name, label) = if playing {
+        ("pause", "Пауза")
+    } else {
+        ("play", "Воспроизвести")
+    };
+    let label = nexa_util::i18n::text(label);
+
+    motion::button("video-play")
+        .keyboard_focus(true)
+        .size(px(36.0))
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(motion::Surface::gradient(
+            140.0,
+            paint(Role::AccentFill),
+            paint(Role::AccentEnd),
+        ))
+        .text_color(paint(Role::OnAccent))
+        .cursor_pointer()
+        .hover_colors(Some(paint(Role::AccentHover).into()), None, None)
+        .child(icon(name).size(px(18.0)))
+        .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(label).build(window, cx))
+}
+
 fn track(width: f32, value: f32) -> Div {
     let progress = value.clamp(0.0, 1.0) * width;
+
     div()
         .absolute()
-        .top(px(3.5))
-        .h(px(5.0))
+        .top(px(3.0))
+        .h(px(6.0))
         .w_full()
-        .rounded(px(8.0))
-        .bg(paint(Role::LineStrong))
+        .rounded_full()
+        .bg(tint(Role::OnMedia, 0x33))
         .child(
             div()
                 .h_full()
                 .w(px(progress))
-                .rounded(px(8.0))
-                .bg(paint(ACCENT)),
-        )
-        .child(
-            div()
-                .absolute()
-                .top(px(-3.5))
-                .left(px((progress - 6.0).clamp(0.0, width - 12.0)))
-                .size(px(12.0))
                 .rounded_full()
                 .bg(paint(ACCENT)),
         )

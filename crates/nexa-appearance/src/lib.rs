@@ -12,6 +12,20 @@ thread_local! {
     static SELECTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// Builds media surfaces with a dark palette even in the light theme.
+pub fn in_dark<T>(build: impl FnOnce() -> T) -> T {
+    let selected = SELECTED.get();
+    if selected != MIST {
+        return build();
+    }
+
+    SELECTED.set(0);
+    let result = build();
+    SELECTED.set(selected);
+
+    result
+}
+
 /// Persisted index of the light theme.
 const MIST: usize = 5;
 

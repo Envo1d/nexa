@@ -1096,5 +1096,13 @@
   "снять": "clear",
   "Имя файла или путь": "File name or path",
   "Показать в проводнике": "Show in Explorer",
-  "Изменить сведения": "Edit details"
+  "Изменить сведения": "Edit details",
+  "Клавиши": "Keys",
+  "Удалить · Del": "Delete · Del",
+  "Открыть снаружи": "Open externally",
+  "Предыдущий и следующий файл": "Previous and next file",
+  "Пуск и пауза": "Play and pause",
+  "Во весь экран": "Fullscreen",
+  "Звук": "Sound",
+  "Закрыть панель или просмотр": "Close the panel or the viewer"
 }

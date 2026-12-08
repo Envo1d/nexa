@@ -742,7 +742,8 @@ impl Render for Gallery {
         }
 
         if self.viewer {
-            return self.viewer_workspace(window, cx).into_any_element();
+            return nexa_appearance::in_dark(|| self.viewer_workspace(window, cx))
+                .into_any_element();
         }
         if self.settings_open {
             self.settings_scroll_to_pending(cx);
