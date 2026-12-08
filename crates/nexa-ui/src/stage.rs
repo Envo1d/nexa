@@ -5,9 +5,9 @@ use std::{
 };
 
 use gpui::{Context, Div, RenderImage, UniformListScrollHandle, Window, div, prelude::*, px};
-use nexa_appearance::{Role, paint};
+use nexa_appearance::paint;
 
-use super::{Gallery, LINE, MUTED, SURFACE, TEXT, collection, layout, shell::control};
+use super::{Gallery, LINE, MUTED, collection, layout};
 use nexa_catalog::catalog::{self, Entry, SortMode};
 use nexa_catalog::catalog_db::{Kind, PAGE_SIZE, StagePage, StageQuery};
 
@@ -165,15 +165,6 @@ impl Gallery {
         };
         let draft = self.stage_search.draft.clone();
         self.search.update(cx, |state, cx| {
-            state.set_placeholder(
-                if stage {
-                    nexa_util::i18n::text("Поиск по имени файла или пути")
-                } else {
-                    nexa_util::i18n::text("Метаданные через точку с запятой")
-                },
-                window,
-                cx,
-            );
             state.set_value(draft, window, cx);
         });
         self.focus.focus(window);
@@ -232,6 +223,8 @@ impl Gallery {
             self.library_has_more = library_total > library.len();
             self.library_type_counts = library_counts;
         }
+        self.library_totals = snapshot.library_totals;
+        self.refresh_health_count(cx);
         self.library_error = None;
         self.library_generation = self.library_generation.wrapping_add(1);
         self.library_loading = false;
@@ -336,8 +329,10 @@ impl Gallery {
     pub(super) fn stage_queue_total(&self) -> usize {
         if self.native_catalog {
             self.stage_browse.queue_total
-        } else {
+        } else if self.stage {
             self.entries.len()
+        } else {
+            self.inactive_workspace.entries.len()
         }
     }
 
@@ -589,134 +584,6 @@ impl Gallery {
             });
         })
         .detach();
-    }
-
-    pub(super) fn stage_sidebar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let count = self.selection.len();
-
-        let summary = div()
-            .flex()
-            .flex_col()
-            .px_4()
-            .pt(px(12.0))
-            .pb(px(24.0))
-            .gap_3()
-            .text_color(paint(MUTED))
-            .child(
-                div()
-                    .text_size(px(32.5))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(paint(TEXT))
-                    .child(self.stage_queue_total().to_string()),
-            )
-            .child(
-                div()
-                    .text_size(px(13.0))
-                    .child(nexa_util::i18n::text("файлов ждут распределения")),
-            )
-            .child(
-                div()
-                    .mt(px(6.0))
-                    .text_size(px(12.0))
-                    .line_height(px(19.2))
-                    .child(nexa_util::i18n::text(
-                        "Выберите файлы, чтобы назначить метаданные и перенести их в библиотеку.",
-                    )),
-            );
-        let previews = super::filters::toggle(
-            "stage-previews",
-            nexa_util::i18n::text("Показывать миниатюры"),
-            self.show_previews,
-        )
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.show_previews = !this.show_previews;
-            cx.notify();
-        }));
-        let reset = control(
-            "stage-reset",
-            nexa_util::i18n::text("Сбросить фильтры"),
-            "reset",
-            false,
-        )
-        // Same box as the Main sidebar's reset button (`filters.rs`).
-        .h(px(32.0))
-        .py_0()
-        .justify_center()
-        .text_size(px(nexa_appearance::text::CAPTION))
-        .on_click(cx.listener(|this, _, window, cx| {
-            this.videos_only = false;
-            this.images_only = false;
-            this.stage_search.clear();
-            this.search
-                .update(cx, |state, cx| state.set_value("", window, cx));
-            this.refilter(true, cx);
-        }));
-
-        div()
-            .flex()
-            .flex_col()
-            .min_h_0()
-            .w(px(super::layout::filter_width(f32::from(
-                window.viewport_size().width,
-            ))))
-            .flex_shrink_0()
-            .rounded(px(10.0))
-            .border_1()
-            .border_color(paint(LINE))
-            .bg(gpui::linear_gradient(
-                120.0,
-                gpui::linear_color_stop(paint(SURFACE), 0.0),
-                gpui::linear_color_stop(paint(Role::SurfaceAlt), 1.0),
-            ))
-            .child(
-                div()
-                    .h(px(52.0))
-                    .flex_shrink_0()
-                    .p_4()
-                    .text_size(px(14.0))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(nexa_util::i18n::text("Очередь входящих")),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_hidden()
-                    .flex()
-                    .flex_col()
-                    .child(summary)
-                    .child(div().px_4().py_4().child(previews)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .p_4()
-                    .gap_2()
-                    .border_t_1()
-                    .border_color(paint(LINE))
-                    .child(
-                        self.distribution_button(
-                            "stage-distribute",
-                            // A no-break space keeps the phrase together, so a
-                            // narrow sidebar wraps only the count, as the previous version does.
-                            &(if nexa_util::i18n::english() {
-                                format!("Distribute\u{a0}selected ({count})")
-                            } else {
-                                format!("Распределить\u{a0}выбранные ({count})")
-                            }),
-                            cx,
-                        )
-                        .w_full()
-                        // 32px like the Main reset button; grows only when a
-                        // narrow sidebar wraps the label, keeping its padding.
-                        .h_auto()
-                        .min_h(px(32.0))
-                        .py(px(6.0))
-                        .whitespace_normal(),
-                    )
-                    .child(reset),
-            )
     }
 
     pub(super) fn selection_bar(&self, cx: &mut Context<Self>) -> Div {

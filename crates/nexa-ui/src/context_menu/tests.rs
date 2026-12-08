@@ -18,3 +18,15 @@ fn offers_compare_only_when_it_can_run() {
     assert!(!has_compare(CompareChoice::Hidden));
     assert!(has_compare(CompareChoice::Pin));
 }
+
+#[test]
+fn offers_file_details_for_a_single_file_only() {
+    let has_details = |count| {
+        items(false, false, true, count, CompareChoice::Hidden)
+            .iter()
+            .any(|item| matches!(item.command, Command::Details))
+    };
+
+    assert!(has_details(1));
+    assert!(!has_details(2));
+}

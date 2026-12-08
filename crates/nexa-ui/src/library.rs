@@ -146,6 +146,7 @@ impl Gallery {
         self.entries = page.entries;
         self.visible = (0..self.entries.len()).collect();
         self.library_total = page.total;
+        self.library_totals = page.totals;
         self.library_has_more = page.has_more;
         self.library_type_counts = page.type_counts;
         self.type_counts = page.type_counts;
@@ -214,6 +215,7 @@ impl Gallery {
                         this.entries.extend(page.entries);
                         this.visible.extend(start..this.entries.len());
                         this.library_total = page.total;
+                        this.library_totals = page.totals;
                         this.library_has_more = page.has_more;
                         this.library_type_counts = page.type_counts;
                         this.type_counts = page.type_counts;

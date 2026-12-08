@@ -1071,5 +1071,9 @@
   "Обязательное поле": "Required field",
   "Закрыть без сохранения введённых сведений?": "Close without saving the entered details?",
   "Продолжить редактирование": "Keep editing",
-  "Закрыть без сохранения": "Discard and close"
+  "Закрыть без сохранения": "Discard and close",
+  "Словари": "Dictionaries",
+  "Частые теги": "Frequent tags",
+  "Сбросить": "Reset",
+  "Добавить фильтр…": "Add filter…"
 }

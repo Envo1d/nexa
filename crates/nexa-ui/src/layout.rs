@@ -1,19 +1,13 @@
 // Exact sizing rules from MediaCollection.vue at the reference 13px root size.
 pub(super) const GAP: f32 = 13.0;
 pub(super) const COLLECTION_INSET: f32 = 16.0;
-pub(super) const TITLEBAR_HEIGHT: f32 = 56.0;
+pub(super) const TITLEBAR_HEIGHT: f32 = 52.0;
 const GRID_PADDING: f32 = 3.9;
 const MIN_CARD_WIDTH: f32 = 227.5;
 const CARD_BODY_HEIGHT: f32 = 74.75;
 
-pub(super) fn filter_width(viewport: f32) -> f32 {
-    if viewport >= 1450.0 {
-        244.0
-    } else if viewport <= 1100.0 {
-        196.0
-    } else {
-        220.0
-    }
+pub(super) fn sidebar_width(viewport: f32) -> f32 {
+    if viewport <= 1100.0 { 196.0 } else { 224.0 }
 }
 
 pub(super) fn full_duration(duration: Option<&str>) -> String {

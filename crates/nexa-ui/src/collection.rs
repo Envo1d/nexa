@@ -77,11 +77,11 @@ impl Gallery {
     }
 
     pub(super) fn collection(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let navigation = if self.sidebar_expanded { 146.0 } else { 60.0 };
+        let navigation = super::layout::sidebar_width(f32::from(window.viewport_size().width));
         let width = if self.collection_width > 0.0 {
             self.collection_width
         } else {
-            f32::from(window.viewport_size().width) - navigation - 274.0
+            f32::from(window.viewport_size().width) - navigation - 48.0
         };
         let layout = super::layout::CollectionLayout::new(width, self.list_mode);
         let columns = layout.columns;

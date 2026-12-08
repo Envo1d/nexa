@@ -62,3 +62,9 @@ fn library_draft_does_not_filter_until_committed() {
     state.applied.clear();
     assert_eq!(browse(&state.applied).0.len(), entries.len());
 }
+
+#[test]
+fn typed_terms_are_added_once_to_the_applied_filters() {
+    assert_eq!(super::append("City", "night; CITY ;"), "City; night");
+    assert_eq!(super::append("", "  "), "");
+}

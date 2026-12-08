@@ -44,6 +44,7 @@ enum Command {
     Metadata,
     Distribute,
     Compare,
+    Details,
 }
 
 struct Item {
@@ -57,6 +58,7 @@ impl Item {
     fn shortcut(&self) -> Option<&'static str> {
         match self.command {
             Command::Compare => Some("C"),
+            Command::Details => Some("I"),
             _ => None,
         }
     }
@@ -65,7 +67,11 @@ impl Item {
 /// Maps a collection or menu key, including the same physical key of the
 /// Russian layout, to its command.
 fn key_command(key: &str) -> Option<Command> {
-    matches!(key, "c" | "с").then_some(Command::Compare)
+    match key {
+        "c" | "с" => Some(Command::Compare),
+        "i" | "ш" => Some(Command::Details),
+        _ => None,
+    }
 }
 
 /// What the Compare item of the menu will do.
@@ -126,6 +132,13 @@ fn items(
         },
     ];
 
+    if count == 1 {
+        items.push(Item {
+            label: nexa_util::i18n::text("Информация о файле").into(),
+            icon: "info",
+            command: Command::Details,
+        });
+    }
     if !stage && video {
         items.push(Item {
             label: nexa_util::i18n::text("Копировать имя файла").into(),
@@ -418,6 +431,14 @@ impl Gallery {
                 self.open_distribution(window, cx);
             }
             Command::Compare => self.compare_files(index, window, cx),
+            Command::Details => {
+                if !self.selection.contains(&index) {
+                    self.select_card(index, gpui::Modifiers::default());
+                }
+                self.selected = Some(index);
+                self.details_open = true;
+                cx.notify();
+            }
         }
     }
 
