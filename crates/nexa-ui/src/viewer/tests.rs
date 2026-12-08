@@ -1,7 +1,7 @@
 use super::{
     fit, neighbor,
     speed::{SPEEDS, label},
-    video::time,
+    video::{time, volume_icon},
 };
 
 #[test]
@@ -44,4 +44,13 @@ fn offered_video_speeds_are_supported_by_the_engine_and_labelled_compactly() {
         SPEEDS.map(label),
         ["0.25×", "0.5×", "0.75×", "1×", "1.25×", "1.5×", "2×"]
     );
+}
+
+#[test]
+fn volume_icon_steps_from_muted_to_low_to_high() {
+    assert_eq!(volume_icon(0.0), "volume-x");
+    assert_eq!(volume_icon(0.01), "volume-1");
+    assert_eq!(volume_icon(0.5), "volume-1");
+    assert_eq!(volume_icon(0.51), "volume-2");
+    assert_eq!(volume_icon(1.0), "volume-2");
 }

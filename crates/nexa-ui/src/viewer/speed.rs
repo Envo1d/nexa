@@ -141,6 +141,7 @@ impl Gallery {
         };
 
         player.update(cx, |player, cx| player.change_rate(speed, cx));
+        self.persist_player_prefs(cx);
         tracing::info!(
             operation = "viewer_speed",
             speed,

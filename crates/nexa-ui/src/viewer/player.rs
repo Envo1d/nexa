@@ -2,7 +2,8 @@
 //!
 //! cadence opens a file synchronously, so opening runs on its own thread
 //! while the viewer keeps its loading state. It has no mute, so the player
-//! keeps the chosen volume.
+//! keeps the chosen volume. The volume, repeat and speed
+//! come from the saved preferences.
 
 use std::{path::PathBuf, time::Duration, time::Instant};
 
@@ -14,6 +15,7 @@ use gpui::{
     App, AppContext, Context, Entity, EventEmitter, IntoElement, Render, Styled, Subscription,
     Window,
 };
+use nexa_platform::config::PlayerPrefs;
 
 use crate::Gallery;
 
@@ -72,7 +74,8 @@ pub(super) fn open(gallery: &mut Gallery, path: PathBuf, cx: &mut Context<Galler
                         elapsed_ms = started.elapsed().as_millis() as u64,
                         "Video opened"
                     );
-                    let player = cx.new(|cx| Player::new(engine, cx));
+                    let prefs = this.settings.store.player_prefs();
+                    let player = cx.new(|cx| Player::new(engine, prefs, cx));
                     this.attach_video_player(player, cx);
                 }
                 Ok(Ok(_)) => {
@@ -121,7 +124,7 @@ fn report_control(result: Result<(), PlayerError>) {
 }
 
 impl Player {
-    fn new(engine: Engine, cx: &mut Context<Self>) -> Self {
+    fn new(engine: Engine, prefs: PlayerPrefs, cx: &mut Context<Self>) -> Self {
         let inner = cx.new(|cx| VideoPlayer::new(engine, cx));
         let subscriptions = [
             cx.observe(&inner, |_, _, cx| cx.notify()),
@@ -129,14 +132,16 @@ impl Player {
                 cx.emit(event.clone());
             }),
         ];
-        let volume = inner.read(cx).volume();
 
         let player = Self {
             inner,
-            volume,
+            volume: prefs.volume,
             muted: false,
             _subscriptions: subscriptions,
         };
+        // Saved choices apply before the first sound and frame.
+        player.apply_volume(cx);
+        player.change_saved_rate(prefs.speed, cx);
         player.play(cx);
         player
     }
@@ -176,6 +181,10 @@ impl Player {
     pub(super) fn change_muted(&mut self, muted: bool, cx: &mut Context<Self>) {
         self.muted = muted;
         self.apply_volume(cx);
+    }
+
+    fn change_saved_rate(&self, rate: f64, cx: &mut Context<Self>) {
+        self.inner.update(cx, |inner, cx| inner.set_speed(rate, cx));
     }
 
     pub(super) fn change_rate(&mut self, rate: f64, cx: &mut Context<Self>) {

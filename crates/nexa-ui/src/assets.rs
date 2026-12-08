@@ -100,6 +100,7 @@ const ICONS: &[(&str, &[u8])] = &[
     icon!("user-round"),
     icon!("video"),
     icon!("viewer-heart-filled"),
+    icon!("volume-1"),
     icon!("volume-2"),
     icon!("volume-x"),
     icon!("window-close"),
