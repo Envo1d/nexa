@@ -128,8 +128,11 @@ fn window_control(
 
 impl Gallery {
     pub(super) fn titlebar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let searchable =
-            !(self.taxonomy_open || self.health_open || self.settings_open || self.duplicates_open);
+        let searchable = !(self.taxonomy_open
+            || self.health_open
+            || self.settings_open
+            || self.duplicates_open
+            || self.first_run());
         let sidebar = super::layout::sidebar_width(f32::from(window.viewport_size().width));
 
         div()

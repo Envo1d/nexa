@@ -7,7 +7,7 @@ use nexa_appearance::{Role, paint, tint};
 
 use nexa_catalog::catalog::SortMode;
 
-use super::{ACCENT, Gallery, LINE, MUTED, TEXT, shell::icon};
+use super::{ACCENT, Gallery, MUTED, TEXT, shell::icon};
 
 const MODES: [SortMode; 4] = [
     SortMode::Newest,
@@ -44,13 +44,6 @@ impl Gallery {
                 sort: self.sort,
                 open: self.sort_open,
                 focus: self.sort_focus.clone(),
-                rotation: if super::motion::enabled() {
-                    self.sort_transition.sample(std::time::Instant::now()).0
-                } else if self.sort_open {
-                    1.0
-                } else {
-                    0.0
-                },
             })
             // Popover adds a 4px anchor offset; the reference gap is 6px.
             .pt(px(2.0))
@@ -183,7 +176,6 @@ struct SortTrigger {
     sort: SortMode,
     open: bool,
     focus: gpui::FocusHandle,
-    rotation: f32,
 }
 
 impl Selectable for SortTrigger {
@@ -204,31 +196,26 @@ impl RenderOnce for SortTrigger {
             .tab_index(0)
             .flex()
             .items_center()
-            .justify_between()
-            .w(px(150.0))
+            .justify_center()
             .h(px(36.0))
-            .px(px(10.0))
-            .gap(px(10.0))
+            .px(px(14.0))
+            .gap(px(8.0))
             .border_1()
-            .border_color(paint(if self.open { ACCENT } else { LINE }))
-            .rounded(px(7.0))
-            .bg(paint(Role::SurfaceInput))
-            .text_color(paint(TEXT))
-            .text_size(px(nexa_appearance::text::CAPTION))
-            .line_height(px(13.75))
+            .border_color(if self.open {
+                paint(ACCENT)
+            } else {
+                nexa_appearance::clear()
+            })
+            .rounded(px(nexa_appearance::radius::MD))
+            .text_color(paint(MUTED))
+            .text_size(px(nexa_appearance::text::SMALL))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .line_height(px(16.0))
+            .whitespace_nowrap()
             .cursor_pointer()
-            .hover_colors(
-                Some(paint(Role::SurfaceHover).into()),
-                None,
-                Some(paint(if self.open { ACCENT } else { Role::AccentLine }).into()),
-            )
+            .hover_colors(Some(paint(Role::SurfaceHover).into()), None, None)
+            .child(icon("arrow-up-down").size(px(16.0)))
             .child(self.sort.label())
-            .child(
-                icon("down")
-                    .size(px(15.0))
-                    .text_color(paint(MUTED))
-                    .rotate(gpui::Radians(std::f32::consts::PI * self.rotation)),
-            )
             .on_key_down(move |event, _, cx| {
                 if matches!(
                     event.keystroke.key.as_str(),

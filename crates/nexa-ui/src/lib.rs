@@ -113,6 +113,7 @@ pub struct Gallery {
     health: health::Health,
     /// Number of catalog issues shown in the sidebar.
     health_count: usize,
+    filters_popover: bool,
     taxonomy_open: bool,
     taxonomy: taxonomy::Editor,
     stage: bool,
@@ -395,6 +396,7 @@ impl Gallery {
             health_open: false,
             health: health::Health::new(),
             health_count: 0,
+            filters_popover: false,
             taxonomy_open: false,
             taxonomy: taxonomy::Editor::new(window, cx),
             stage: false,
@@ -484,7 +486,7 @@ impl Gallery {
 
     fn sync_search_placeholder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let placeholder = if self.stage {
-            nexa_util::i18n::text("Поиск по имени файла или пути")
+            nexa_util::i18n::text("Имя файла или путь")
         } else if self.search_suggestions.applied.is_empty() {
             nexa_util::i18n::text("Метаданные через точку с запятой")
         } else {
@@ -748,11 +750,21 @@ impl Render for Gallery {
             self.settings_scroll_to_pending(cx);
         }
         let content = {
+            let list = self.list_mode && !self.visible.is_empty();
+
             div()
                 .flex()
                 .flex_col()
                 .flex_1()
                 .min_h_0()
+                .when(list, |view| {
+                    view.rounded(px(nexa_appearance::radius::LG))
+                        .border_1()
+                        .border_color(paint(LINE))
+                        .bg(paint(SURFACE))
+                        .overflow_hidden()
+                        .child(self.list_header())
+                })
                 .child(self.collection(window, cx))
                 .into_any_element()
         };
@@ -834,6 +846,18 @@ impl Render for Gallery {
                 if this.taxonomy_open {
                     this.reset_taxonomy(window, cx);
                 }
+                let nothing_else_open = !this.details_open
+                    && !this.filters_popover
+                    && !this.duplicates_open
+                    && !this.taxonomy_open
+                    && !this.health_open
+                    && !this.settings_open;
+                if nothing_else_open {
+                    this.selection.clear();
+                    this.selected = None;
+                    this.selection_anchor = None;
+                }
+                this.filters_popover = false;
                 this.marquee = None;
                 this.details_open = false;
                 cx.notify();
@@ -907,16 +931,11 @@ impl Render for Gallery {
                                             .when(self.stage && !self.viewer, |view| view.px_4())
                                             .child(self.toolbar(cx)),
                                     )
-                                    .when(self.stage && !self.viewer, |view| {
-                                        view.child(
-                                            div()
-                                                .px_4()
-                                                .flex_shrink_0()
-                                                .child(self.selection_bar(cx)),
-                                        )
-                                    })
+                                    .relative()
+                                    .children(self.scan_progress())
                                     .child(content)
-                                    .children(self.collection_status(cx)),
+                                    .children(self.collection_status(cx))
+                                    .children(self.selection_bar(cx)),
                             )
                         },
                     ),

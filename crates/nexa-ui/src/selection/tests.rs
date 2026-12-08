@@ -181,13 +181,13 @@ fn scroll_extends_selection_into_virtualized_rows_in_filtered_order() {
 }
 
 #[test]
-fn list_gaps_and_zero_area_do_not_select_neighboring_rows() {
+fn list_rows_touch_and_zero_area_selects_nothing() {
     let visible: Vec<_> = (0..10).collect();
-    let gap = gesture((0.0, 78.0), (500.0, 85.0), true);
-    assert!(gap.selected(&visible, px(0.0)).is_empty());
+    let boundary = gesture((0.0, 50.0), (500.0, 62.0), true);
+    assert_eq!(boundary.selected(&visible, px(0.0)), BTreeSet::from([0, 1]));
     let click = gesture((0.0, 5.0), (0.0, 5.0), true);
     assert!(click.selected(&visible, px(0.0)).is_empty());
-    let rows = gesture((0.0, 5.0), (500.0, 180.0), true);
+    let rows = gesture((0.0, 5.0), (500.0, 150.0), true);
     assert_eq!(rows.selected(&visible, px(0.0)), BTreeSet::from([0, 1, 2]));
 }
 

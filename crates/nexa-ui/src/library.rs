@@ -333,16 +333,31 @@ impl Gallery {
         cx.notify();
     }
 
-    pub(super) fn active_filter_count(&self) -> usize {
-        let search = if self.stage {
-            &self.stage_search.applied
-        } else {
-            &self.search_suggestions.applied
-        };
+    /// Adds every selected file to Favorites, or removes them all when each
+    /// of them is there already.
+    pub(super) fn toggle_selection_favorite(&mut self, cx: &mut Context<Self>) {
+        let selected: Vec<usize> = self.selection.iter().copied().collect();
+        self.set_favorites(&selected, cx);
+    }
 
-        usize::from(!search.trim().is_empty())
-            + usize::from(self.videos_only || self.images_only)
-            + usize::from(self.tagged_only || self.hide_untagged)
+    pub(super) fn set_favorites(&mut self, indices: &[usize], cx: &mut Context<Self>) {
+        let add = indices
+            .iter()
+            .any(|&index| self.entries.get(index).is_some_and(|entry| !entry.favorite));
+        // Toggling refilters the demo collection, so choose the files first.
+        let changing: Vec<usize> = indices
+            .iter()
+            .copied()
+            .filter(|&index| {
+                self.entries
+                    .get(index)
+                    .is_some_and(|entry| entry.favorite != add)
+            })
+            .collect();
+
+        for index in changing {
+            self.toggle_favorite(index, cx);
+        }
     }
 
     pub(super) fn reset_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
