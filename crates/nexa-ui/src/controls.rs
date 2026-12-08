@@ -51,6 +51,32 @@ pub(crate) fn primary(button: motion::MotionDiv) -> motion::MotionDiv {
         .hover_colors(Some(paint(Role::AccentHover).into()), None, None)
 }
 
+/// Pill used for filters.
+pub(crate) fn chip(id: impl Into<ElementId>, active: bool) -> motion::MotionDiv {
+    motion::button(id)
+        .keyboard_focus(true)
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap(px(4.0))
+        .h(px(28.0))
+        .px(px(10.0))
+        .rounded_full()
+        .border_1()
+        .border_color(if active { clear() } else { paint(Role::Line) })
+        .bg(if active {
+            paint(Role::AccentSoft)
+        } else {
+            clear()
+        })
+        .text_color(paint(if active { Role::Accent } else { Role::Muted }))
+        .text_size(px(text::CAPTION))
+        .line_height(px(16.0))
+        .whitespace_nowrap()
+        .cursor_pointer()
+        .hover_colors(Some(paint(Role::SurfaceHover).into()), None, None)
+}
+
 /// Keyboard shortcut hint.
 pub(crate) fn key_hint(keys: &str) -> Div {
     div()

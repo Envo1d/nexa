@@ -59,13 +59,54 @@ pub(super) fn choose(query: &str, name: &str) -> String {
         .join("; ")
 }
 
+/// Applied terms of a semicolon-separated query.
+pub(super) fn terms(query: &str) -> impl Iterator<Item = &str> {
+    query
+        .split(';')
+        .map(str::trim)
+        .filter(|term| !term.is_empty())
+}
+
+/// Adds every typed term that is not applied yet.
+pub(super) fn append(applied: &str, typed: &str) -> String {
+    let mut result: Vec<&str> = terms(applied).collect();
+    for term in terms(typed) {
+        let key = naming::name_key(term);
+        if !result.iter().any(|value| naming::name_key(value) == key) {
+            result.push(term);
+        }
+    }
+
+    result.join("; ")
+}
+
 impl Gallery {
+    /// The applied filters followed by the typed text, as suggestions see it.
+    fn search_text(&self, cx: &Context<Self>) -> String {
+        format!(
+            "{};{}",
+            self.search_suggestions.applied,
+            self.search.read(cx).value()
+        )
+    }
+
+    pub(super) fn remove_search_term(&mut self, position: usize, cx: &mut Context<Self>) {
+        let remaining: Vec<_> = terms(&self.search_suggestions.applied)
+            .enumerate()
+            .filter(|(index, _)| *index != position)
+            .map(|(_, term)| term)
+            .collect();
+        self.search_suggestions.applied = remaining.join("; ");
+        tracing::debug!(operation = "library_search", "Search filter removed");
+        self.refilter(true, cx);
+    }
+
     pub(super) fn commit_search_suggestion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.stage {
             return;
         }
         let options = matches(
-            &self.search.read(cx).value(),
+            &self.search_text(cx),
             &self.search_suggestions.catalog.records,
         );
         if self.search_suggestions.open
@@ -73,7 +114,12 @@ impl Gallery {
         {
             self.choose_search_suggestion(&record.name, window, cx);
         } else {
-            self.search_suggestions.applied = self.search.read(cx).value().to_string();
+            self.search_suggestions.applied = append(
+                &self.search_suggestions.applied,
+                &self.search.read(cx).value(),
+            );
+            self.search
+                .update(cx, |state, cx| state.set_value("", window, cx));
             self.search_suggestions.open = false;
             self.search_suggestions.active = None;
             self.refilter(true, cx);
@@ -86,10 +132,8 @@ impl Gallery {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let query = choose(&self.search.read(cx).value(), name);
-        self.search_suggestions.applied = query.clone();
-        self.search
-            .update(cx, |s, cx| s.set_value(query, window, cx));
+        self.search_suggestions.applied = choose(&self.search_text(cx), name);
+        self.search.update(cx, |s, cx| s.set_value("", window, cx));
         // InputState emits Change asynchronously; close after that event has settled.
         let entity = cx.weak_entity();
         cx.defer(move |cx| {
@@ -121,7 +165,7 @@ impl Gallery {
             self.search_suggestions.active = None;
         } else if matches!(key, "up" | "down") {
             let count = matches(
-                &self.search.read(cx).value(),
+                &self.search_text(cx),
                 &self.search_suggestions.catalog.records,
             )
             .len();
@@ -143,7 +187,7 @@ impl Gallery {
 
     pub(super) fn search_suggestion_popup(&self, cx: &mut Context<Self>) -> Option<gpui::Deferred> {
         let options = matches(
-            &self.search.read(cx).value(),
+            &self.search_text(cx),
             &self.search_suggestions.catalog.records,
         );
         if options.is_empty() {

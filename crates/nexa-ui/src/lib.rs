@@ -111,6 +111,8 @@ pub struct Gallery {
     settings: settings::Settings,
     health_open: bool,
     health: health::Health,
+    /// Number of catalog issues shown in the sidebar.
+    health_count: usize,
     taxonomy_open: bool,
     taxonomy: taxonomy::Editor,
     stage: bool,
@@ -126,6 +128,8 @@ pub struct Gallery {
     native_catalog: bool,
     library_dictionary: Option<nexa_catalog::catalog_db::Dictionary>,
     library_total: usize,
+    /// Unfiltered Library and Favorites sizes of a native catalog.
+    library_totals: [usize; 2],
     library_has_more: bool,
     library_type_counts: [usize; 3],
     library_loading: bool,
@@ -156,6 +160,8 @@ pub struct Gallery {
     disk_sync_error: Option<String>,
     shell_background: Arc<RenderImage>,
     search: Entity<InputState>,
+    /// Placeholder currently set on the search input.
+    search_placeholder: &'static str,
     stage_search: stage::SearchState,
     search_suggestions: search_suggestions::Suggestions,
     focus: FocusHandle,
@@ -167,7 +173,6 @@ pub struct Gallery {
     hide_untagged: bool,
     show_previews: bool,
     show_all_tags: bool,
-    sidebar_expanded: bool,
     list_mode: bool,
     sort: catalog::SortMode,
     sort_open: bool,
@@ -270,6 +275,10 @@ impl Gallery {
         } else {
             String::new()
         };
+        let library_totals = catalog_seed
+            .as_ref()
+            .map(|snapshot| snapshot.library_totals)
+            .unwrap_or_default();
         let (
             entries,
             incoming_entries,
@@ -368,7 +377,7 @@ impl Gallery {
         })
         .detach();
 
-        Self {
+        let mut gallery = Self {
             app_version,
             mode,
             context_menu: None,
@@ -385,6 +394,7 @@ impl Gallery {
             settings: settings::Settings::new(window, cx, store, cache),
             health_open: false,
             health: health::Health::new(),
+            health_count: 0,
             taxonomy_open: false,
             taxonomy: taxonomy::Editor::new(window, cx),
             stage: false,
@@ -407,6 +417,7 @@ impl Gallery {
             native_catalog,
             library_dictionary,
             library_total,
+            library_totals,
             library_has_more,
             library_type_counts: type_counts,
             library_loading: false,
@@ -434,6 +445,7 @@ impl Gallery {
             disk_sync_error: None,
             shell_background: background::shell_image(),
             search,
+            search_placeholder: "",
             stage_search: Default::default(),
             search_suggestions: Default::default(),
             focus,
@@ -445,7 +457,6 @@ impl Gallery {
             hide_untagged: false,
             show_previews: true,
             show_all_tags: false,
-            sidebar_expanded: false,
             list_mode: false,
             sort: catalog::SortMode::Newest,
             sort_open: false,
@@ -465,7 +476,28 @@ impl Gallery {
             toast_timer_pending: false,
             collection_focus: cx.focus_handle(),
             _search_subscription: subscription,
+        };
+        gallery.refresh_health_count(cx);
+
+        gallery
+    }
+
+    fn sync_search_placeholder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let placeholder = if self.stage {
+            nexa_util::i18n::text("Поиск по имени файла или пути")
+        } else if self.search_suggestions.applied.is_empty() {
+            nexa_util::i18n::text("Метаданные через точку с запятой")
+        } else {
+            nexa_util::i18n::text("Добавить фильтр…")
+        };
+        if self.search_placeholder == placeholder {
+            return;
         }
+
+        self.search_placeholder = placeholder;
+        self.search.update(cx, |state, cx| {
+            state.set_placeholder(placeholder, window, cx);
+        });
     }
 
     fn refresh_search_catalog(&mut self) {
@@ -561,6 +593,13 @@ impl Gallery {
     }
 
     fn add_search(&mut self, value: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.stage {
+            self.search_suggestions.applied =
+                search_suggestions::append(&self.search_suggestions.applied, value);
+            self.refilter(true, cx);
+            return;
+        }
+
         let current = self.collection_query();
         let mut terms: Vec<_> = current
             .split(';')
@@ -575,7 +614,6 @@ impl Gallery {
             terms.push(value.to_owned());
         }
         let query = terms.join("; ");
-        self.search_suggestions.applied = query.clone();
         self.search
             .update(cx, |state, cx| state.set_value(query, window, cx));
         self.refilter(true, cx);
@@ -682,6 +720,7 @@ impl Render for Gallery {
             self.marquee = None;
         }
         self.schedule_toasts(cx);
+        self.sync_search_placeholder(window, cx);
         let now = std::time::Instant::now();
         self.drawer_transition.retarget(
             if self.details_open && !self.viewer {
@@ -835,7 +874,7 @@ impl Render for Gallery {
                     .px_2()
                     .pb_2()
                     .gap(px(2.0))
-                    .child(self.navigation(cx))
+                    .child(self.navigation(window, cx))
                     .when(self.duplicates_open, |view| {
                         view.child(self.duplicates_workspace(window, cx))
                     })
@@ -845,24 +884,6 @@ impl Render for Gallery {
                     .when(self.health_open, |view| {
                         view.child(self.health_workspace(cx))
                     })
-                    .when(
-                        !self.settings_open
-                            && !self.duplicates_open
-                            && !self.health_open
-                            && !self.taxonomy_open
-                            && !self.viewer
-                            && !self.stage,
-                        |view| view.child(self.filters(window, cx)),
-                    )
-                    .when(
-                        !self.settings_open
-                            && !self.duplicates_open
-                            && !self.health_open
-                            && !self.taxonomy_open
-                            && !self.viewer
-                            && self.stage,
-                        |view| view.child(self.stage_sidebar(window, cx)),
-                    )
                     .when(self.taxonomy_open, |view| {
                         view.child(self.taxonomy_workspace(cx))
                     })
@@ -879,16 +900,12 @@ impl Render for Gallery {
                                     .flex_1()
                                     .min_w_0()
                                     .min_h_0()
-                                    .border_1()
-                                    .border_color(paint(LINE))
-                                    .rounded_lg()
-                                    .bg(paint(Role::SurfaceAlt))
                                     .when(!self.stage || self.viewer, |view| view.px_4())
                                     .pb(px(12.0))
                                     .child(
                                         div()
                                             .when(self.stage && !self.viewer, |view| view.px_4())
-                                            .child(self.toolbar(window, cx)),
+                                            .child(self.toolbar(cx)),
                                     )
                                     .when(self.stage && !self.viewer, |view| {
                                         view.child(

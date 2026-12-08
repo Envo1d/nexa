@@ -2,15 +2,8 @@ use super::{CollectionLayout, GAP};
 
 #[test]
 fn sidebar_breakpoints_preserve_collection_space_and_detail_duration_keeps_hours() {
-    for (viewport, expected) in [
-        (960.0, 196.0),
-        (1100.0, 196.0),
-        (1101.0, 220.0),
-        (1449.0, 220.0),
-        (1450.0, 244.0),
-        (1680.0, 244.0),
-    ] {
-        assert_eq!(super::filter_width(viewport), expected);
+    for (viewport, expected) in [(960.0, 196.0), (1100.0, 196.0), (1101.0, 224.0)] {
+        assert_eq!(super::sidebar_width(viewport), expected);
     }
 
     assert_eq!(super::full_duration(Some("01:15")), "00:01:15");

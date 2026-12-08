@@ -135,6 +135,8 @@ pub struct Page {
     pub total: usize,
     pub type_counts: [usize; 3],
     pub tags: Vec<(String, usize)>,
+    /// Unfiltered Library and Favorites sizes.
+    pub totals: [usize; 2],
     pub has_more: bool,
 }
 
@@ -153,6 +155,7 @@ impl Page {
             total: 0,
             type_counts: [0; 3],
             tags: Vec::new(),
+            totals: [0; 2],
             has_more: false,
         }
     }
@@ -164,6 +167,7 @@ pub struct Snapshot {
     pub library_total: usize,
     pub library_type_counts: [usize; 3],
     pub library_tags: Vec<(String, usize)>,
+    pub library_totals: [usize; 2],
     pub incoming_total: usize,
     pub incoming_queue_total: usize,
     pub incoming_type_counts: [usize; 3],
@@ -179,6 +183,7 @@ impl Snapshot {
             library_total: 0,
             library_type_counts: [0; 3],
             library_tags: Vec::new(),
+            library_totals: [0; 2],
             incoming_total: 0,
             incoming_queue_total: 0,
             incoming_type_counts: [0; 3],
@@ -260,6 +265,7 @@ fn read(paths: &Paths, config: &Config) -> Result<Snapshot, String> {
         library_total: page.total,
         library_type_counts: page.type_counts,
         library_tags: page.tags,
+        library_totals: page.totals,
         incoming_total: stage.total,
         incoming_queue_total: stage.queue_total,
         incoming_type_counts: stage.type_counts,
@@ -366,6 +372,16 @@ fn browse_with(
     let type_counts = query_type_counts(connection, &counted)?;
     let total = query_total(connection, &filtered)?;
     let tags = query_tags(connection, &base)?;
+    let totals = [
+        query_total(
+            connection,
+            &Base::new(&root, staging_prefix.as_deref(), false),
+        )?,
+        query_total(
+            connection,
+            &Base::new(&root, staging_prefix.as_deref(), true),
+        )?,
+    ];
     let limit = limit.max(1);
     let mut values = filtered.values.clone();
     values.push(Value::Integer(limit as i64));
@@ -392,6 +408,7 @@ fn browse_with(
         total,
         type_counts,
         tags,
+        totals,
         has_more,
     })
 }
@@ -1782,6 +1799,9 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(favorites.type_counts, [1, 0, 1]);
+
+        // The sidebar totals ignore the search and the open scope.
+        assert_eq!(favorites.totals, [3, 1]);
     }
 
     #[test]

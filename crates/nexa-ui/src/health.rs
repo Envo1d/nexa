@@ -414,6 +414,46 @@ impl Gallery {
         self.health_layout(detail, filename, present, total, cx)
     }
 
+    /// Counts the catalog issues in the background for the sidebar.
+    pub(super) fn refresh_health_count(&mut self, cx: &mut Context<Self>) {
+        if !self.native_catalog {
+            return;
+        }
+
+        let paths = self.settings.store.paths().clone();
+        let diagnostics = self.health.native.diagnostics.clone();
+        let task = cx
+            .background_executor()
+            .spawn(async move { diagnostics.browse(&paths, category_name(0), 0) });
+
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                match result {
+                    Ok(page) => this.health_count = page.counts.iter().sum(),
+                    Err(error) => {
+                        tracing::warn!(
+                            operation = "health_count",
+                            reason = %error,
+                            "Library health could not be counted"
+                        );
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Issues known to the sidebar; the demo counts its sample problems.
+    pub(super) fn health_issue_count(&self) -> usize {
+        if self.native_catalog {
+            return self.health_count;
+        }
+
+        self.health.remaining.iter().filter(|&&value| value).count()
+    }
+
     pub(super) fn load_health(&mut self, cx: &mut Context<Self>) {
         if !self.native_catalog {
             return;
@@ -451,6 +491,7 @@ impl Gallery {
                             return;
                         }
 
+                        this.health_count = page.counts.iter().sum();
                         native.page = page;
                         let keep = native
                             .page
