@@ -1,235 +1,201 @@
-use gpui::{
-    BoxShadow, ClipboardItem, Context, Div, SharedString, Stateful, Window, div, point, prelude::*,
-    px,
-};
-use gpui_component::scroll::{Scrollbar, ScrollbarShow};
-use nexa_appearance::{Role, clear, paint, tint};
+//! The file details window: preview, facts and the actions for one file.
 
-use super::{Gallery, LINE, MUTED, SURFACE, TEXT, shell::icon};
+use gpui::{Context, Div, SharedString, Stateful, Window, div, prelude::*, px};
+use nexa_appearance::{Role, clear, paint, text, tint};
 
-mod scrolling;
+use super::{Gallery, LINE, MUTED, TEXT, controls, shell::icon};
 
-pub(super) use scrolling::ScrollMotion;
+const WIDTH: f32 = 920.0;
+const PREVIEW_WIDTH: f32 = 500.0;
+const PREVIEW_HEIGHT: f32 = 312.0;
 
 impl Gallery {
-    pub(super) fn details(&mut self, _: &Window, cx: &mut Context<Self>) -> Div {
-        let chip_size = nexa_appearance::text::CAPTION;
-        let panel = div()
-            .flex()
-            .flex_col()
-            .h_full()
-            .w_full()
-            .bg(gpui::linear_gradient(
-                120.0,
-                gpui::linear_color_stop(paint(SURFACE), 0.0),
-                gpui::linear_color_stop(paint(Role::SurfaceAlt), 1.0),
-            ))
-            .rounded(px(10.0))
-            .border_1()
-            .border_color(paint(LINE))
-            .shadow(vec![BoxShadow {
-                color: tint(Role::Shadow, 0x80).into(),
-                offset: point(px(-12.0), px(0.0)),
-                blur_radius: px(36.0),
-                spread_radius: px(0.0),
-            }])
-            .overflow_hidden()
-            .occlude()
-            .child(
-                div()
-                    .h(px(56.0))
-                    .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .pl(px(16.0))
-                    .pr(px(10.0))
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_size(px(14.0))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(nexa_util::i18n::text("Информация о файле")),
-                    )
-                    .child(
-                        super::motion::button("close-details")
-                            .size(px(28.0))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(px(5.0))
-                            .text_color(paint(MUTED))
-                            .cursor_pointer()
-                            .hover_colors(
-                                Some(tint(Role::Accent, 0x1a).into()),
-                                Some(paint(TEXT).into()),
-                                None,
-                            )
-                            .child(icon("close").size(px(18.0)))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.details_open = false;
-                                cx.notify();
-                            })),
-                    ),
+    pub(super) fn details(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let viewport = window.viewport_size();
+        let width = (f32::from(viewport.width) - 48.0).clamp(0.0, WIDTH);
+        let max_height = f32::from(viewport.height) - super::layout::TITLEBAR_HEIGHT - 48.0;
+        let panel = controls::dialog()
+            .w(px(width))
+            .max_h(px(max_height.max(0.0)))
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|this, _, window, _| this.collection_focus.focus(window)),
             );
-        let selected = if self.selection.len() != 1 {
-            None
-        } else {
+
+        let selected = if self.selection.len() == 1 {
             self.selected.filter(|&index| index < self.entries.len())
+        } else {
+            None
         };
         let Some(index) = selected else {
-            return panel.child(
+            let title = if self.selection.len() > 1 {
+                if nexa_util::i18n::english() {
+                    format!("{} files selected", self.selection.len())
+                } else {
+                    format!("Выбрано файлов: {}", self.selection.len())
+                }
+            } else {
+                nexa_util::i18n::text("Файл не выбран").to_owned()
+            };
+
+            return panel
+                .child(details_head(title, None).child(close_button(cx)))
+                .child(
+                    div()
+                        .p(px(24.0))
+                        .text_color(paint(MUTED))
+                        .child(nexa_util::i18n::text(
+                            "Выберите один файл, чтобы просмотреть информацию.",
+                        )),
+                );
+        };
+
+        self.request_thumbnail(index);
+
+        panel
+            .child(self.details_header(index, cx))
+            .child(
                 div()
-                    .flex_1()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .p_6()
-                    .gap_3()
-                    .text_color(paint(MUTED))
-                    .text_center()
-                    .child(icon("info").size(px(32.0)))
+                    .id("details-body")
+                    .min_h_0()
+                    .overflow_y_scroll()
                     .child(
                         div()
-                            .text_color(paint(TEXT))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(if self.selection.len() > 1 {
-                                if nexa_util::i18n::english() {
-                                    format!("{} files selected", self.selection.len())
-                                } else {
-                                    format!("Выбрано файлов: {}", self.selection.len())
-                                }
-                            } else {
-                                nexa_util::i18n::text("Файл не выбран").to_owned()
-                            }),
-                    )
-                    .child(nexa_util::i18n::text(
-                        "Выберите один файл, чтобы просмотреть информацию.",
-                    )),
-            );
+                            .flex()
+                            .items_start()
+                            .gap(px(24.0))
+                            .px(px(24.0))
+                            .py(px(20.0))
+                            .child(self.details_preview(index, cx))
+                            .child(self.details_facts(index, cx)),
+                    ),
+            )
+            .child(self.details_footer(index, cx))
+    }
+
+    /// Moves the details window to the neighbouring file of the collection.
+    pub(super) fn step_details(&mut self, direction: isize, cx: &mut Context<Self>) {
+        let position = self
+            .visible
+            .iter()
+            .position(|&index| Some(index) == self.selected);
+        let Some(position) = position else {
+            return;
         };
-        self.request_thumbnail(index);
+
+        let next = position
+            .checked_add_signed(direction)
+            .and_then(|next| self.visible.get(next))
+            .copied();
+        let Some(next) = next else {
+            if direction > 0 {
+                if self.stage {
+                    self.load_more_stage(cx);
+                } else if self.library_has_more {
+                    self.load_more_library(cx);
+                }
+            }
+            return;
+        };
+
+        self.select_card(next, gpui::Modifiers::default());
+        cx.notify();
+    }
+
+    fn details_header(&self, index: usize, cx: &mut Context<Self>) -> Div {
         let entry = &self.entries[index];
-        let entry_favorite = entry.favorite;
-        let artist: Vec<_> = entry.details.artist.iter().cloned().collect();
-        let characters: Vec<_> = entry
+        let shown = self.visible.len();
+        let total = if self.stage {
+            shown
+        } else {
+            self.library_total.max(shown)
+        };
+        let position = self
+            .visible
+            .iter()
+            .position(|&item| item == index)
+            .map(|position| {
+                if nexa_util::i18n::english() {
+                    format!("{} of {total}", position + 1)
+                } else {
+                    format!("{} из {total}", position + 1)
+                }
+            });
+
+        details_head(entry.details.filename.clone(), position)
+            .child(controls::key_hint("Esc"))
+            .child(close_button(cx))
+    }
+
+    fn details_preview(&self, index: usize, cx: &mut Context<Self>) -> Div {
+        let entry = &self.entries[index];
+        let arrow = |id: &'static str, name: &'static str, label: &str, direction: isize| {
+            controls::icon_button(id, name, label)
+                .rounded_full()
+                .bg(tint(Role::MediaScrim, 0x9e))
+                .text_color(paint(Role::OnAccent))
+                .on_click(cx.listener(move |this, _, _, cx| this.step_details(direction, cx)))
+        };
+        let previous = arrow("details-previous", "chevron-left", "Предыдущий файл", -1);
+        let next = arrow("details-next", "chevron-right", "Следующий файл", 1);
+        let arrow_slot = || {
+            div()
+                .absolute()
+                .top(px((PREVIEW_HEIGHT - controls::BUTTON_HEIGHT) / 2.0))
+        };
+
+        div()
+            .relative()
+            .w(px(PREVIEW_WIDTH))
+            .max_w(gpui::relative(0.56))
+            .h(px(PREVIEW_HEIGHT))
+            .flex_shrink_0()
+            .rounded(px(nexa_appearance::radius::MD))
+            .overflow_hidden()
+            .bg(paint(Role::SurfaceAlt))
+            .when(self.show_previews, |view| {
+                view.child(self.picture_fitted(index, true))
+            })
+            .child(arrow_slot().left(px(8.0)).child(previous))
+            .child(arrow_slot().right(px(8.0)).child(next))
+            .child(preview_badge(&entry.extension).top(px(8.0)).left(px(8.0)))
+            .when_some(entry.duration.clone(), |view, duration| {
+                view.child(preview_badge(&duration).right(px(8.0)).bottom(px(8.0)))
+            })
+    }
+
+    fn details_facts(&self, index: usize, cx: &mut Context<Self>) -> Div {
+        let entry = &self.entries[index];
+        let artist: Vec<String> = entry.details.artist.iter().cloned().collect();
+        let characters: Vec<String> = entry
             .characters
             .split(", ")
             .filter(|value| !value.is_empty())
             .map(str::to_owned)
             .collect();
-        let mut fields = vec![
-            (
-                "Тип файла",
-                format!(
-                    "{} ({})",
-                    entry.extension,
-                    if entry.video {
-                        nexa_util::i18n::text("Видео")
-                    } else {
-                        nexa_util::i18n::text("Изображение")
-                    }
-                ),
-            ),
-            (
-                "Размер",
-                entry
-                    .details
-                    .size
-                    .map(format_size)
-                    .unwrap_or_else(|| nexa_util::i18n::text("Недоступно").into()),
-            ),
-            (
-                "Разрешение",
-                entry
-                    .details
-                    .resolution
-                    .map(|(width, height)| format!("{width} × {height}"))
-                    .unwrap_or_else(|| nexa_util::i18n::text("Недоступно").into()),
-            ),
-        ];
-        if entry.video {
-            fields.push((
-                "Длительность",
-                super::layout::full_duration(entry.duration.as_deref()),
-            ));
-            fields.push((
-                "FPS",
-                entry
-                    .details
-                    .fps
-                    .map(format_fps)
-                    .unwrap_or_else(|| nexa_util::i18n::text("Недоступно").into()),
-            ));
-        }
-        fields.push((
-            "Изменён",
-            entry
-                .date_label
-                .clone()
-                .unwrap_or_else(|| nexa_util::i18n::text("Недоступно").into()),
-        ));
-        fields.push((
-            "Создан",
-            entry
-                .details
-                .created_label
-                .clone()
-                .unwrap_or_else(|| nexa_util::i18n::text("Недоступно").into()),
-        ));
-        if entry.video {
-            fields.push((
-                "Кодек",
-                entry
-                    .details
-                    .codec
-                    .clone()
-                    .unwrap_or_else(|| nexa_util::i18n::text("Недоступно").into()),
-            ));
-            fields.push((
-                "Битрейт",
-                entry
-                    .details
-                    .bitrate_mbps
-                    .map(|value| {
-                        if nexa_util::i18n::english() {
-                            format!("{value:.2} Mbit/s")
-                        } else {
-                            format!("{value:.2} Мбит/с")
-                        }
-                    })
-                    .unwrap_or_else(|| nexa_util::i18n::text("Недоступно").into()),
-            ));
-        }
 
-        let content = div()
-            .id("details-scroll-content")
-            .on_scroll_wheel(
-                cx.listener(|this, event: &gpui::ScrollWheelEvent, window, cx| {
-                    this.scroll_details(event, window, cx);
-                }),
-            )
-            .flex()
-            .flex_col()
-            .w_full()
-            .px(px(15.0))
-            .pr(px(21.0))
-            .pb(px(14.0))
-            .child(
-                div()
-                    .my(px(14.0))
-                    .text_size(px(13.0))
-                    .line_height(px(16.0))
-                    .whitespace_normal()
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .child(entry.details.filename.clone()),
-            )
+        let technical = technical_facts(entry);
+
+        let metadata = [
+            (
+                "copyrights",
+                "Произведение",
+                entry.details.copyrights.clone(),
+            ),
+            ("artist", "Автор", artist),
+            ("characters", "Персонажи", characters),
+            ("tags", "Теги", entry.tags.clone()),
+        ];
+
+        div()
+            .flex_1()
+            .min_w_0()
             .when(entry.details.needs_distribution, |view| {
-                // `item.nativeRedistribution` note in FileDetails.vue.
                 view.child(
                     div()
-                        .text_size(px(12.0))
-                        .text_color(paint(MUTED))
+                        .mb(px(8.0))
+                        .text_size(px(text::CAPTION))
+                        .text_color(paint(Role::Warning))
                         .whitespace_normal()
                         .child(format!(
                             "{} {}{}",
@@ -241,347 +207,271 @@ impl Gallery {
                         )),
                 )
             })
-            .when(self.show_previews, |view| {
-                view.child(
-                    div()
-                        .relative()
-                        .h(px(201.25))
-                        .w_full()
-                        .rounded(px(6.0))
-                        .overflow_hidden()
-                        .border_1()
-                        .border_color(paint(LINE))
-                        .child(self.picture_fitted(index, true))
-                        .child(preview_badge(
-                            if entry.video {
-                                nexa_util::i18n::text("Предпросмотр видео")
-                            } else {
-                                nexa_util::i18n::text("Предпросмотр изображения")
-                            },
-                            false,
-                        ))
-                        .when_some(entry.duration.clone(), |view, duration| {
-                            view.child(preview_badge(&duration, true))
-                        }),
-                )
-            })
             .when(!self.stage, |view| {
-                view.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(12.0))
-                        .pt(px(20.0))
-                        .pb(px(16.0))
-                        .border_b_1()
-                        .border_color(paint(LINE))
-                        .child(self.metadata_group(
-                            "copyrights",
-                            nexa_util::i18n::text("Произведение"),
-                            &entry.details.copyrights,
-                            (Role::DangerBg, Role::CopyrightText, chip_size),
-                            cx,
-                        ))
-                        .child(self.metadata_group(
-                            "artist",
-                            nexa_util::i18n::text("Автор"),
-                            &artist,
-                            (Role::ArtistBg, Role::ArtistText, chip_size),
-                            cx,
-                        ))
-                        .child(self.metadata_group(
-                            "characters",
-                            nexa_util::i18n::text("Персонажи"),
-                            &characters,
-                            (Role::CharacterBg, Role::CharacterText, chip_size),
-                            cx,
-                        ))
-                        .child(self.metadata_group(
-                            "tags",
-                            nexa_util::i18n::text("Теги"),
-                            &entry.tags,
-                            (Role::AccentSoft, Role::TextAccent, chip_size),
-                            cx,
-                        )),
+                view.children(
+                    metadata
+                        .into_iter()
+                        .map(|(id, label, values)| fact(label).child(links(id, values, cx))),
                 )
+                .child(div().my(px(8.0)).h(px(1.0)).bg(paint(LINE)))
             })
-            .child(
-                div()
-                    .mt(px(10.0))
-                    .mb(px(17.0))
-                    .children(fields.into_iter().map(|(label, value)| {
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.0))
-                            .py(px(10.0))
-                            .text_size(px(nexa_appearance::text::CAPTION))
-                            .line_height(px(16.0))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .flex_1()
-                                    .gap(px(10.0))
-                                    .text_color(paint(MUTED))
-                                    .child(
-                                        icon(match label {
-                                            "Размер" | "Тип файла" => "files",
-                                            "Разрешение" => "scan",
-                                            "Длительность" => "clock",
-                                            "Изменён" | "Создан" => "calendar",
-                                            _ => "film",
-                                        })
-                                        .size(px(16.0))
-                                        .flex_shrink_0(),
-                                    )
-                                    .child(nexa_util::i18n::text(label)),
-                            )
-                            .child(div().min_w_0().text_right().child(value))
-                    })),
+            .children(
+                technical
+                    .into_iter()
+                    .map(|(label, value)| fact(label).child(div().min_w_0().child(value))),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(7.0))
-                    .child(
-                        detail_button(
-                            "open-detail",
-                            nexa_util::i18n::text("Открыть файл"),
-                            "arrow",
-                            true,
-                        )
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                this.selected = Some(index);
-                                this.open_selected(window, cx);
-                            },
-                        )),
-                    )
-                    .child(
-                        detail_button(
-                            "reveal-detail",
-                            nexa_util::i18n::text("Открыть папку"),
-                            "folder",
-                            false,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            tracing::info!(
-                                operation = "reveal_file",
-                                "File location reveal requested"
-                            );
-                            cx.reveal_path(&this.entries[index].path);
-                        })),
-                    )
-                    .when(!self.stage, |view| {
-                        view.child(
-                            detail_button(
-                                "copy-detail",
-                                nexa_util::i18n::text("Копировать путь"),
-                                "copy",
-                                false,
-                            )
-                            .h(px(34.0))
-                            .on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    cx.write_to_clipboard(ClipboardItem::new_string(
-                                        this.entries[index].display_path(),
-                                    ));
-                                    tracing::debug!(
-                                        operation = "copy_path",
-                                        "Selected path copied"
-                                    );
-                                },
-                            )),
-                        )
-                    })
-                    // `FileDetails.vue`: a plain `secondary-button` with the `share` icon.
-                    .when(self.stage, |view| {
-                        view.child(
-                            detail_button(
-                                "detail-distribute",
-                                nexa_util::i18n::text("Распределить"),
-                                "share",
-                                false,
-                            )
-                            .on_click(
-                                cx.listener(|this, _, window, cx| {
-                                    this.open_distribution(window, cx)
-                                }),
-                            ),
-                        )
-                    })
-                    .when(!self.stage, |view| {
-                        view.child(
-                            div()
-                                .flex()
-                                .gap(px(6.0))
-                                .child(
-                                    detail_button("detail-favorite", "", "heart", false)
-                                        .flex_1()
-                                        .flex_basis(px(0.0))
-                                        .when(entry.favorite, |view| {
-                                            view.text_color(paint(Role::TextAccent))
-                                        })
-                                        .tooltip(move |window, cx| {
-                                            gpui_component::tooltip::Tooltip::new(
-                                                if entry_favorite {
-                                                    nexa_util::i18n::text("Убрать из избранного")
-                                                } else {
-                                                    nexa_util::i18n::text("Добавить в избранное")
-                                                },
-                                            )
-                                            .build(window, cx)
-                                        })
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.toggle_favorite(index, cx);
-                                        })),
-                                )
-                                .child(
-                                    detail_button("detail-share", "", "share", false)
-                                        .flex_1()
-                                        .flex_basis(px(0.0))
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.run_file_action(
-                                                index,
-                                                super::file_operations::Action::Share,
-                                                window,
-                                                cx,
-                                            )
-                                        })),
-                                )
-                                .child(
-                                    detail_button("detail-tags", "", "tag", false)
-                                        .flex_1()
-                                        .flex_basis(px(0.0))
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.open_file_tags(index, window, cx)
-                                        })),
-                                )
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .flex_basis(px(0.))
-                                        .child(self.file_actions(index, true, cx)),
-                                ),
-                        )
-                    }),
-            );
-
-        panel.child(
-            div()
-                .relative()
-                .flex_1()
-                .min_h_0()
-                .overflow_hidden()
-                .on_mouse_down(
-                    gpui::MouseButton::Left,
-                    cx.listener(|this, _, _, _| {
-                        this.details_motion = None;
-                    }),
-                )
-                .child(
-                    div()
-                        .id("details-scroll")
-                        .size_full()
-                        .overflow_y_scroll()
-                        .track_scroll(&self.details_scroll)
-                        .child(content),
-                )
-                .child(
-                    div().absolute().top_0().left_0().size_full().child(
-                        Scrollbar::vertical(&self.details_scroll)
-                            .scrollbar_show(ScrollbarShow::Scrolling),
-                    ),
-                ),
-        )
     }
 
-    fn metadata_group(
-        &self,
-        id: &'static str,
-        label: &str,
-        values: &[String],
-        style: (Role, Role, f32),
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let (background, foreground, chip_size) = style;
+    fn details_footer(&self, index: usize, cx: &mut Context<Self>) -> Div {
+        let favorite = self.entries[index].favorite;
+        let action = |id: &'static str, label: &'static str, name: &'static str| {
+            controls::button(id, "")
+                .child(icon(name).size(px(16.0)))
+                .child(nexa_util::i18n::text(label))
+        };
 
         div()
-            .id(id)
             .flex()
-            .flex_col()
-            .gap_2()
-            .child(
-                div()
-                    .text_size(px(12.0))
-                    .line_height(px(16.0))
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .text_color(paint(MUTED))
-                    .child(label.to_owned()),
-            )
+            .flex_shrink_0()
+            .flex_wrap()
+            .items_center()
+            .gap(px(8.0))
+            .min_h(px(60.0))
+            .px(px(24.0))
+            .py(px(12.0))
+            .border_t_1()
+            .border_color(paint(LINE))
             .child(
                 div()
                     .flex()
-                    .flex_wrap()
-                    .gap(px(5.0))
-                    .children(values.iter().enumerate().map(|(index, value)| {
-                        let search = value.clone();
-                        let hover_background = nexa_appearance::blend(background, foreground, 0.12);
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(controls::key_hint("←"))
+                    .child(controls::key_hint("→"))
+                    .child(
+                        div()
+                            .text_color(paint(MUTED))
+                            .child(nexa_util::i18n::text("листать")),
+                    ),
+            )
+            .child(div().flex_1())
+            .when(!self.stage, |view| {
+                let label = if favorite {
+                    "Убрать из избранного"
+                } else {
+                    "В избранное"
+                };
 
-                        super::motion::button(index)
-                            .min_w_0()
-                            .max_w_full()
-                            .whitespace_normal()
-                            .rounded(px(12.0))
-                            .px(px(7.0))
-                            .py(px(3.0))
-                            .border_1()
-                            .border_color(paint(match id {
-                                "copyrights" => Role::CopyrightLine,
-                                "artist" => Role::ArtistLine,
-                                "characters" => Role::CharacterLine,
-                                _ => Role::AccentLine,
-                            }))
-                            .bg(paint(background))
-                            .text_color(paint(foreground))
-                            .text_size(px(chip_size))
-                            .line_height(px(14.0))
-                            .cursor_pointer()
-                            .hover_colors(Some(hover_background.into()), None, None)
-                            .child(SharedString::from(value.clone()))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.add_search(&search, window, cx);
-                            }))
-                    }))
-                    .when(values.is_empty(), |view| {
-                        view.child(div().text_size(px(12.0)).text_color(paint(MUTED)).child(
-                            if id == "tags" {
-                                nexa_util::i18n::text("Тегов пока нет")
-                            } else {
-                                nexa_util::i18n::text("Недоступно")
-                            },
-                        ))
-                    }),
+                view.child(
+                    action("detail-favorite", label, "heart").on_click(
+                        cx.listener(move |this, _, _, cx| this.toggle_favorite(index, cx)),
+                    ),
+                )
+                .child(
+                    action("detail-edit", "Изменить", "tag").on_click(cx.listener(
+                        move |this, _, window, cx| {
+                            this.details_open = false;
+                            this.edit_file_metadata(index, window, cx);
+                        },
+                    )),
+                )
+            })
+            .child(
+                action("detail-compare", "Сравнить", "copy").on_click(cx.listener(
+                    move |this, _, window, cx| {
+                        this.details_open = false;
+                        this.compare_files(index, window, cx);
+                    },
+                )),
+            )
+            .when(self.stage, |view| {
+                view.child(
+                    action("detail-distribute", "Распределить", "staging").on_click(
+                        cx.listener(|this, _, window, cx| this.open_distribution(window, cx)),
+                    ),
+                )
+            })
+            .child(
+                controls::primary(action("open-detail", "Открыть", "play")).on_click(cx.listener(
+                    move |this, _, window, cx| {
+                        this.selected = Some(index);
+                        this.open_selected(window, cx);
+                    },
+                )),
             )
     }
 }
 
-fn preview_badge(label: &str, right: bool) -> Div {
+/// Technical rows shared by the details window and the replacement dialogs.
+pub(super) fn technical_facts(entry: &nexa_catalog::catalog::Entry) -> Vec<(&'static str, String)> {
+    let unavailable = || nexa_util::i18n::text("Недоступно").to_owned();
+    let mut technical = vec![
+        (
+            "Размер",
+            entry
+                .details
+                .size
+                .map(format_size)
+                .unwrap_or_else(unavailable),
+        ),
+        (
+            "Разрешение",
+            entry
+                .details
+                .resolution
+                .map(|(width, height)| format!("{width} × {height}"))
+                .unwrap_or_else(unavailable),
+        ),
+    ];
+    if entry.video {
+        technical.push((
+            "Длительность",
+            super::layout::full_duration(entry.duration.as_deref()),
+        ));
+        technical.push((
+            "FPS",
+            entry
+                .details
+                .fps
+                .map(format_fps)
+                .unwrap_or_else(unavailable),
+        ));
+        technical.push((
+            "Кодек",
+            entry.details.codec.clone().unwrap_or_else(unavailable),
+        ));
+        technical.push((
+            "Битрейт",
+            entry
+                .details
+                .bitrate_mbps
+                .map(|value| {
+                    if nexa_util::i18n::english() {
+                        format!("{value:.2} Mbit/s")
+                    } else {
+                        format!("{value:.2} Мбит/с")
+                    }
+                })
+                .unwrap_or_else(unavailable),
+        ));
+    }
+    technical.push((
+        "Изменён",
+        entry.date_label.clone().unwrap_or_else(unavailable),
+    ));
+
+    technical
+}
+
+fn details_head(title: String, position: Option<String>) -> Div {
+    div()
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap(px(8.0))
+        .h(px(52.0))
+        .pl(px(24.0))
+        .pr(px(12.0))
+        .border_b_1()
+        .border_color(paint(LINE))
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_size(px(text::TITLE))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .child(title),
+        )
+        .when_some(position, |view, position| {
+            view.child(
+                div()
+                    .flex_shrink_0()
+                    .text_color(paint(MUTED))
+                    .child(position),
+            )
+        })
+        .child(div().flex_1())
+}
+
+fn close_button(cx: &mut Context<Gallery>) -> super::motion::MotionDiv {
+    controls::icon_button("close-details", "close", "Закрыть").on_click(cx.listener(
+        |this, _, _, cx| {
+            this.details_open = false;
+            cx.notify();
+        },
+    ))
+}
+
+/// One labelled row of the facts column.
+fn fact(label: &str) -> Div {
+    div()
+        .flex()
+        .gap(px(8.0))
+        .py(px(4.0))
+        .text_size(px(text::SMALL))
+        .line_height(px(18.0))
+        .child(
+            div()
+                .w(px(112.0))
+                .flex_shrink_0()
+                .text_color(paint(MUTED))
+                .child(nexa_util::i18n::text(label).to_owned()),
+        )
+}
+
+/// Metadata values that add themselves to the library search.
+fn links(id: &'static str, values: Vec<String>, cx: &mut Context<Gallery>) -> Stateful<Div> {
+    let empty = values.is_empty();
+    let count = values.len();
+
+    div()
+        .id(id)
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_wrap()
+        .gap_x(px(4.0))
+        .children(values.into_iter().enumerate().map(|(index, value)| {
+            let search = value.clone();
+            let label = if index + 1 < count {
+                format!("{value},")
+            } else {
+                value
+            };
+
+            super::motion::button(index)
+                .max_w_full()
+                .whitespace_normal()
+                .rounded(px(nexa_appearance::radius::SM))
+                .border_1()
+                .border_color(clear())
+                .text_color(paint(Role::Accent))
+                .cursor_pointer()
+                .hover_colors(
+                    Some(paint(Role::AccentSoft).into()),
+                    Some(paint(TEXT).into()),
+                    None,
+                )
+                .child(SharedString::from(label))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.add_search(&search, window, cx);
+                }))
+        }))
+        .when(empty, |view| {
+            view.child(div().text_color(paint(MUTED)).child("—"))
+        })
+}
+
+fn preview_badge(label: &str) -> Div {
     div()
         .absolute()
-        .bottom(px(7.0))
-        .when(right, |view| view.right(px(7.0)))
-        .when(!right, |view| view.left(px(7.0)))
-        .px(px(5.0))
-        .py(px(3.0))
-        .rounded(px(4.0))
+        .px(px(6.0))
+        .py(px(2.0))
+        .rounded(px(nexa_appearance::radius::SM))
         .bg(tint(Role::MediaScrim, 0xc2))
         .text_color(paint(Role::OnAccent))
-        .text_color(paint(Role::OnAccent))
-        .text_size(px(12.0))
-        .line_height(px(if right { 12.0 } else { 11.0 }))
+        .text_size(px(text::CAPTION))
+        .line_height(px(16.0))
         .child(label.to_owned())
 }
 
@@ -594,81 +484,6 @@ pub(super) fn format_fps(value: f64) -> String {
     } else {
         text.replace('.', ",")
     }
-}
-
-pub(super) fn detail_button(
-    id: &'static str,
-    label: &str,
-    name: &'static str,
-    primary: bool,
-) -> super::motion::MotionDiv {
-    let icon_only = label.is_empty();
-    let tooltip = if icon_only {
-        match name {
-            "share" => nexa_util::i18n::text("Поделиться файлом"),
-            "tag" => nexa_util::i18n::text("Редактировать теги"),
-            "more" => nexa_util::i18n::text("Другие действия"),
-            _ => "",
-        }
-    } else {
-        ""
-    };
-
-    super::motion::button(id)
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap(px(8.0))
-        .h(px(crate::controls::BUTTON_HEIGHT))
-        .px(px(if icon_only { 0.0 } else { 12.0 }))
-        .rounded(px(nexa_appearance::radius::MD))
-        .border_1()
-        .border_color(if primary { clear() } else { paint(LINE) })
-        .bg(paint(Role::SurfaceRaised))
-        .when(primary, |view| {
-            view.bg(super::motion::Surface::gradient(
-                120.0,
-                paint(Role::AccentFill),
-                paint(Role::AccentEnd),
-            ))
-        })
-        .text_color(paint(if primary { Role::OnAccent } else { TEXT }))
-        .text_size(px(nexa_appearance::text::SMALL))
-        .line_height(px(16.0))
-        .font_weight(gpui::FontWeight::SEMIBOLD)
-        .cursor_pointer()
-        .hover_colors(
-            Some(
-                paint(if primary {
-                    Role::AccentHover
-                } else {
-                    Role::SurfaceHover
-                })
-                .into(),
-            ),
-            None,
-            Some(if primary {
-                clear().into()
-            } else {
-                paint(Role::AccentLine).into()
-            }),
-        )
-        .child(icon(name).size(px(if icon_only {
-            18.0
-        } else if name == "copy" {
-            16.0
-        } else {
-            17.0
-        })))
-        // A shrinkable, centered label lets long button text wrap like CSS.
-        .when(!icon_only, |view| {
-            view.child(div().min_w_0().text_center().child(label.to_owned()))
-        })
-        .when(!tooltip.is_empty(), |view| {
-            view.tooltip(move |window, cx| {
-                gpui_component::tooltip::Tooltip::new(tooltip).build(window, cx)
-            })
-        })
 }
 
 pub(super) fn format_size(bytes: u64) -> String {

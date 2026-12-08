@@ -198,6 +198,11 @@ impl Gallery {
                 }
                 window.prevent_default();
                 cx.stop_propagation();
+                if this.details_open && matches!(key, "left" | "right") {
+                    let direction = if key == "left" { -1 } else { 1 };
+                    this.step_details(direction, cx);
+                    return;
+                }
                 this.keyboard_navigate(key, event.keystroke.modifiers, window, cx);
             }))
             .on_scroll_wheel(cx.listener(|_, _, _, cx| {
@@ -388,27 +393,8 @@ impl Gallery {
         )
     }
 
-    /// The card "…" button and the details-panel "more" button both open the
-    /// card context menu, like `CardContextMenu` in the reference.
-    pub(super) fn file_actions(
-        &self,
-        index: usize,
-        wide: bool,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        if wide {
-            return super::details::detail_button("detail-more", "", "more", false)
-                .w_full()
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    // `File options` anchors the menu near the bottom-right corner.
-                    let viewport = window.viewport_size();
-                    let position =
-                        gpui::point(viewport.width - px(320.0), viewport.height - px(250.0));
-                    this.open_card_context_menu(index, position, window, cx);
-                }))
-                .into_any_element();
-        }
-
+    /// The card "…" button opens the card context menu.
+    pub(super) fn file_actions(&self, index: usize, cx: &mut Context<Self>) -> impl IntoElement {
         super::motion::button(("card-actions", index))
             .size(px(if self.list_mode { 36.0 } else { 18.0 }))
             .flex_shrink_0()

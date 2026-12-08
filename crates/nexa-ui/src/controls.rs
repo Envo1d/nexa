@@ -1,7 +1,7 @@
 //! Controls shared by every screen, matching the redesign component board.
 
-use gpui::{Div, ElementId, FontWeight, div, prelude::*, px};
-use nexa_appearance::{Role, clear, paint, radius, text};
+use gpui::{BoxShadow, Div, ElementId, FontWeight, div, point, prelude::*, px};
+use nexa_appearance::{Role, clear, paint, radius, text, tint};
 
 use crate::motion;
 
@@ -75,6 +75,45 @@ pub(crate) fn chip(id: impl Into<ElementId>, active: bool) -> motion::MotionDiv 
         .whitespace_nowrap()
         .cursor_pointer()
         .hover_colors(Some(paint(Role::SurfaceHover).into()), None, None)
+}
+
+/// Square button that shows only a glyph; the label is its tooltip.
+pub(crate) fn icon_button(
+    id: impl Into<ElementId>,
+    name: &'static str,
+    label: &str,
+) -> motion::MotionDiv {
+    let tooltip = nexa_util::i18n::text(label).to_owned();
+
+    button(id, "")
+        .w(px(BUTTON_HEIGHT))
+        .px(px(0.0))
+        .border_color(clear())
+        .bg(clear())
+        .text_color(paint(Role::Muted))
+        .child(crate::shell::icon(name).size(px(18.0)))
+        .tooltip(move |window, cx| {
+            gpui_component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
+        })
+}
+
+/// Surface of a modal window.
+pub(crate) fn dialog() -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .overflow_hidden()
+        .occlude()
+        .rounded(px(radius::LG))
+        .border_1()
+        .border_color(paint(Role::Line))
+        .bg(paint(Role::Surface))
+        .shadow(vec![BoxShadow {
+            color: tint(Role::Shadow, 0x80).into(),
+            offset: point(px(0.0), px(20.0)),
+            blur_radius: px(56.0),
+            spread_radius: px(0.0),
+        }])
 }
 
 /// Keyboard shortcut hint.

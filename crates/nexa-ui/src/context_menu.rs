@@ -475,7 +475,6 @@ impl Gallery {
         // `context` before handling any action).
         let modal_open = self.file_operation.is_some()
             || self.distribution.is_some()
-            || self.tag_editor.is_some()
             || self.compare.is_some()
             || self.settings.workflow.modal
             || self.viewer;

@@ -180,7 +180,7 @@ impl Gallery {
                                 Tooltip::new(tooltip.clone()).build(window, cx)
                             }),
                     )
-                    .child(self.file_actions(index, false, cx)),
+                    .child(self.file_actions(index, cx)),
             )
             .child(
                 div()
