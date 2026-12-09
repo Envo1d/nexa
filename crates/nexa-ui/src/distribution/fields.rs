@@ -66,8 +66,38 @@ impl Gallery {
             "wizard-character-input",
             "wizard-artist-input",
         ][field];
-        let mut surface = input_surface(id, state, true, cx)
-            .child(input(state).pl(px(9.)).flex_1().disabled(disabled))
+        let mut surface = input_surface(id, state, cx);
+        if !artist {
+            let empty = state.read(cx).value().trim().is_empty();
+            surface = surface.child(
+                button(("wizard-add", field), "")
+                    .child(shell::icon("plus").size(px(16.)))
+                    .text_color(paint(MUTED))
+                    .border_0()
+                    .bg(nexa_appearance::clear())
+                    .w(px(36.))
+                    .h_full()
+                    .px(px(0.))
+                    .when(disabled || empty, |d| d.cursor_default())
+                    .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
+                        window.prevent_default()
+                    })
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        let value = this.distribution.as_ref().unwrap().queries[field]
+                            .read(cx)
+                            .value()
+                            .to_string();
+                        this.wizard_add(field, value, window, cx);
+                    })),
+            );
+        }
+        surface = surface
+            .child(
+                input(state)
+                    .when(!artist, |input| input.pl(px(0.)))
+                    .flex_1()
+                    .disabled(disabled),
+            )
             .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, _, cx| {
                 let down = match event.keystroke.key.as_str() {
                     "down" => true,
@@ -91,47 +121,6 @@ impl Gallery {
                 cx.stop_propagation();
                 cx.notify();
             }));
-        if !artist {
-            // `MetadataInput.vue`: `<kbd>Enter</kbd>` while a creatable value is typed.
-            let empty = state.read(cx).value().trim().is_empty();
-            surface = surface
-                .when(!disabled && !empty, |surface| {
-                    surface.child(
-                        div()
-                            .flex_shrink_0()
-                            .mr(px(9.))
-                            .text_size(px(12.))
-                            .text_color(paint(MUTED))
-                            .child("Enter"),
-                    )
-                })
-                .child(
-                    button(("wizard-add", field), "")
-                        .child(shell::icon("plus").size(px(18.)))
-                        .text_color(paint(crate::ACCENT))
-                        .bg(paint(Role::SurfaceHover))
-                        .hover_colors(Some(paint(Role::AccentSoftStrong).into()), None, None)
-                        .when(disabled || empty, |d| {
-                            d.opacity(0.35)
-                                .cursor_default()
-                                .hover_colors(None, None, None)
-                        })
-                        .w(px(40.))
-                        .h_full()
-                        .rounded_l(px(0.))
-                        .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
-                            window.prevent_default()
-                        })
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            let value = this.distribution.as_ref().unwrap().queries[field]
-                                .read(cx)
-                                .value()
-                                .to_string();
-                            this.wizard_add(field, value, window, cx);
-                        })),
-                );
-        }
-
         // The last field opens upwards so its list stays inside the window.
         let popup = || {
             div()
@@ -140,9 +129,9 @@ impl Gallery {
                 .right_0()
                 .map(|d| {
                     if field == TAGS {
-                        d.bottom(px(46.))
+                        d.bottom(px(40.))
                     } else {
-                        d.top(px(44.))
+                        d.top(px(40.))
                     }
                 })
                 .bg(paint(Role::SurfaceRaised))

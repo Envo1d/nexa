@@ -7,7 +7,7 @@ use std::{
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
-use super::{component, current_position, distribution_order_key};
+use super::{Naming, component, current_position, distribution_order_key};
 use nexa_platform::config::Config;
 use nexa_util::naming::name_key;
 
@@ -51,6 +51,54 @@ impl RowData {
             title: row.get(10)?,
         })
     }
+}
+
+/// The folder, file stem and extension of a managed file, or `None` for a
+/// video that has no title yet.
+pub(super) fn derive(
+    settings: &Config,
+    naming: &Naming<'_>,
+) -> Result<Option<(PathBuf, String, String)>, String> {
+    let characters = naming.characters;
+    let base = if naming.video {
+        let Some(title) = naming.title.filter(|title| !title.trim().is_empty()) else {
+            return Ok(None);
+        };
+
+        if characters.is_empty() {
+            title.to_owned()
+        } else {
+            format!(
+                "{} - {title}",
+                characters.join(&settings.character_separator)
+            )
+        }
+    } else if characters.is_empty() {
+        naming.fallback.to_owned()
+    } else {
+        characters.join(&settings.character_separator)
+    };
+    let stem = component(&format!("{base} [{}]", naming.artist))?;
+    let extension = component(naming.extension)?.to_lowercase();
+    let mut folder = PathBuf::new();
+
+    if settings.copyright_directory
+        && let Some(copyright) = naming.copyright
+    {
+        folder.push(component(copyright)?);
+    }
+
+    if settings.artist_directory {
+        folder.push(component(naming.artist)?);
+    }
+
+    if naming.video && !settings.video_subfolder.trim().is_empty() {
+        folder.push(component(&settings.video_subfolder)?);
+    } else if extension == "gif" && !settings.gif_subfolder.trim().is_empty() {
+        folder.push(component(&settings.gif_subfolder)?);
+    }
+
+    Ok(Some((folder, stem, extension)))
 }
 
 pub(super) fn grouped_targets(
@@ -112,48 +160,22 @@ pub(super) fn grouped_targets(
                 .optional()
                 .map_err(|error| error.to_string())?;
 
-            let is_video = row.kind == "video";
             let fallback = Path::new(&row.original_filename)
                 .file_stem()
                 .and_then(|value| value.to_str())
                 .ok_or("Invalid original filename")?;
-            let base = if is_video {
-                let Some(title) = row.title.filter(|title| !title.trim().is_empty()) else {
-                    continue;
-                };
-
-                if characters.is_empty() {
-                    title
-                } else {
-                    format!(
-                        "{} - {title}",
-                        characters.join(&settings.character_separator)
-                    )
-                }
-            } else if characters.is_empty() {
-                fallback.into()
-            } else {
-                characters.join(&settings.character_separator)
+            let naming = Naming {
+                video: row.kind == "video",
+                characters: &characters,
+                copyright: copyright.as_deref(),
+                artist: &row.artist,
+                title: row.title.as_deref(),
+                fallback,
+                extension: &row.extension,
             };
-            let stem = component(&format!("{base} [{}]", row.artist))?;
-            let extension = component(&row.extension)?.to_lowercase();
-            let mut folder = PathBuf::new();
-
-            if settings.copyright_directory
-                && let Some(copyright) = copyright
-            {
-                folder.push(component(&copyright)?);
-            }
-
-            if settings.artist_directory {
-                folder.push(component(&row.artist)?);
-            }
-
-            if is_video && !settings.video_subfolder.trim().is_empty() {
-                folder.push(component(&settings.video_subfolder)?);
-            } else if extension == "gif" && !settings.gif_subfolder.trim().is_empty() {
-                folder.push(component(&settings.gif_subfolder)?);
-            }
+            let Some((folder, stem, extension)) = derive(settings, &naming)? else {
+                continue;
+            };
 
             let key = name_key(&folder.join(&stem).to_string_lossy());
             let key =

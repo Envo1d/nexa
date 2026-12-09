@@ -2,7 +2,7 @@ use gpui::{Context, Div, Entity, Focusable, Window, div, prelude::*, px};
 use gpui_component::input::{Input, InputEvent, InputState};
 use nexa_appearance::{Role, paint, tint};
 
-use super::{Gallery, LINE, MUTED, SHELL, SURFACE, TEXT, metadata_options, motion, shell};
+use super::{Gallery, LINE, MUTED, SURFACE, TEXT, metadata_options, motion, shell};
 use nexa_catalog::catalog_db::Dictionary;
 
 mod batch;
@@ -163,9 +163,8 @@ impl Gallery {
         let current = self.wizard_entry(health_target, queue[0]).clone();
         let queries: [Entity<InputState>; 3] = std::array::from_fn(|field| {
             let placeholder = match field {
-                COPYRIGHTS => "Добавить: произведения…",
-                TAGS => "Добавить: теги…",
-                _ => "Добавить: персонажи…",
+                COPYRIGHTS | TAGS => "Добавить…",
+                _ => "Добавить…",
             };
 
             cx.new(|cx| InputState::new(window, cx).placeholder(nexa_util::i18n::text(placeholder)))
@@ -583,17 +582,16 @@ fn button(id: impl Into<gpui::ElementId>, title: &str) -> motion::MotionDiv {
 fn input(state: &Entity<InputState>) -> Input {
     Input::new(state)
         .appearance(false)
-        .h(px(38.))
+        .h(px(34.))
         .px(px(12.))
-        .py(px(11.))
-        .text_size(px(13.))
+        .py(px(9.))
+        .text_size(px(14.))
         .line_height(px(16.))
 }
 
 fn input_surface(
     id: &'static str,
     state: &Entity<InputState>,
-    search_icon: bool,
     cx: &Context<Gallery>,
 ) -> gpui::Stateful<Div> {
     div()
@@ -601,7 +599,7 @@ fn input_surface(
         .track_focus(&state.focus_handle(cx))
         .relative()
         .w_full()
-        .h(px(40.))
+        .h(px(36.))
         .flex_shrink_0()
         .flex()
         .items_center()
@@ -610,14 +608,6 @@ fn input_surface(
         .border_color(paint(LINE))
         .bg(paint(Role::SurfaceAlt))
         .focus(|style| style.border_color(paint(super::ACCENT)))
-        .when(search_icon, |field| {
-            field.child(
-                div()
-                    .ml_3()
-                    .text_color(paint(MUTED))
-                    .child(shell::icon("search").size(px(15.))),
-            )
-        })
 }
 
 /// Soft accent light at the top of the wizard. It is drawn as a blurred shadow
