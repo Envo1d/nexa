@@ -75,7 +75,7 @@ pub(super) fn open(gallery: &mut Gallery, path: PathBuf, cx: &mut Context<Galler
                         "Video opened"
                     );
                     let prefs = this.settings.store.player_prefs();
-                    let player = cx.new(|cx| Player::new(engine, prefs, cx));
+                    let player = cx.new(|cx| Player::new(engine, prefs, true, cx));
                     this.attach_video_player(player, cx);
                 }
                 Ok(Ok(_)) => {
@@ -105,6 +105,65 @@ pub(super) fn open(gallery: &mut Gallery, path: PathBuf, cx: &mut Context<Galler
     .detach();
 }
 
+/// Opens a video for the comparison dialog; the result goes to `side`.
+pub(crate) fn open_compare(
+    gallery: &mut Gallery,
+    side: usize,
+    generation: u64,
+    path: PathBuf,
+    cx: &mut Context<Gallery>,
+) {
+    let prefs = gallery.settings.store.player_prefs();
+    let (sender, receiver) = async_channel::bounded(1);
+
+    // Not a GPUI worker: the audio backend initializes COM on this thread.
+    let spawned = std::thread::Builder::new()
+        .name("nexa-compare-open".into())
+        .spawn(move || {
+            let _ = sender.send_blocking(Engine::open(path));
+        });
+    if let Err(error) = spawned {
+        tracing::error!(
+            operation = "file_compare",
+            reason = %error,
+            "Video open thread could not start"
+        );
+        gallery.attach_compare_player(side, generation, None, cx);
+        return;
+    }
+
+    cx.spawn(async move |this, cx| {
+        let opened = receiver.recv().await;
+
+        let _ = this.update(cx, |this, cx| {
+            let player = match opened {
+                Ok(Ok(engine)) if engine.video_stream().is_some() => {
+                    // Both files play together, so only the first is audible.
+                    let player = cx.new(|cx| Player::new(engine, prefs, false, cx));
+                    if side != 0 {
+                        player.update(cx, |player, cx| player.change_muted(true, cx));
+                    }
+                    Some(player)
+                }
+                Ok(Err(error)) => {
+                    tracing::error!(
+                        operation = "file_compare",
+                        kind = error_kind(&error),
+                        "Video could not be opened"
+                    );
+                    None
+                }
+                _ => {
+                    tracing::error!(operation = "file_compare", "No playable video stream");
+                    None
+                }
+            };
+            this.attach_compare_player(side, generation, player, cx);
+        });
+    })
+    .detach();
+}
+
 fn error_kind(error: &PlayerError) -> &'static str {
     match error {
         PlayerError::Pipeline(_) => "pipeline",
@@ -124,7 +183,7 @@ fn report_control(result: Result<(), PlayerError>) {
 }
 
 impl Player {
-    fn new(engine: Engine, prefs: PlayerPrefs, cx: &mut Context<Self>) -> Self {
+    fn new(engine: Engine, prefs: PlayerPrefs, autoplay: bool, cx: &mut Context<Self>) -> Self {
         let inner = cx.new(|cx| VideoPlayer::new(engine, cx));
         let subscriptions = [
             cx.observe(&inner, |_, _, cx| cx.notify()),
@@ -142,11 +201,13 @@ impl Player {
         // Saved choices apply before the first sound and frame.
         player.apply_volume(cx);
         player.change_saved_rate(prefs.speed, cx);
-        player.play(cx);
+        if autoplay {
+            player.play(cx);
+        }
         player
     }
 
-    pub(super) fn play(&self, cx: &mut Context<Self>) {
+    pub(crate) fn play(&self, cx: &mut Context<Self>) {
         let result = self.inner.update(cx, |inner, cx| inner.play(cx));
         report_control(result);
     }
@@ -158,7 +219,7 @@ impl Player {
         cx.notify();
     }
 
-    pub(super) fn toggle_playback(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn toggle_playback(&mut self, cx: &mut Context<Self>) {
         let result = self.inner.update(cx, |inner, cx| inner.toggle_pause(cx));
         report_control(result);
     }
@@ -169,7 +230,7 @@ impl Player {
         self.play(cx);
     }
 
-    pub(super) fn seek_to(&mut self, to: Duration, cx: &mut Context<Self>) {
+    pub(crate) fn seek_to(&mut self, to: Duration, cx: &mut Context<Self>) {
         self.inner.update(cx, |inner, cx| inner.seek(to, cx));
     }
 
@@ -178,7 +239,7 @@ impl Player {
         self.apply_volume(cx);
     }
 
-    pub(super) fn change_muted(&mut self, muted: bool, cx: &mut Context<Self>) {
+    pub(crate) fn change_muted(&mut self, muted: bool, cx: &mut Context<Self>) {
         self.muted = muted;
         self.apply_volume(cx);
     }
@@ -191,7 +252,7 @@ impl Player {
         self.inner.update(cx, |inner, cx| inner.set_speed(rate, cx));
     }
 
-    pub(super) fn playing(&self, cx: &App) -> bool {
+    pub(crate) fn playing(&self, cx: &App) -> bool {
         self.inner.read(cx).is_playing()
     }
 
@@ -207,11 +268,11 @@ impl Player {
         self.inner.read(cx).speed()
     }
 
-    pub(super) fn elapsed(&self, cx: &App) -> Duration {
+    pub(crate) fn elapsed(&self, cx: &App) -> Duration {
         self.inner.read(cx).position()
     }
 
-    pub(super) fn total_duration(&self, cx: &App) -> Option<Duration> {
+    pub(crate) fn total_duration(&self, cx: &App) -> Option<Duration> {
         self.inner.read(cx).duration()
     }
 
@@ -225,7 +286,7 @@ impl Player {
     }
 
     /// The picture size as shown, after the container's rotation.
-    pub(super) fn frame_size(&self, cx: &App) -> Option<(u32, u32)> {
+    pub(crate) fn frame_size(&self, cx: &App) -> Option<(u32, u32)> {
         let engine = self.inner.read(cx).player();
         engine
             .video_size()

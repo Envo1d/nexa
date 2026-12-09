@@ -6,7 +6,8 @@ use gpui_component::input::{InputEvent, InputState};
 use super::{Gallery, file_operations::Action};
 use cadence_gpui::VideoPlayerEvent;
 
-pub(crate) use player::{Player, prewarm};
+pub(crate) use player::{Player, open_compare, prewarm};
+pub(crate) use video::time;
 
 mod panels;
 mod player;

@@ -7,15 +7,21 @@ impl Gallery {
     pub(super) fn wizard_scope(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let w = self.distribution.as_ref().unwrap();
         let remaining = w.queue.len() - w.position;
-        let mut choices = div().flex().flex_wrap().gap(px(18.));
+        let mut choices = div()
+            .flex()
+            .flex_shrink_0()
+            .p(px(3.))
+            .rounded(px(nexa_appearance::radius::MD))
+            .bg(paint(Role::SurfaceAlt))
+            .text_size(px(nexa_appearance::text::SMALL));
 
         for (i, label) in [
-            nexa_util::i18n::text("Текущий файл").to_string(),
-            (if nexa_util::i18n::english() {
-                format!("All remaining files ({remaining})")
+            nexa_util::i18n::text("Этот файл").to_string(),
+            if nexa_util::i18n::english() {
+                format!("All ({remaining})")
             } else {
-                format!("Все оставшиеся файлы ({remaining})")
-            }),
+                format!("Все ({remaining})")
+            },
         ]
         .into_iter()
         .enumerate()
@@ -25,12 +31,21 @@ impl Gallery {
             choices = choices.child(
                 motion::button(("wizard-scope", i))
                     .with_focus(&focus)
+                    .focus_ring(paint(Role::SurfaceAlt))
                     .cursor_pointer()
+                    .flex_1()
+                    .flex_basis(px(0.))
+                    .py(px(5.))
+                    .rounded(px(6.))
                     .flex()
-                    .items_center()
-                    .gap(px(7.))
-                    .text_size(px(12.))
+                    .justify_center()
                     .line_height(px(16.))
+                    .when(active, |d| {
+                        d.bg(paint(Role::AccentSoft))
+                            .text_color(paint(super::super::ACCENT))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                    })
+                    .when(!active, |d| d.text_color(paint(MUTED)))
                     .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
                         if matches!(
                             event.keystroke.key.as_str(),
@@ -43,35 +58,6 @@ impl Gallery {
                             cx.stop_propagation();
                         }
                     }))
-                    .child(
-                        div()
-                            .relative()
-                            .size(px(13.))
-                            .rounded_full()
-                            .border_1()
-                            .border_color(paint(if active { super::super::ACCENT } else { MUTED }))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .when(active, |d| {
-                                d.child(
-                                    div()
-                                        .size(px(7.))
-                                        .rounded_full()
-                                        .bg(paint(super::super::ACCENT)),
-                                )
-                            })
-                            .when(focus.is_focused(window), |d| {
-                                d.child(
-                                    div()
-                                        .absolute()
-                                        .inset(px(-5.))
-                                        .rounded_full()
-                                        .border_2()
-                                        .border_color(paint(super::super::ACCENT)),
-                                )
-                            }),
-                    )
                     .child(label)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.wizard_set_scope(i == 1, cx);
@@ -79,36 +65,9 @@ impl Gallery {
                     })),
             );
         }
+        let _ = window;
 
-        // A fieldset legend interrupts the top border and contributes half its
-        // line box above it, unlike a separate heading inside a flex column.
-        // GPUI paints a border over its element's children, so the legend is a
-        // later sibling of the bordered box rather than one of its children.
-        div()
-            .relative()
-            .mt(px(7.))
-            .flex_shrink_0()
-            .child(
-                div()
-                    .p_3()
-                    .pt(px(19.))
-                    .border_1()
-                    .border_color(paint(LINE))
-                    .rounded_lg()
-                    .child(choices),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .top(px(-8.))
-                    .left(px(12.))
-                    .px(px(5.))
-                    .bg(paint(super::SHELL))
-                    .text_size(px(12.))
-                    .line_height(px(15.))
-                    .text_color(paint(MUTED))
-                    .child(nexa_util::i18n::text("Применить эти сведения к")),
-            )
+        choices
     }
 
     pub(super) fn wizard_batch_files(&self, cx: &mut Context<Self>) -> Div {

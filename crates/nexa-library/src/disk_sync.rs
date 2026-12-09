@@ -117,6 +117,30 @@ pub fn run(
 }
 
 /// Resumes interrupted moves and replacement cleanup without planning new work.
+/// What the managed file name and folder are built from.
+pub struct Naming<'a> {
+    pub video: bool,
+    pub characters: &'a [String],
+    pub copyright: Option<&'a str>,
+    pub artist: &'a str,
+    pub title: Option<&'a str>,
+    pub fallback: &'a str,
+    pub extension: &'a str,
+}
+
+/// Where a file with these values would be stored when the library structure
+/// is kept in sync, relative to the library folder.
+pub fn preview_target(config: &Config, naming: &Naming<'_>) -> Option<String> {
+    let (folder, stem, extension) = planning::derive(config, naming).ok()??;
+
+    Some(
+        folder
+            .join(format!("{stem}.{extension}"))
+            .display()
+            .to_string(),
+    )
+}
+
 pub fn recover_catalog(paths: &Paths) -> Result<(), String> {
     let mut connection = Connection::open_with_flags(
         &paths.database,

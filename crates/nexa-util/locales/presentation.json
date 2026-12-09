@@ -1,4 +1,13 @@
 {
+  "Не удалось открыть вкладку этого файла.": "Could not open this file's tab.",
+  "Откройте вкладку этого файла, чтобы удалить его.": "Open this file's tab to delete it.",
+  "Откройте «Входящие», чтобы заменить файл библиотеки.": "Open Incoming to replace the library file.",
+  "Открытие файлов недоступно в демосеансе.": "Opening files is not available in the demo.",
+  "Синхронно": "Synced",
+  "Пробел": "Space",
+  "пуск и пауза": "play and pause",
+  "Открыть оба": "Open both",
+  "FPS": "FPS",
   "Новый из текущих данных": "New from current data",
   "Пресет заменяет эти четыре поля. Названия видео сохраняются.": "A preset replaces these four fields. Video titles are kept.",
   "Дублировать": "Duplicate",

@@ -1,11 +1,11 @@
 //! Layout of the single-screen metadata dialog.
 
 use gpui::{Context, Div, Window, div, img, prelude::*, px};
-use nexa_appearance::{Role, clear, paint, tint};
+use nexa_appearance::{Role, paint, tint};
 
 use super::{
-    ARTIST, CHARACTERS, COPYRIGHTS, Gallery, LINE, MUTED, SHELL, SURFACE, TAGS, TEXT, button,
-    heading, input, input_surface, metadata, motion, note, row, shell, wizard_glow,
+    ARTIST, CHARACTERS, COPYRIGHTS, Gallery, LINE, MUTED, SURFACE, TAGS, button, heading, input,
+    input_surface, metadata, motion, note, row, shell, wizard_glow,
 };
 
 impl Gallery {
@@ -34,7 +34,7 @@ impl Gallery {
         div()
             .absolute()
             .inset_0()
-            .bg(tint(Role::Backdrop, 0xab))
+            .bg(tint(Role::Backdrop, 0xad))
             .flex()
             .items_center()
             .justify_center()
@@ -64,11 +64,17 @@ impl Gallery {
                     .relative()
                     .flex()
                     .flex_col()
-                    .bg(paint(SHELL))
+                    .bg(paint(SURFACE))
                     .child(wizard_glow(width, height))
                     .border_1()
                     .border_color(paint(LINE))
-                    .rounded(px(14.))
+                    .rounded(px(nexa_appearance::radius::LG))
+                    .shadow(vec![gpui::BoxShadow {
+                        color: tint(Role::Shadow, 0x80).into(),
+                        offset: gpui::point(px(0.), px(20.)),
+                        blur_radius: px(56.),
+                        spread_radius: px(0.),
+                    }])
                     .overflow_hidden()
                     .child(self.wizard_header(window, cx))
                     .child(content)
@@ -124,18 +130,17 @@ impl Gallery {
         div()
             .flex()
             .items_center()
-            .gap(px(10.))
-            .px_6()
-            .py_3()
-            .h(px(66.))
+            .gap(px(12.))
+            .px(px(20.))
+            .h(px(68.))
             .flex_shrink_0()
             .border_b_1()
             .border_color(paint(LINE))
             .child(
                 div()
-                    .size(px(34.))
+                    .size(px(36.))
                     .flex_shrink_0()
-                    .rounded(px(9.))
+                    .rounded(px(nexa_appearance::radius::MD))
                     .bg(paint(Role::AccentSoft))
                     .flex()
                     .items_center()
@@ -143,7 +148,7 @@ impl Gallery {
                     .child(
                         gpui_component::Icon::default()
                             .path("icons/folder-input.svg")
-                            .size(px(19.))
+                            .size(px(20.))
                             .text_color(paint(crate::ACCENT)),
                     ),
             )
@@ -154,37 +159,18 @@ impl Gallery {
                     .overflow_hidden()
                     .child(
                         heading(title)
-                            .text_size(px(14.))
-                            .line_height(px(17.))
+                            .text_size(px(nexa_appearance::text::TITLE))
+                            .line_height(px(20.))
                             .truncate(),
                     )
-                    .child(
-                        div()
-                            .mt(px(5.))
-                            .child(note(&subtitle).line_clamp(1).text_ellipsis()),
-                    ),
+                    .child(note(&subtitle).line_clamp(1).text_ellipsis()),
             )
             .when(!w.done && !w.editing, |header| {
                 header.child(self.preset_control(window, cx))
             })
             .child(
-                motion::button("wizard-close")
+                crate::controls::icon_button("wizard-close", "close", "Закрыть")
                     .with_focus(&w.close_focus)
-                    .focus_ring(paint(SURFACE))
-                    .cursor_pointer()
-                    .rounded(px(5.))
-                    .hover_colors(
-                        Some(tint(Role::Accent, 0x1a).into()),
-                        Some(paint(TEXT).into()),
-                        None,
-                    )
-                    .size(px(28.))
-                    .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(paint(MUTED))
-                    .child(shell::icon("close").size(px(18.)))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.request_close_distribution(window, cx);
                     })),
@@ -205,13 +191,13 @@ impl Gallery {
         let remaining = w.queue.len() - w.position;
         // A batch also has to show its file list below the preview.
         let reserved = if w.all { 560. } else { 340. };
-        let preview_height = (height - reserved).clamp(160., 460.);
+        let preview_height = (height - reserved).clamp(160., 300.);
         let preview = div()
             .relative()
             .w_full()
             .h(px(preview_height))
             .flex_shrink_0()
-            .rounded_lg()
+            .rounded(px(nexa_appearance::radius::MD))
             .overflow_hidden()
             .bg(paint(Role::SurfaceAlt))
             .flex()
@@ -240,8 +226,7 @@ impl Gallery {
             });
         let open = button("wizard-open", "")
             .flex_shrink_0()
-            .text_size(px(12.))
-            .child(shell::icon("arrow").size(px(14.)))
+            .child(shell::icon("external-link").size(px(16.)))
             .child(nexa_util::i18n::text("Открыть файл"))
             .on_click(cx.listener(|this, _, window, cx| {
                 let w = this.distribution.as_ref().unwrap();
@@ -271,13 +256,10 @@ impl Gallery {
         if let Some(fps) = entry.details.fps.filter(|_| entry.video) {
             facts.push(format!("{fps} FPS"));
         }
-        if let Some(date) = &entry.date_label {
-            facts.push(date.clone());
-        }
 
         div()
             .id("wizard-file-panel")
-            .w(px((width * 0.42).clamp(260., 450.)))
+            .w(px((width * 0.42).clamp(260., 440.)))
             .flex_shrink_0()
             .min_h_0()
             .overflow_y_scroll()
@@ -286,7 +268,7 @@ impl Gallery {
             .border_color(paint(LINE))
             .flex()
             .flex_col()
-            .gap(px(10.))
+            .gap(px(12.))
             .when(remaining > 1, |d| d.child(self.wizard_scope(window, cx)))
             .child(preview)
             .child(div().flex().flex_shrink_0().child(open))
@@ -300,8 +282,13 @@ impl Gallery {
                     )
                     .child(self.wizard_batch_files(cx))
                 } else {
-                    d.child(note(&facts.join(" · ")).flex_shrink_0())
-                        .child(note(&entry.display_path()).flex_shrink_0())
+                    d.child(
+                        div()
+                            .flex_shrink_0()
+                            .text_size(px(nexa_appearance::text::SMALL))
+                            .text_color(paint(MUTED))
+                            .child(facts.join(" · ")),
+                    )
                 }
             })
     }
@@ -309,7 +296,6 @@ impl Gallery {
     /// Every metadata field of the current scope.
     fn wizard_form(&self, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
         let w = self.distribution.as_ref().unwrap();
-        let persisted = self.native_catalog && !w.health_target;
         let needs_title = self.wizard_needs_title();
         let artist_missing = w.attempted && w.artist.read(cx).value().trim().is_empty();
         let title_missing = w.attempted && w.title.read(cx).value().trim().is_empty();
@@ -326,6 +312,7 @@ impl Gallery {
                 })
         };
         let group = || div().flex().flex_col().gap(px(6.)).flex_shrink_0();
+        let target = self.wizard_target_preview(cx);
 
         let mut form = div()
             .id("wizard-form")
@@ -333,7 +320,7 @@ impl Gallery {
             .min_w_0()
             .min_h_0()
             .overflow_y_scroll()
-            .p(px(18.))
+            .p(px(20.))
             .flex()
             .flex_col()
             .gap(px(14.))
@@ -351,7 +338,7 @@ impl Gallery {
                         title_missing,
                     ))
                     .child(
-                        input_surface("wizard-title-input", &w.title, false, cx)
+                        input_surface("wizard-title-input", &w.title, cx)
                             .bg(paint(SURFACE))
                             .child(input(&w.title).flex_1()),
                     ),
@@ -363,18 +350,12 @@ impl Gallery {
             (CHARACTERS, "Персонажи"),
             (TAGS, "Теги"),
         ] {
-            let mut chips = div().flex().flex_wrap().gap(px(6.));
+            let mut chips = div().flex().flex_wrap().gap(px(8.));
             for (index, value) in w.values[field].iter().enumerate() {
                 chips = chips.child(
-                    button(("wizard-chip", field * 1000 + index), value)
+                    crate::controls::chip(("wizard-chip", field * 1000 + index), true)
+                        .child(value.clone())
                         .child(shell::icon("close").size(px(12.)))
-                        .bg(paint(Role::AccentSoft))
-                        .text_color(paint(Role::TextAccent))
-                        .border_0()
-                        .rounded(px(12.))
-                        .px(px(9.))
-                        .text_size(px(12.))
-                        .h(px(28.))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let w = this.distribution.as_mut().unwrap();
                             w.values[field].remove(index);
@@ -387,31 +368,77 @@ impl Gallery {
                 );
             }
 
-            let warn_empty = field == COPYRIGHTS && w.values[field].is_empty();
             form = form.child(
                 group()
                     .child(note(nexa_util::i18n::text(label)))
                     .when(!w.values[field].is_empty(), |d| d.child(chips))
-                    .child(self.wizard_input(field, cx))
-                    .when(warn_empty, |d| {
-                        d.child(note(nexa_util::i18n::text(
-                            "Без произведения файл будет отмечен в проверке библиотеки как неполный.",
-                        )))
-                    }),
+                    .child(self.wizard_input(field, cx)),
             );
         }
 
-        form.child(
-            note(if persisted {
-                nexa_util::i18n::text(
-                    "Метаданные сохраняются в Nexa. При включённой синхронизации с диском файлы перемещаются и переименовываются в фоне.",
-                )
-            } else {
-                nexa_util::i18n::text("Демосеанс · Изменения не сохраняются на диск.")
+        form.when_some(target, |form, target| {
+            form.child(
+                div()
+                    .flex_shrink_0()
+                    .px(px(12.))
+                    .py(px(10.))
+                    .rounded(px(nexa_appearance::radius::MD))
+                    .bg(paint(Role::SurfaceAlt))
+                    .child(note(nexa_util::i18n::text("Файл будет перемещён в")))
+                    .child(
+                        div()
+                            .font_family("Consolas")
+                            .text_size(px(nexa_appearance::text::CAPTION))
+                            .line_height(px(18.))
+                            .whitespace_normal()
+                            .child(target),
+                    ),
+            )
+        })
+    }
+
+    /// Where the file would be stored when the library structure follows the
+    /// entered values.
+    fn wizard_target_preview(&self, cx: &Context<Self>) -> Option<String> {
+        let w = self.distribution.as_ref()?;
+        let config = self.settings.store.config();
+        if !config.sync_structure || w.done || w.health_target || w.all {
+            return None;
+        }
+
+        let entry = self.wizard_entry(w.health_target, w.queue[w.position]);
+        let artist = w.artist.read(cx).value().trim().to_owned();
+        if artist.is_empty() {
+            return None;
+        }
+        let mut characters: Vec<String> = w.values[CHARACTERS]
+            .iter()
+            .map(|value| {
+                metadata::character_parts(value, &w.values[COPYRIGHTS])
+                    .map_or(value.as_str(), |(name, _)| name)
+                    .to_owned()
             })
-            .flex_shrink_0()
-            .line_height(px(18.)),
-        )
+            .collect();
+        characters.sort_by_cached_key(|name| nexa_util::naming::name_key(name));
+        let copyright = w.values[COPYRIGHTS]
+            .iter()
+            .min_by_key(|name| nexa_util::naming::name_key(name))
+            .map(String::as_str);
+        let title = w.title.read(cx).value();
+        let naming = nexa_library::disk_sync::Naming {
+            video: entry.video,
+            characters: &characters,
+            copyright,
+            artist: &artist,
+            title: Some(title.as_ref()),
+            fallback: std::path::Path::new(&entry.details.filename)
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .unwrap_or_default(),
+            extension: &entry.extension,
+        };
+
+        nexa_library::disk_sync::preview_target(config, &naming)
     }
 
     fn wizard_done(&self) -> Div {
@@ -530,9 +557,9 @@ impl Gallery {
         let footer = div()
             .flex()
             .items_center()
-            .gap_2()
-            .px(px(22.))
-            .py(px(12.))
+            .gap(px(12.))
+            .px(px(20.))
+            .h(px(64.))
             .flex_shrink_0()
             .border_t_1()
             .border_color(paint(LINE));
@@ -552,7 +579,6 @@ impl Gallery {
                         "wizard-discard",
                         nexa_util::i18n::text("Закрыть без сохранения"),
                     )
-                    .text_size(px(12.))
                     .on_click(cx.listener(|this, _, window, cx| {
                         tracing::info!(operation = "distribution", "Unsaved input discarded");
                         this.close_distribution(window, cx);
@@ -565,7 +591,6 @@ impl Gallery {
                         nexa_util::i18n::text("Продолжить редактирование"),
                     )
                     .with_focus(&w.next_focus)
-                    .text_size(px(12.))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.distribution.as_mut().unwrap().confirm_discard = false;
                         this.wizard_focus_field(ARTIST, window, cx);
@@ -583,9 +608,11 @@ impl Gallery {
             .items_center()
             .gap_3()
             .child(crate::filters::Switch { active: w.retain })
-            .child(div().text_size(px(12.)).child(nexa_util::i18n::text(
-                "Сохранять введённые сведения между файлами",
-            )))
+            .child(
+                div()
+                    .text_color(paint(MUTED))
+                    .child(nexa_util::i18n::text("Сохранять сведения между файлами")),
+            )
             .on_click(cx.listener(|this, _, _, cx| {
                 let w = this.distribution.as_mut().unwrap();
                 w.retain = !w.retain;
@@ -623,8 +650,7 @@ impl Gallery {
                 d.child(
                     button("wizard-save-preset", "")
                         .with_focus(&w.save_preset_focus.clone().tab_stop(!no_artist))
-                        .text_size(px(12.))
-                        .child(shell::icon("plus").size(px(15.)))
+                        .child(shell::icon("plus").size(px(16.)))
                         .child(nexa_util::i18n::text("Сохранить как пресет…"))
                         .when(no_artist, |d| {
                             d.opacity(0.35)
@@ -650,18 +676,14 @@ impl Gallery {
                             nexa_util::i18n::text("Отмена")
                         },
                     )
-                    .px(px(18.))
-                    .text_size(px(12.))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.request_close_distribution(window, cx);
                     })),
                 )
             })
             .child(
-                button("wizard-next", primary_label)
+                crate::controls::primary(button("wizard-next", primary_label))
                     .with_focus(&w.next_focus)
-                    .px(px(18.))
-                    .text_size(px(12.))
                     .when(w.saving, |d| {
                         d.opacity(0.6)
                             .cursor_default()
@@ -674,16 +696,6 @@ impl Gallery {
                             shell::icon("check").size(px(16.))
                         })
                     })
-                    .bg(motion::Surface::gradient(
-                        120.,
-                        paint(Role::AccentFill),
-                        paint(Role::AccentEnd),
-                    ))
-                    .hover_colors(
-                        Some(paint(Role::AccentHover).into()),
-                        None,
-                        Some(clear().into()),
-                    )
                     .on_click(cx.listener(|this, _, window, cx| {
                         let w = this.distribution.as_ref().unwrap();
                         if w.saving {

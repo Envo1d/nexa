@@ -491,7 +491,7 @@ fn track(width: f32, value: f32) -> Div {
         )
 }
 
-pub(super) fn time(seconds: f64) -> String {
+pub(crate) fn time(seconds: f64) -> String {
     let seconds = seconds.max(0.0) as u64;
     if seconds >= 3600 {
         format!(

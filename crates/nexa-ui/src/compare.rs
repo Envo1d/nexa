@@ -1,10 +1,19 @@
-//! View-only side-by-side comparison of two files, from Library or Incoming.
+//! Side-by-side comparison of two files, from Library or Incoming, with
+//! synchronized playback for videos.
 
-use gpui::{Context, Div, FocusHandle, FontWeight, Window, div, img, prelude::*, px};
-use nexa_appearance::{Role, paint, radius, text, tint};
+use std::{
+    sync::atomic::{AtomicU64, Ordering},
+    time::Duration,
+};
+
+use gpui::{Bounds, Context, Entity, FocusHandle, Pixels, Point, Subscription, Window};
 use nexa_catalog::catalog::Entry;
 
-use super::{ACCENT, Gallery, LINE, MUTED, SURFACE, TEXT, shell::icon};
+use super::{Gallery, details, viewer::Player};
+
+mod presentation;
+
+static GENERATION: AtomicU64 = AtomicU64::new(1);
 
 /// One compared file and the workspace it was taken from.
 #[derive(Clone)]
@@ -18,6 +27,18 @@ pub(super) struct Compare {
     focus: FocusHandle,
     return_focus: Option<FocusHandle>,
     backdrop: Option<std::sync::Arc<gpui::RenderImage>>,
+    generation: u64,
+    players: [Option<Entity<Player>>; 2],
+    /// Videos that are still opening.
+    pending: usize,
+    /// Play, pause and seek act on both files.
+    synced: bool,
+    /// The pictures are fitted to their frames; otherwise one to one.
+    fitted: bool,
+    seek_bounds: Bounds<Pixels>,
+    seeking: bool,
+    resume_after_seek: bool,
+    _subscriptions: Vec<Subscription>,
 }
 
 struct Row {
@@ -38,7 +59,8 @@ fn joined(values: &[String]) -> String {
     sorted.join(", ")
 }
 
-fn values(entry: &Entry) -> [String; 9] {
+/// Metadata and technical values of a file, in the order of [`LABELS`].
+fn values(entry: &Entry) -> [String; 11] {
     let details = &entry.details;
     let characters: Vec<String> = entry
         .characters
@@ -52,22 +74,13 @@ fn values(entry: &Entry) -> [String; 9] {
         details.artist.clone().unwrap_or_default(),
         joined(&characters),
         joined(&entry.tags),
-        details
-            .size
-            .map(|size| {
-                let unit = if nexa_util::i18n::english() {
-                    "MB"
-                } else {
-                    "МБ"
-                };
-                format!("{:.2} {unit}", size as f64 / 1_048_576.0)
-            })
-            .unwrap_or_default(),
+        details.size.map(details::format_size).unwrap_or_default(),
         details
             .resolution
             .map(|(width, height)| format!("{width} × {height}"))
             .unwrap_or_default(),
         entry.duration.clone().unwrap_or_default(),
+        details.fps.map(details::format_fps).unwrap_or_default(),
         details.codec.clone().unwrap_or_default(),
         details
             .bitrate_mbps
@@ -80,26 +93,36 @@ fn values(entry: &Entry) -> [String; 9] {
                 format!("{bitrate:.1} {unit}")
             })
             .unwrap_or_default(),
+        entry.date_label.clone().unwrap_or_default(),
     ]
 }
 
+const LABELS: [&str; 11] = [
+    "Произведение",
+    "Автор",
+    "Персонажи",
+    "Теги",
+    "Размер",
+    "Разрешение",
+    "Длительность",
+    "FPS",
+    "Кодек",
+    "Битрейт",
+    "Изменён",
+];
+
+/// Video-only rows are left out when both files are pictures.
+const VIDEO_ROWS: std::ops::Range<usize> = 6..10;
+
 fn rows(left: &Entry, right: &Entry) -> Vec<Row> {
-    const LABELS: [&str; 9] = [
-        "Произведения",
-        "Автор",
-        "Персонажи",
-        "Теги",
-        "Размер",
-        "Разрешение",
-        "Длительность",
-        "Кодек",
-        "Битрейт",
-    ];
+    let videos = left.video || right.video;
 
     LABELS
         .into_iter()
         .zip(values(left).into_iter().zip(values(right)))
-        .map(|(label, (left, right))| Row {
+        .enumerate()
+        .filter(|(position, _)| videos || !VIDEO_ROWS.contains(position))
+        .map(|(_, (label, (left, right)))| Row {
             label,
             values: [left, right],
         })
@@ -110,6 +133,50 @@ impl Side {
     /// Whether this remembered file is the one at `path`.
     pub(super) fn is_for(&self, path: &std::path::Path) -> bool {
         self.entry.path == path
+    }
+
+    /// Whether this is a video that can be played here.
+    fn playable(&self) -> bool {
+        self.entry.video && !self.entry.demo
+    }
+}
+
+impl Compare {
+    fn cross(&self) -> bool {
+        self.sides[0].stage != self.sides[1].stage
+    }
+
+    fn has_video(&self) -> bool {
+        self.sides.iter().any(|side| side.entry.video)
+    }
+
+    /// The players a play, pause or seek reaches.
+    fn targets(&self) -> Vec<(usize, Entity<Player>)> {
+        self.players
+            .iter()
+            .enumerate()
+            .filter(|(side, _)| self.synced || *side == 0)
+            .filter_map(|(side, player)| player.clone().map(|player| (side, player)))
+            .collect()
+    }
+
+    /// The longest duration of the opened videos.
+    fn total(&self, cx: &gpui::App) -> Duration {
+        self.players
+            .iter()
+            .flatten()
+            .filter_map(|player| player.read(cx).total_duration(cx))
+            .max()
+            .unwrap_or_default()
+    }
+
+    fn position(&self, cx: &gpui::App) -> Duration {
+        self.players
+            .iter()
+            .flatten()
+            .next()
+            .map(|player| player.read(cx).elapsed(cx))
+            .unwrap_or_default()
     }
 }
 
@@ -185,12 +252,74 @@ impl Gallery {
             "Comparison opened"
         );
         self.compare_pin = None;
+        // The viewer's own player must not play under the dialog.
+        self.player = None;
+
+        let generation = GENERATION.fetch_add(1, Ordering::Relaxed);
+        let sides = [left, right];
+        let pending = sides.iter().filter(|side| side.playable()).count();
+        let paths: Vec<_> = sides
+            .iter()
+            .enumerate()
+            .filter(|(_, side)| side.playable())
+            .map(|(position, side)| (position, side.entry.path.clone()))
+            .collect();
         self.compare = Some(Compare {
-            sides: [left, right],
+            sides,
             focus,
             return_focus,
             backdrop: super::modal_backdrop::capture(window.scale_factor()),
+            generation,
+            players: [None, None],
+            pending,
+            synced: true,
+            fitted: true,
+            seek_bounds: Bounds::default(),
+            seeking: false,
+            resume_after_seek: false,
+            _subscriptions: Vec::new(),
         });
+        for (position, path) in paths {
+            super::viewer::open_compare(self, position, generation, path, cx);
+        }
+        cx.notify();
+    }
+
+    /// Receives an opened video; both files start together once every video
+    /// is ready.
+    pub(super) fn attach_compare_player(
+        &mut self,
+        side: usize,
+        generation: u64,
+        player: Option<Entity<Player>>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(compare) = self
+            .compare
+            .as_mut()
+            .filter(|compare| compare.generation == generation)
+        else {
+            return;
+        };
+
+        compare.pending = compare.pending.saturating_sub(1);
+        if let Some(player) = player {
+            compare
+                ._subscriptions
+                .push(cx.observe(&player, |_, _, cx| cx.notify()));
+            compare.players[side] = Some(player);
+        }
+        if compare.pending == 0 {
+            let players: Vec<_> = compare.players.iter().flatten().cloned().collect();
+            tracing::info!(
+                operation = "file_compare",
+                videos = players.len(),
+                "Comparison playback started"
+            );
+            for player in players {
+                player.update(cx, |player, cx| player.play(cx));
+            }
+        }
         cx.notify();
     }
 
@@ -206,159 +335,197 @@ impl Gallery {
         }
     }
 
-    fn compare_header(&self, side: &Side) -> Div {
-        let preview = match self.thumbnails.image(&side.entry.path) {
-            Some(image) => Some(gpui::ImageSource::Render(image)),
-            None if side.entry.demo => Some(side.entry.path.clone().into()),
-            None => None,
+    /// Plays or pauses the controlled files; `side` limits it to one picture.
+    pub(super) fn toggle_compare_playback(&mut self, side: Option<usize>, cx: &mut Context<Self>) {
+        let Some(compare) = self.compare.as_mut() else {
+            return;
         };
-        let workspace = nexa_util::i18n::text(if side.stage {
-            "Входящие"
-        } else {
-            "Библиотека"
-        });
+        compare.resume_after_seek = false;
+        let targets = match side {
+            Some(side) if !compare.synced => compare.players[side]
+                .clone()
+                .map(|player| vec![(side, player)])
+                .unwrap_or_default(),
+            _ => compare.targets(),
+        };
+        let playing = targets
+            .first()
+            .is_some_and(|(_, player)| player.read(cx).playing(cx));
 
-        div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .child(
-                div()
-                    .w_full()
-                    .h(px(220.))
-                    .rounded(px(radius::MD))
-                    .overflow_hidden()
-                    .bg(paint(Role::MediaBackdrop))
-                    .when_some(preview, |view, source| {
-                        view.child(img(source).size_full().object_fit(gpui::ObjectFit::Contain))
-                    }),
-            )
-            .child(
-                div()
-                    .truncate()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(side.entry.details.filename.clone()),
-            )
-            .child(
-                div()
-                    .text_size(px(text::CAPTION))
-                    .text_color(paint(ACCENT))
-                    .child(workspace),
-            )
+        for (_, player) in targets {
+            // Files that already agree with the first one stay as they are.
+            let state = player.read(cx).playing(cx);
+            if state == playing {
+                player.update(cx, |player, cx| player.toggle_playback(cx));
+            }
+        }
+        cx.notify();
     }
 
-    pub(super) fn compare_dialog(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let compare = self.compare.as_ref().expect("comparison is open");
-        let [left, right] = &compare.sides;
-        let viewport = window.viewport_size();
-        let width = (f32::from(viewport.width) - 32.).min(920.);
-        let height = (f32::from(viewport.height) - 32.).min(660.);
+    pub(super) fn toggle_compare_sync(&mut self, cx: &mut Context<Self>) {
+        if let Some(compare) = self.compare.as_mut() {
+            compare.synced = !compare.synced;
+            cx.notify();
+        }
+    }
 
-        let table = rows(&left.entry, &right.entry).into_iter().map(|row| {
-            let differs = row.differs();
-            let value = |text: &str| {
-                div().flex_1().min_w_0().child(if text.is_empty() {
-                    "—".to_owned()
-                } else {
-                    text.to_owned()
-                })
-            };
+    pub(super) fn set_compare_fit(&mut self, fitted: bool, cx: &mut Context<Self>) {
+        if let Some(compare) = self.compare.as_mut() {
+            compare.fitted = fitted;
+            cx.notify();
+        }
+    }
 
-            div()
-                .flex()
-                .gap(px(12.))
-                .px(px(20.))
-                .py(px(5.))
-                .when(differs, |view| {
-                    view.bg(paint(Role::AccentSoft))
-                        .font_weight(FontWeight::SEMIBOLD)
-                })
-                .child(value(&row.values[0]).text_right())
-                .child(
-                    div()
-                        .w(px(130.))
-                        .flex_shrink_0()
-                        .text_center()
-                        .text_color(paint(MUTED))
-                        .font_weight(FontWeight::NORMAL)
-                        .child(nexa_util::i18n::text(row.label).to_owned()),
-                )
-                .child(value(&row.values[1]))
-        });
+    /// Starts a progress-bar drag; playback pauses while the position moves.
+    fn begin_compare_seek(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        let Some(compare) = self.compare.as_mut() else {
+            return;
+        };
+        let playing: Vec<_> = compare
+            .targets()
+            .into_iter()
+            .filter(|(_, player)| player.read(cx).playing(cx))
+            .collect();
+        compare.resume_after_seek = !playing.is_empty();
+        for (_, player) in playing {
+            player.update(cx, |player, cx| player.toggle_playback(cx));
+        }
+        compare.seeking = true;
+        self.compare_seek_pointer(position, cx);
+    }
 
-        let header = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .px(px(20.))
-            .py(px(14.))
-            .border_b_1()
-            .border_color(paint(LINE))
-            .child(
-                div()
-                    .text_size(px(16.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(nexa_util::i18n::text("Сравнение файлов")),
-            )
-            .child(
-                super::button("compare-close", "")
-                    .keyboard_focus(true)
-                    .cursor_pointer()
-                    .size(px(28.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(icon("close").size(px(14.)))
-                    .on_click(cx.listener(|this, _, window, cx| this.close_compare(window, cx))),
-            );
+    fn compare_seek_pointer(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        let Some(compare) = self.compare.as_ref() else {
+            return;
+        };
+        let bounds = compare.seek_bounds;
+        if bounds.size.width <= gpui::px(0.0) {
+            return;
+        }
+        let ratio = (f32::from(position.x - bounds.origin.x) / f32::from(bounds.size.width))
+            .clamp(0.0, 1.0);
+        let to = compare.total(cx).mul_f32(ratio);
 
-        let panel = div()
-            .track_focus(&compare.focus)
-            .occlude()
-            .w(px(width))
-            .h(px(height))
-            .flex()
-            .flex_col()
-            .overflow_hidden()
-            .rounded(px(radius::LG))
-            .border_1()
-            .border_color(paint(LINE))
-            .bg(paint(SURFACE))
-            .text_color(paint(TEXT))
-            .text_size(px(12.))
-            .child(header)
-            .child(
-                div()
-                    .id("compare-body")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(
-                        div()
-                            .flex()
-                            .gap(px(12.))
-                            .px(px(20.))
-                            .py(px(14.))
-                            .child(self.compare_header(left))
-                            .child(self.compare_header(right)),
-                    )
-                    .children(table),
-            );
+        for (_, player) in compare.targets() {
+            let limit = player.read(cx).total_duration(cx).unwrap_or(to);
+            player.update(cx, |player, cx| player.seek_to(to.min(limit), cx));
+        }
+        cx.notify();
+    }
 
-        div()
-            .absolute()
-            .inset_0()
-            .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
-            .when_some(compare.backdrop.clone(), |view, backdrop| {
-                view.child(img(backdrop).absolute().inset_0().size_full())
-            })
-            .child(div().absolute().inset_0().bg(tint(Role::Backdrop, 0xad)))
-            .child(div().relative().child(panel))
+    fn end_compare_seek(&mut self, cx: &mut Context<Self>) {
+        let Some(compare) = self.compare.as_mut().filter(|compare| compare.seeking) else {
+            return;
+        };
+        compare.seeking = false;
+        if std::mem::take(&mut compare.resume_after_seek) {
+            for (_, player) in compare.targets() {
+                player.update(cx, |player, cx| player.play(cx));
+            }
+        }
+        cx.notify();
+    }
+
+    /// Finds a compared file in its own workspace, opening that workspace
+    /// first when it is not the current one, and returns its index.
+    fn locate_compared(
+        &mut self,
+        target: &Side,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<usize> {
+        if target.stage != self.stage {
+            self.switch_workspace(target.stage, window, cx);
+            if target.stage != self.stage {
+                return None;
+            }
+        }
+
+        self.entries
+            .iter()
+            .position(|entry| entry.path == target.entry.path)
+    }
+
+    /// Deletes one compared file through the regular confirmation.
+    pub(super) fn delete_compared(
+        &mut self,
+        side: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(target) = self
+            .compare
+            .as_ref()
+            .map(|compare| compare.sides[side].clone())
+        else {
+            return;
+        };
+
+        self.close_compare(window, cx);
+        let Some(index) = self.locate_compared(&target, window, cx) else {
+            self.toast_notice(nexa_util::i18n::text(
+                "Не удалось открыть вкладку этого файла.",
+            ));
+            cx.notify();
+            return;
+        };
+
+        tracing::info!(
+            operation = "file_compare",
+            "Delete requested from comparison"
+        );
+        // Only this file, not the whole selection.
+        self.selection = [index].into_iter().collect();
+        self.selected = Some(index);
+        self.selection_anchor = Some(index);
+        self.run_file_action(index, super::file_operations::Action::Delete, window, cx);
+    }
+
+    /// Replaces the Library file with the Incoming one.
+    pub(super) fn replace_compared(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(target) = self
+            .compare
+            .as_ref()
+            .and_then(|compare| compare.sides.iter().find(|side| side.stage).cloned())
+        else {
+            return;
+        };
+
+        self.close_compare(window, cx);
+        let Some(index) = self.locate_compared(&target, window, cx) else {
+            self.toast_notice(nexa_util::i18n::text(
+                "Не удалось открыть вкладку этого файла.",
+            ));
+            cx.notify();
+            return;
+        };
+
+        self.selection = [index].into_iter().collect();
+        self.selected = Some(index);
+        self.selection_anchor = Some(index);
+        self.run_file_action(index, super::file_operations::Action::Replace, window, cx);
+    }
+
+    /// Opens both files in their default applications.
+    pub(super) fn open_compared(&mut self, cx: &mut Context<Self>) {
+        let Some(compare) = self.compare.as_ref() else {
+            return;
+        };
+        let paths = compare
+            .sides
+            .iter()
+            .filter(|side| !side.entry.demo)
+            .map(|side| side.entry.path.clone())
+            .collect::<Vec<_>>();
+        if paths.is_empty() || self.file_action_busy {
+            self.toast_notice(nexa_util::i18n::text(
+                "Открытие файлов недоступно в демосеансе.",
+            ));
+            cx.notify();
+            return;
+        }
+
+        self.run_system_action(super::file_operations::Action::Open, paths, cx);
     }
 }
 

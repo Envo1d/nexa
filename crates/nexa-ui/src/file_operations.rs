@@ -318,6 +318,16 @@ impl Gallery {
             .iter()
             .map(|&i| self.entries[i].path.clone())
             .collect();
+        self.run_system_action(action, paths, cx);
+    }
+
+    /// Opens or reveals files with the Windows Shell off the UI thread.
+    pub(super) fn run_system_action(
+        &mut self,
+        action: Action,
+        paths: Vec<PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
         self.file_action_busy = true;
         tracing::info!(
             ?action,
