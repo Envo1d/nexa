@@ -26,6 +26,7 @@ fn changing_category_discards_relink_confirmation() {
 #[test]
 fn missing_file_repair_requires_both_proposal_and_confirmation() {
     let mut health = Health::new();
+    health.category = 0;
     health.repair();
     assert!(health.remaining[0]);
     health.confirmed = true;

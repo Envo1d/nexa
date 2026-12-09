@@ -72,6 +72,32 @@ fn parse_launch(arguments: impl IntoIterator<Item = OsString>) -> Result<Launch,
 }
 
 fn main() {
+    // Debug builds only: `--audit-update-window <phase>` opens the update window
+    // with a fixed state (a third argument `en` selects English). Compiled out of release builds; touches no network,
+    // feed or catalog.
+    #[cfg(debug_assertions)]
+    {
+        let arguments: Vec<_> = std::env::args().collect();
+        if arguments.get(1).map(String::as_str) == Some("--audit-update-window") {
+            use nexa_updater::{HelperState, Phase};
+            let phase = match arguments.get(2).map(String::as_str) {
+                Some("verifying") => Phase::Verifying,
+                Some("installing") => Phase::Installing,
+                Some("restarting") => Phase::Restarting,
+                Some("error") => Phase::Error,
+                _ => Phase::Preparing,
+            };
+            if arguments.get(3).map(String::as_str) == Some("en") {
+                nexa_util::i18n::apply(1);
+            }
+
+            let state =
+                HelperState::audit_preview(phase, "3.6.0", "Mock message for the layout check");
+            let _ = ui::run_update_window(state, nexa_platform::config::Theme::default());
+            return;
+        }
+    }
+
     if !cfg!(debug_assertions) {
         let mut arguments = std::env::args_os().skip(1);
 

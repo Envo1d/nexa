@@ -166,6 +166,8 @@ impl Gallery {
                 view.child(
                     div()
                         .relative()
+                        // Lines up with the content column (the filter chips and the card grid).
+                        .ml(px(18.0))
                         .w(px(640.0))
                         .min_w_0()
                         .child(self.search_box(cx))
@@ -248,6 +250,8 @@ impl Gallery {
             self.taxonomy_open || self.health_open || self.settings_open || self.duplicates_open;
         let library = !other_view && !self.stage;
         let [library_count, favorite_count] = self.library_nav_counts();
+        // The first-run board shows the sidebar without counters.
+        let first_run = self.first_run();
 
         div()
             .flex()
@@ -266,7 +270,7 @@ impl Gallery {
                     nexa_util::i18n::text("Библиотека"),
                     "folder",
                     library && !self.favorites_only,
-                    Some(library_count),
+                    (!first_run).then_some(library_count),
                 )
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.switch_workspace(false, window, cx);
@@ -280,7 +284,7 @@ impl Gallery {
                     nexa_util::i18n::text("Избранное"),
                     "nav-star",
                     library && self.favorites_only,
-                    Some(favorite_count),
+                    (!first_run).then_some(favorite_count),
                 )
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.switch_workspace(false, window, cx);
@@ -294,7 +298,7 @@ impl Gallery {
                     nexa_util::i18n::text("Входящие"),
                     "inbox",
                     !other_view && self.stage,
-                    Some(self.stage_queue_total()),
+                    (!first_run).then_some(self.stage_queue_total()),
                 )
                 .on_click(
                     cx.listener(|this, _, window, cx| this.switch_workspace(true, window, cx)),

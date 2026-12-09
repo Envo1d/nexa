@@ -26,7 +26,7 @@
   "healthReason-missing": "The catalog record is retained, but its original path is missing.",
   "healthReason-move": "A file move has not finished.",
   "healthReason-replacement": "Replacement adoption or cleanup has not finished.",
-  "healthReason-technical": "Technical metadata is incomplete or could not be read.",
+  "healthReason-technical": "Technical data could not be read",
   "healthReason-annotations": "Required Library annotations are incomplete.",
   "healthReason-source": "This source was unavailable during the last file check. Reconnect it or review the configured folders, then check files again.",
   "healthArtist": "Author",

@@ -56,6 +56,28 @@ fn presentation() -> &'static HashMap<String, String> {
     })
 }
 
+/// A file count with the right grammatical number: "1 file", "5 files",
+/// "1 файл", "2 файла", "5 файлов", "21 файл".
+pub fn files(count: usize) -> String {
+    if english() {
+        return format!("{count} {}", if count == 1 { "file" } else { "files" });
+    }
+
+    let last_two = count % 100;
+    let last = count % 10;
+    let word = if (11..=14).contains(&last_two) {
+        "файлов"
+    } else if last == 1 {
+        "файл"
+    } else if (2..=4).contains(&last) {
+        "файла"
+    } else {
+        "файлов"
+    };
+
+    format!("{count} {word}")
+}
+
 /// Only call at presentation boundaries. Metadata, search values and user input
 /// never pass through this lookup. Existing GPUI Russian copy is the source text.
 pub fn text(source: &str) -> &str {

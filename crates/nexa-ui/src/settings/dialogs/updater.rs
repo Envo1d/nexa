@@ -100,10 +100,10 @@ impl Render for UpdateWindow {
         let failed = snapshot.phase == Phase::Error;
         let title = match snapshot.phase {
             Phase::Preparing => "Подготовка",
-            Phase::Verifying => "Проверка обновления",
-            Phase::Installing => "Обновление Nexa",
+            Phase::Verifying => "Проверка пакета",
+            Phase::Installing => "Установка",
             Phase::Restarting => "Всё готово",
-            Phase::Error => "Обновлению требуется внимание",
+            Phase::Error => "Нужно внимание",
         };
         let step = match snapshot.phase {
             Phase::Restarting => 2,
@@ -121,7 +121,7 @@ impl Render for UpdateWindow {
             .justify_between()
             .text_size(px(nexa_appearance::text::CAPTION))
             .text_color(paint(Role::Subtle));
-        for (index, label) in ["Проверка", "Установка", "Открыть Nexa"].iter().enumerate()
+        for (index, label) in ["Проверка", "Установка", "Запуск"].iter().enumerate()
         {
             let lit = index <= step;
             steps = steps.child(

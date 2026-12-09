@@ -140,11 +140,11 @@ fn items(
 
     if stage {
         let label = if count > 1 {
-            if nexa_util::i18n::english() {
-                format!("Distribute {count} files")
-            } else {
-                format!("Распределить файлы: {count}")
-            }
+            format!(
+                "{} {}",
+                nexa_util::i18n::text("Распределить"),
+                nexa_util::i18n::files(count)
+            )
         } else {
             nexa_util::i18n::text("Распределить").into()
         };

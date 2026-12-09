@@ -49,6 +49,27 @@ pub struct HelperState {
 }
 
 impl HelperState {
+    /// Debug builds only: a fixed state that never installs, so the update
+    /// window can be inspected without a feed or a package.
+    #[cfg(debug_assertions)]
+    pub fn audit_preview(phase: Phase, version: &str, message: &str) -> Arc<Self> {
+        tracing::warn!(
+            operation = "update_window_preview",
+            "Update window preview state created"
+        );
+
+        Arc::new(Self {
+            directory: std::env::temp_dir(),
+            snapshot: Mutex::new(Snapshot {
+                phase,
+                version: version.into(),
+                message: message.into(),
+            }),
+            started: AtomicBool::new(true),
+            finished: AtomicBool::new(false),
+        })
+    }
+
     fn status(&self, phase: Phase, message: &str) {
         let mut snapshot = self
             .snapshot

@@ -26,3 +26,33 @@ fn catalogs_retain_reference_keys_and_gpui_russian_copy() {
     assert_eq!(text("Художник"), "Художник");
     assert!(!std::thread::spawn(english).join().unwrap());
 }
+
+#[test]
+fn counts_files_with_the_right_grammatical_number() {
+    ENGLISH.store(false, Ordering::Relaxed);
+    let russian: Vec<_> = [1, 2, 4, 5, 11, 12, 21, 22, 25, 101, 111]
+        .into_iter()
+        .map(files)
+        .collect();
+    assert_eq!(
+        russian,
+        [
+            "1 файл",
+            "2 файла",
+            "4 файла",
+            "5 файлов",
+            "11 файлов",
+            "12 файлов",
+            "21 файл",
+            "22 файла",
+            "25 файлов",
+            "101 файл",
+            "111 файлов"
+        ]
+    );
+
+    ENGLISH.store(true, Ordering::Relaxed);
+    assert_eq!(files(1), "1 file");
+    assert_eq!(files(2), "2 files");
+    ENGLISH.store(false, Ordering::Relaxed);
+}

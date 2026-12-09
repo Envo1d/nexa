@@ -536,7 +536,7 @@ impl Gallery {
                 videos_only: self.videos_only,
                 images_only: self.images_only,
                 favorites_only: !self.stage && self.favorites_only,
-                tagged_only: !self.stage && (self.tagged_only || self.hide_untagged),
+                tagged_only: !self.stage && self.untagged_filter_active(),
                 sort: self.sort,
             },
         );
@@ -902,11 +902,15 @@ impl Render for Gallery {
                                     .min_h_0()
                                     .when(!self.stage || self.viewer, |view| view.px_4())
                                     .pb(px(12.0))
-                                    .child(
-                                        div()
-                                            .when(self.stage && !self.viewer, |view| view.px_4())
-                                            .child(self.toolbar(cx)),
-                                    )
+                                    .when(!self.first_run(), |view| {
+                                        view.child(
+                                            div()
+                                                .when(self.stage && !self.viewer, |view| {
+                                                    view.px_4()
+                                                })
+                                                .child(self.toolbar(cx)),
+                                        )
+                                    })
                                     .relative()
                                     .children(self.scan_progress())
                                     .child(content)
