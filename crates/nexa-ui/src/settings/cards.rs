@@ -1,172 +1,282 @@
-use gpui::{Context, Div, FontWeight, div, prelude::*, px, relative};
-use nexa_appearance::{Role, paint};
+use gpui::{Context, Div, FontWeight, div, prelude::*, px};
+use nexa_appearance::{Role, paint, radius};
 
-use super::presentation::{action, badge, described, label, row, small};
-use super::{ACCENT, Gallery, LINE, SURFACE, SettingsAction, icon, text};
-
-fn card() -> Div {
-    div()
-        .px(px(16.0))
-        .border_1()
-        .border_color(paint(LINE))
-        .rounded(px(8.0))
-        .bg(paint(SURFACE))
-}
+use super::presentation::{action, badge, described, label, notice, panel, row, small, track};
+use super::{ACCENT, Gallery, LINE, SettingsAction, THEMES, icon, text};
+use crate::controls;
 
 fn scan_summary(status: &nexa_library::indexing::ScanStatus) -> String {
-    let counts = text("scanCounts")
-        .replace("{scanned}", &status.scanned.to_string())
-        .replace("{extracted}", &status.extracted.to_string())
-        .replace("{errors}", &status.errors.to_string());
-    let message = if status.message.is_empty() {
-        nexa_util::i18n::text("В этом сеансе сканирование не выполнялось")
+    if status.message.is_empty() {
+        nexa_util::i18n::text("В этом сеансе сканирование не выполнялось").to_owned()
     } else {
-        nexa_util::i18n::text(&status.message)
-    };
-
-    format!("{message} · {counts}")
+        nexa_util::i18n::text(&status.message).to_owned()
+    }
 }
 
 impl Gallery {
-    pub(super) fn settings_path_card(
+    fn settings_path_row(
         &self,
         section: usize,
         locked: bool,
+        last: bool,
         cx: &mut Context<Self>,
     ) -> Div {
-        let card = card();
-
-        card.child(
-            row(true)
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(text(
-                            if section == 0 {
-                                "libraryPath"
-                            } else {
-                                "stagingPath"
-                            },
-                        )))
-                        .child(
-                            small(
-                                self.settings.paths[section]
-                                    .as_deref()
-                                    .unwrap_or(text("notSelected")),
-                            )
-                            .mt(px(6.)),
-                        ),
-                )
-                .child(
-                    action(("settings-browse", section), "browse", Some("folder"))
-                        .when(locked, |view| view.opacity(0.35).cursor_default())
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            if this.dialog_open {
-                                return;
-                            }
-                            this.settings_browse(section, window, cx)
-                        })),
-                ),
-        )
-    }
-
-    pub(super) fn settings_structure_card(
-        &self,
-        width: f32,
-        locked: bool,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let card = card();
-
-        card.child(self.settings_toggle(
-            0,
-            "copyrightDirectory",
-            "copyrightDescription",
-            false,
-            locked,
-            cx,
-        ))
-        .child(self.settings_toggle(1, "artistDirectory", "artistDescription", false, locked, cx))
-        .child(self.settings_field(
-            0,
-            "characterSeparator",
-            "separatorDescription",
-            width,
-            locked,
-            cx,
-        ))
-        .child(self.settings_field(
-            1,
-            "videoFolder",
-            "videoFolderDescription",
-            width,
-            locked,
-            cx,
-        ))
-        .child(self.settings_field(2, "gifFolder", "gifDescription", width, locked, cx))
-        .child(self.settings_toggle(2, "sync", "syncDescription", true, locked, cx))
-    }
-
-    pub(super) fn settings_indexing_card(&self, locked: bool, cx: &mut Context<Self>) -> Div {
-        let status = &self.settings.scan;
-        let scan_locked = locked || status.running;
-        let actions = row(false)
-            .flex_wrap()
-            .justify_start()
-            .gap(px(8.0))
+        row(last)
+            .child(described(
+                text(if section == 0 {
+                    "libraryPath"
+                } else {
+                    "stagingPath"
+                }),
+                self.settings.paths[section]
+                    .as_deref()
+                    .unwrap_or(text("notSelected")),
+            ))
             .child(
-                action("settings-scan-library", "scanLibrary", Some("scan"))
-                    .when(scan_locked, |view| view.opacity(0.35).cursor_default())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.settings_scan(nexa_library::indexing::SourceKind::Library, cx);
+                action(("settings-browse", section), "browse", Some("folder"))
+                    .when(locked, |view| view.opacity(0.35).cursor_default())
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if this.dialog_open {
+                            return;
+                        }
+                        this.settings_browse(section, window, cx)
                     })),
             )
-            .child(
-                action("settings-scan-stage", "scanStage", Some("search"))
-                    .when(scan_locked, |view| view.opacity(0.35).cursor_default())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.settings_scan(nexa_library::indexing::SourceKind::Stage, cx);
-                    })),
-            );
-        let summary = div()
-            .p(px(12.0))
-            .mb(px(16.0))
-            .border_1()
-            .border_color(paint(Role::InfoLine))
-            .rounded(px(8.0))
-            .bg(paint(Role::InfoBg))
+    }
+
+    pub(super) fn settings_folders_page(&self, locked: bool, cx: &mut Context<Self>) -> Div {
+        let mut page = div().flex().flex_col().gap(px(16.0)).child(
+            panel()
+                .child(self.settings_path_row(0, locked, false, cx))
+                .child(self.settings_path_row(1, locked, true, cx)),
+        );
+
+        if self.settings.paths[1].is_none() {
+            page = page.child(notice(
+                "triangle-alert",
+                Role::Warning,
+                nexa_util::i18n::text(
+                    "Пока папка входящих не выбрана, раздел «Входящие» остаётся пустым.",
+                ),
+            ));
+        }
+
+        page.child(notice(
+            "info",
+            Role::Accent,
+            nexa_util::i18n::text("Сканирование использует сохранённые папки."),
+        ))
+    }
+
+    pub(super) fn settings_structure_page(&self, locked: bool, cx: &mut Context<Self>) -> Div {
+        let width = 200.0;
+        let card = panel()
+            .child(self.settings_toggle(
+                0,
+                "copyrightDirectory",
+                "copyrightDescription",
+                false,
+                locked,
+                cx,
+            ))
+            .child(self.settings_toggle(
+                1,
+                "artistDirectory",
+                "artistDescription",
+                false,
+                locked,
+                cx,
+            ))
+            .child(self.settings_field(
+                0,
+                "characterSeparator",
+                "separatorDescription",
+                width,
+                locked,
+                cx,
+            ))
+            .child(self.settings_field(
+                1,
+                "videoFolder",
+                "videoFolderDescription",
+                width,
+                locked,
+                cx,
+            ))
+            .child(self.settings_field(2, "gifFolder", "gifDescription", width, locked, cx))
+            .child(self.settings_toggle(2, "sync", "syncDescription", true, locked, cx));
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(16.0))
+            .child(card)
+            .child(self.settings_path_example(cx))
+    }
+
+    /// A sample path built from the values being edited.
+    fn settings_path_example(&self, cx: &Context<Self>) -> Div {
+        let draft = self.settings_draft(cx);
+        let sample = nexa_library::disk_sync::Naming {
+            video: true,
+            characters: &[],
+            copyright: Some("Wonderland"),
+            artist: "Mira 002",
+            title: Some("Above the city"),
+            fallback: "Above the city",
+            extension: "mp4",
+        };
+        let relative = nexa_library::disk_sync::preview_target(&draft, &sample)
+            .unwrap_or_default()
+            .replace('\\', " \\ ");
+        let path = format!("Library \\ {relative}");
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .child(small(nexa_util::i18n::text("Пример пути")))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .line_height(px(19.0))
-                    .child(icon("info").size(px(16.0)).text_color(paint(Role::Info)))
+                    .px(px(14.0))
+                    .py(px(12.0))
+                    .border_1()
+                    .border_color(paint(LINE))
+                    .rounded(px(radius::MD))
+                    .bg(paint(Role::SurfaceAlt))
+                    .child(icon("folder").size(px(16.0)).text_color(paint(Role::Muted)))
                     .child(
                         div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(text("lastScan")),
-                    )
-                    .child(badge(
-                        text(if status.running { "scanning" } else { "idle" }),
-                        true,
-                    )),
+                            .min_w_0()
+                            .text_size(px(nexa_appearance::text::SMALL))
+                            .child(path),
+                    ),
             )
-            .child(
-                small(scan_summary(status))
-                    .line_height(px(17.0))
-                    .mt(px(8.0)),
-            );
+    }
 
-        card()
-            .child(actions)
-            .child(self.settings_toggle(3, "autoScan", "autoScanDescription", false, locked, cx))
-            .child(summary)
+    pub(super) fn settings_indexing_page(&self, locked: bool, cx: &mut Context<Self>) -> Div {
+        let status = &self.settings.scan;
+        let scan_locked = locked || status.running;
+        let actions = row(false)
+            .child(described(
+                nexa_util::i18n::text("Сканировать сейчас"),
+                nexa_util::i18n::text("Прочитать файлы в выбранных папках."),
+            ))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.0))
+                    .child(
+                        action("settings-scan-library", "scanLibrary", Some("scan"))
+                            .when(scan_locked, |view| view.opacity(0.35).cursor_default())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.settings_scan(nexa_library::indexing::SourceKind::Library, cx);
+                            })),
+                    )
+                    .child(
+                        action("settings-scan-stage", "scanStage", Some("search"))
+                            .when(scan_locked, |view| view.opacity(0.35).cursor_default())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.settings_scan(nexa_library::indexing::SourceKind::Stage, cx);
+                            })),
+                    ),
+            );
+        let stat = |value: String, caption: &str, color: Role| {
+            div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .child(
+                    div()
+                        .text_size(px(nexa_appearance::text::HEADING))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(paint(color))
+                        .child(value),
+                )
+                .child(small(caption.to_owned()))
+        };
+        let problems_color = if status.errors > 0 {
+            Role::Warning
+        } else {
+            Role::Text
+        };
+        let last_scan = panel().child(
+            div()
+                .p(px(16.0))
+                .flex()
+                .flex_col()
+                .gap(px(14.0))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_size(px(nexa_appearance::text::BODY))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(text("lastScan")),
+                        )
+                        .child(badge(
+                            text(if status.running { "scanning" } else { "idle" }),
+                            true,
+                        )),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(12.0))
+                        .child(stat(
+                            status.scanned.to_string(),
+                            nexa_util::i18n::text("Файлов"),
+                            Role::Text,
+                        ))
+                        .child(stat(
+                            status.extracted.to_string(),
+                            nexa_util::i18n::text("Обработано"),
+                            Role::Text,
+                        ))
+                        .child(stat(
+                            status.errors.to_string(),
+                            nexa_util::i18n::text("Проблем"),
+                            problems_color,
+                        ))
+                        .child(
+                            action("settings-open-health", "", Some("circle-alert"))
+                                .child(nexa_util::i18n::text("Открыть проверку"))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    if this.dialog_open {
+                                        return;
+                                    }
+                                    this.open_health(window, cx);
+                                })),
+                        ),
+                )
+                .child(small(scan_summary(status))),
+        );
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(16.0))
+            .child(panel().child(actions).child(self.settings_toggle(
+                3,
+                "autoScan",
+                "autoScanDescription",
+                true,
+                locked,
+                cx,
+            )))
+            .child(last_scan)
     }
 
     pub(super) fn settings_cache_card(&self, locked: bool, cx: &mut Context<Self>) -> Div {
-        let card = card();
         let max = nexa_library::thumbnails::CACHE_MAX_BYTES;
         // The previous version's `useCacheUsage` never reads the cache outside native data.
         let usage = self.settings.cache_usage.filter(|_| !self.demo_session());
@@ -193,80 +303,75 @@ impl Gallery {
             .map(|usage| (usage.bytes as f32 / max as f32).clamp(0.0, 1.0))
             .unwrap_or(0.0);
         let fill = if fraction >= 1.0 || self.settings.cache_limit_reached {
-            paint(Role::Danger)
+            Role::Danger
         } else if fraction >= 0.9 {
-            paint(Role::Warning)
+            Role::Warning
         } else {
-            paint(Role::Accent)
+            Role::Accent
         };
 
-        card.child(
-            div()
-                .py(px(16.0))
-                .border_b_1()
-                .border_color(paint(LINE))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(16.0))
-                        .child(label("thumbnailCache", hint))
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(usage_label)),
-                )
-                .child(
-                    div()
-                        .mt(px(16.0))
-                        .h(px(6.0))
-                        .rounded_full()
-                        .bg(paint(Role::SurfacePressed))
-                        .child(
-                            div()
-                                .h_full()
-                                .w(gpui::relative(fraction))
-                                .rounded_full()
-                                .bg(fill),
-                        ),
-                ),
-        )
-        .child(self.settings_action_row(
-            "clearCache",
-            text("clearDescription"),
-            if self.settings.cache_clearing {
-                "clearingCache"
-            } else {
-                "clearCache"
-            },
-            SettingsAction::ClearCache,
-            locked || self.settings.cache_clearing,
-            cx,
-        ))
-        .when_some(self.settings.cache_message.clone(), |card, message| {
-            card.child(
+        panel()
+            .child(
                 div()
-                    .text_color(paint(super::MUTED))
-                    .text_size(px(nexa_appearance::text::CAPTION))
-                    .line_height(px(15.0))
-                    .mb(px(16.0))
-                    .child(message),
+                    .p(px(16.0))
+                    .border_b_1()
+                    .border_color(paint(LINE))
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.0))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(12.0))
+                            .child(label("thumbnailCache", hint))
+                            .child(
+                                div()
+                                    .text_size(px(nexa_appearance::text::BODY))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(usage_label),
+                            ),
+                    )
+                    .child(track(fraction, fill)),
             )
-        })
+            .child(self.settings_action_row(
+                "clearCache",
+                text("clearDescription"),
+                if self.settings.cache_clearing {
+                    "clearingCache"
+                } else {
+                    "clearCache"
+                },
+                SettingsAction::ClearCache,
+                locked || self.settings.cache_clearing,
+                cx,
+            ))
+            .when_some(self.settings.cache_message.clone(), |card, message| {
+                card.child(div().px(px(16.0)).pb(px(16.0)).child(small(message)))
+            })
     }
 
     pub(super) fn settings_catalog_card(&self, cx: &mut Context<Self>) -> Div {
         let demo = self.demo_session();
-        let mut content = card();
-        for (index, (title, description, button)) in [
+        let mut content = panel();
+        for (index, (title, description, button, name)) in [
             (
                 "catalogBackup",
                 "catalogBackupDescription",
                 "catalogCreateBackup",
+                "database",
             ),
-            ("catalogExport", "catalogExportDescription", "catalogExport"),
+            (
+                "catalogExport",
+                "catalogExportDescription",
+                "catalogExport",
+                "share",
+            ),
             (
                 "catalogRestore",
                 "catalogRestoreDescription",
                 "catalogChooseBackup",
+                "reset",
             ),
         ]
         .into_iter()
@@ -284,7 +389,7 @@ impl Gallery {
                     && self.settings.workflow.catalog_error.is_none())
                 .child(label(title, description))
                 .child(
-                    action(("catalog-action", index), button, None)
+                    action(("catalog-action", index), button, Some(name))
                         .when(disabled, |d| d.opacity(0.35).cursor_default())
                         .on_click(cx.listener(move |this, _, window, cx| {
                             if this.demo_session() {
@@ -308,29 +413,22 @@ impl Gallery {
         content
             .child(self.settings_restore_preview(cx))
             .when_some(status, |view, message| {
-                view.child(div().py(px(16.)).px(px(20.)).child(message))
+                view.child(div().p(px(16.0)).child(small(message)))
             })
             .when_some(workflow.catalog_error.clone(), |view, error| {
                 view.child(
                     div()
-                        .py(px(16.))
-                        .px(px(20.))
+                        .p(px(16.0))
                         .text_color(paint(Role::Danger))
                         .child(error),
                 )
             })
             .when(demo, |view| {
-                view.child(
-                    div()
-                        .py(px(16.))
-                        .px(px(20.))
-                        .child(text("catalogNativeOnly")),
-                )
+                view.child(div().p(px(16.0)).child(small(text("catalogNativeOnly"))))
             })
     }
 
     pub(super) fn settings_logs_card(&self, locked: bool, cx: &mut Context<Self>) -> Div {
-        let card = card();
         // Previous version: `paths?.logsPath || t('logsMissing')`; the demo has no logs path.
         let path = if self.demo_session() {
             String::new()
@@ -343,7 +441,7 @@ impl Gallery {
             &path
         };
 
-        card.child(self.settings_action_row(
+        panel().child(self.settings_action_row(
             "applicationLogs",
             description,
             "openLogs",
@@ -353,96 +451,189 @@ impl Gallery {
         ))
     }
 
-    pub(super) fn settings_updates_card(&self, locked: bool, cx: &mut Context<Self>) -> Div {
+    pub(super) fn settings_updates_page(&self, locked: bool, cx: &mut Context<Self>) -> Div {
         let workflow = &self.settings.workflow;
-        let status = workflow.update.label();
         let busy = workflow.update_busy;
-        card()
-            .child(
-                row(false)
-                    .child(described("version", &format!("Nexa {}", self.app_version)))
-                    .child(badge(&status, false)),
-            )
-            .child(self.settings_toggle(
-                4,
-                "autoUpdate",
-                "autoUpdateDescription",
-                false,
-                locked,
-                cx,
-            ))
-            .child(
-                row(workflow.update_available.is_none())
-                    .child(label("checkNow", "checkDescription"))
+        let status = workflow.update.label();
+        let failed = matches!(workflow.update, super::dialogs::Update::Failed(_));
+        let mut page = div().flex().flex_col().gap(px(16.0));
+
+        if let Some((version, notes)) = workflow.update_available.clone() {
+            let release = panel().child(
+                div()
+                    .p(px(16.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(12.0))
                     .child(
-                        action("settings-check-update", "checkNow", Some("reset"))
-                            .when(locked || busy, |d| d.opacity(0.35).cursor_default())
-                            .on_click(cx.listener(|this, _, _, cx| this.settings_check_update(cx))),
-                    ),
-            )
-            .when_some(workflow.update_available.clone(), |d, (version, notes)| {
-                d.child(
-                    row(true)
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .child(
-                                    div()
-                                        .text_size(px(13.))
-                                        .line_height(px(17.))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .child(text("installUpdate")),
-                                )
-                                .child(
-                                    small(
-                                        notes.unwrap_or_else(|| text("installNotice").to_owned()),
-                                    )
-                                    .mt(px(6.)),
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(12.0))
+                            .child(div().size(px(40.0)).flex_shrink_0().rounded(px(10.0)).bg(
+                                gpui::linear_gradient(
+                                    140.0,
+                                    gpui::linear_color_stop(paint(Role::AccentFill), 0.0),
+                                    gpui::linear_color_stop(paint(Role::AccentEnd), 1.0),
                                 ),
-                        )
-                        .child(
-                            action("settings-install-update", "", Some("download"))
+                            ))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(small(nexa_util::i18n::text("Доступна новая версия")))
+                                    .child(
+                                        div()
+                                            .text_size(px(nexa_appearance::text::TITLE))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .child(format!("Nexa {version}")),
+                                    ),
+                            )
+                            .child(
+                                controls::primary(action(
+                                    "settings-install-update",
+                                    "",
+                                    Some("download"),
+                                ))
                                 .when(locked || busy, |view| view.opacity(0.35).cursor_default())
                                 .child(text("installVersion").replace("{version}", &version))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.settings_confirm_update(window, cx)
-                                })),
-                        ),
-                )
+                                .on_click(cx.listener(
+                                    |this, _, window, cx| this.settings_confirm_update(window, cx),
+                                )),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .pt(px(12.0))
+                            .border_t_1()
+                            .border_color(paint(LINE))
+                            .flex()
+                            .flex_col()
+                            .gap(px(8.0))
+                            .child(
+                                div()
+                                    .text_size(px(nexa_appearance::text::SMALL))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(nexa_util::i18n::text("Что нового")),
+                            )
+                            .child(small(
+                                notes.unwrap_or_else(|| text("installNotice").to_owned()),
+                            )),
+                    ),
+            );
+            page = page.child(release);
+        }
+
+        let version_status = div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .when(workflow.update_percent.is_some() && busy, |view| {
+                view.child(small(format!(
+                    "{}%",
+                    workflow.update_percent.unwrap_or_default()
+                )))
             })
+            .child(small(status));
+        let card = panel()
+            .child(
+                row(false)
+                    .child(described(
+                        text("version"),
+                        &format!("Nexa {}", self.app_version),
+                    ))
+                    .child(version_status)
+                    .child(
+                        action(
+                            "settings-check-update",
+                            if failed { "" } else { "checkNow" },
+                            Some("reset"),
+                        )
+                        .when(failed, |view| {
+                            view.child(nexa_util::i18n::text("Повторить"))
+                        })
+                        .when(locked || busy, |d| d.opacity(0.35).cursor_default())
+                        .on_click(cx.listener(|this, _, _, cx| this.settings_check_update(cx))),
+                    ),
+            )
+            .child(self.settings_toggle(4, "autoUpdate", "autoUpdateDescription", true, locked, cx))
             .when_some(workflow.update_percent.filter(|_| busy), |d, percent| {
                 d.child(
                     div()
-                        .w_full()
-                        .h(px(6.))
-                        .mt(px(16.))
-                        .mb(px(20.))
-                        .rounded_full()
-                        .overflow_hidden()
-                        .bg(paint(Role::SurfacePressed))
-                        .child(
-                            div()
-                                .h_full()
-                                .w(relative(f32::from(percent) / 100.))
-                                .rounded_full()
-                                .bg(paint(ACCENT)),
-                        ),
+                        .px(px(16.0))
+                        .pb(px(16.0))
+                        .child(track(f32::from(percent) / 100.0, Role::Accent)),
                 )
-            })
-    }
-    pub(super) fn settings_appearance_card(&self, locked: bool, cx: &mut Context<Self>) -> Div {
-        let card = card();
+            });
 
-        card.child(
-            row(false)
-                .child(label("language", "languageDescription"))
-                .child(self.settings_selector(false, locked, cx)),
-        )
-        .child(
-            row(true)
-                .child(label("theme", "themeDescription"))
-                .child(self.settings_selector(true, locked, cx)),
-        )
+        page.child(card)
+    }
+
+    pub(super) fn settings_appearance_card(&self, locked: bool, cx: &mut Context<Self>) -> Div {
+        let mut swatches = div().grid().grid_cols(3).gap(px(12.0));
+
+        for (index, key) in THEMES.iter().copied().enumerate() {
+            let (backdrop, accent) = nexa_appearance::swatch(index);
+            let current = self.settings.theme == index;
+
+            swatches = swatches.child(
+                crate::motion::button(("settings-theme", index))
+                    .keyboard_focus(true)
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.0))
+                    .p(px(8.0))
+                    .rounded(px(radius::MD))
+                    .border_1()
+                    .border_color(paint(if current { ACCENT } else { LINE }))
+                    .cursor_pointer()
+                    .when(locked, |view| view.opacity(0.35).cursor_default())
+                    .child(
+                        div()
+                            .h(px(52.0))
+                            .flex()
+                            .items_end()
+                            .p(px(8.0))
+                            .rounded(px(radius::SM))
+                            .border_1()
+                            .border_color(paint(Role::Line))
+                            .bg(backdrop)
+                            .child(div().w(px(44.0)).h(px(8.0)).rounded_full().bg(accent)),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(nexa_appearance::text::CAPTION))
+                            .child(text(key)),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if this.dialog_open {
+                            return;
+                        }
+                        this.settings.theme = index;
+                        cx.notify();
+                    })),
+            );
+        }
+
+        panel()
+            .child(
+                row(false)
+                    .child(label("language", "languageDescription"))
+                    .child(self.settings_selector(false, locked, cx)),
+            )
+            .child(
+                div()
+                    .p(px(16.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(12.0))
+                    .child(
+                        div()
+                            .text_size(px(nexa_appearance::text::BODY))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(text("theme")),
+                    )
+                    .child(swatches),
+            )
     }
 }

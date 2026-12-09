@@ -55,6 +55,14 @@ fn value_in(theme: usize, role: Role) -> u32 {
     role.values()[theme.min(THEMES - 1)]
 }
 
+/// Backdrop and accent of a theme, for its picker swatch.
+pub fn swatch(theme: usize) -> (Rgba, Rgba) {
+    (
+        gpui::rgb(value_in(theme, Role::Shell)),
+        gpui::rgb(value_in(theme, Role::Accent)),
+    )
+}
+
 /// Opaque color of a role.
 pub fn paint(role: Role) -> Rgba {
     gpui::rgb(value(role))

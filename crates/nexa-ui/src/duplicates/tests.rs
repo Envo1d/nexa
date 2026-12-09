@@ -67,3 +67,13 @@ fn switching_category_cancels_pending_confirmation() {
     assert!(state.selected.is_none());
     assert!(!state.confirm());
 }
+
+#[test]
+fn either_version_can_be_deleted_after_confirmation() {
+    let mut state = completed();
+    state.selected = Some(1);
+    state.confirmation = Some(Action::Delete(1));
+    assert!(state.confirm());
+    assert_eq!(state.count(false), 1);
+    assert!(state.selected_pair().is_none());
+}

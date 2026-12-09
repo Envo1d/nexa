@@ -5,7 +5,7 @@ use gpui::{
 use gpui_component::{Selectable, popover::Popover};
 use nexa_appearance::{Role, paint, tint};
 
-use super::{ACCENT, Gallery, LANGUAGES, LINE, MUTED, TEXT, THEMES, icon, motion, text};
+use super::{ACCENT, Gallery, LANGUAGES, MUTED, TEXT, THEMES, icon, text};
 
 impl Gallery {
     pub(super) fn settings_selector(
@@ -212,35 +212,20 @@ impl Selectable for Trigger {
 
 impl RenderOnce for Trigger {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        motion::button(if self.theme {
-            "settings-theme-trigger"
-        } else {
-            "settings-language-trigger"
-        })
+        crate::controls::button(
+            if self.theme {
+                "settings-theme-trigger"
+            } else {
+                "settings-language-trigger"
+            },
+            "",
+        )
         .track_focus(&self.focus)
         .tab_index(0)
-        .flex()
-        .items_center()
         .justify_between()
-        .gap(px(10.0))
         .w(px(210.0))
-        .h(px(36.0))
-        .px(px(10.0))
-        .border_1()
-        .border_color(paint(if self.open { ACCENT } else { LINE }))
-        .rounded(px(7.0))
-        .bg(paint(Role::SurfaceInput))
-        .text_color(paint(TEXT))
-        .text_size(px(nexa_appearance::text::CAPTION))
-        .line_height(px(13.75))
-        .cursor_pointer()
+        .when(self.open, |view| view.border_color(paint(ACCENT)))
         .when(self.locked, |view| view.opacity(0.35).cursor_default())
-        .focus(|style| style.border_color(paint(ACCENT)))
-        .hover_colors(
-            Some(paint(Role::SurfaceHover).into()),
-            None,
-            Some(paint(if self.open { ACCENT } else { Role::AccentLine }).into()),
-        )
         .child(self.label)
         .child(
             icon("down")

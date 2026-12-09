@@ -1,6 +1,6 @@
-use std::{cell::Cell, rc::Rc, sync::Arc};
+use std::sync::Arc;
 
-use gpui::{AppContext, Context, Entity, ScrollHandle, Subscription, Window, point, px};
+use gpui::{AppContext, Context, Entity, ScrollHandle, Subscription, Window};
 use gpui_component::input::{InputEvent, InputState};
 
 use super::{ACCENT, Gallery, LINE, MUTED, SURFACE, TEXT, motion, shell::icon};
@@ -69,9 +69,7 @@ pub(super) struct Settings {
     saved: bool,
     cache_message: Option<String>,
     scroll: ScrollHandle,
-    positions: [Rc<Cell<f32>>; SECTIONS.len()],
-    pending_section: Option<usize>,
-    pending_attempts: u8,
+    section: usize,
     pub(super) scan: ScanStatus,
     _subscriptions: Vec<Subscription>,
 }
@@ -137,38 +135,11 @@ impl Settings {
             saved: false,
             cache_message: None,
             scroll: ScrollHandle::new(),
-            positions: std::array::from_fn(|_| Rc::new(Cell::new(f32::INFINITY))),
-            pending_section: None,
-            pending_attempts: 0,
+            section: 0,
             scan: ScanStatus::default(),
             _subscriptions: subscriptions,
         }
     }
-
-    fn active_section(&self) -> usize {
-        let offset = -f32::from(self.scroll.offset().y);
-        let maximum = f32::from(self.scroll.max_offset().height);
-        let positions = self.positions.each_ref().map(|position| position.get());
-
-        section_at_offset(offset, maximum, &positions)
-    }
-}
-
-fn section_at_offset(offset: f32, maximum: f32, positions: &[f32; SECTIONS.len()]) -> usize {
-    if maximum > 0.0 && offset >= maximum - 2.0 {
-        return SECTIONS.len() - 1;
-    }
-
-    positions
-        .iter()
-        .rposition(|position| *position <= offset + 80.0)
-        .unwrap_or(0)
-}
-
-/// Scroll target matching the reference navigation offset; unmeasured sections
-/// report `None` until the first layout pass records their position.
-fn section_scroll_offset(position: f32) -> Option<f32> {
-    position.is_finite().then(|| (position - 24.0).max(0.0))
 }
 
 impl Gallery {
@@ -199,7 +170,11 @@ impl Gallery {
         true
     }
 
-    fn apply_interface_preferences(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn apply_interface_preferences(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.settings.saved_appearance = [self.settings.language, self.settings.theme];
         let locale = nexa_util::i18n::apply(self.settings.language);
         nexa_appearance::apply(self.settings.theme, cx);
@@ -224,7 +199,7 @@ impl Gallery {
         );
     }
 
-    fn settings_draft(&self, cx: &Context<Self>) -> Config {
+    pub(super) fn settings_draft(&self, cx: &Context<Self>) -> Config {
         let field = |index: usize| self.settings.fields[index].read(cx).value().to_string();
 
         Config {
@@ -243,7 +218,7 @@ impl Gallery {
         }
     }
 
-    fn settings_save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn settings_save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.dialog_open {
             return;
         }
@@ -274,33 +249,6 @@ impl Gallery {
                 self.settings.saved = false;
                 self.settings_result(Err(error), "save_settings");
             }
-        }
-        cx.notify();
-    }
-
-    fn settings_reset_defaults(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.dialog_open {
-            return;
-        }
-        let defaults = Config::default();
-        self.settings.toggles = [
-            defaults.copyright_directory,
-            defaults.artist_directory,
-            defaults.sync_structure,
-            defaults.auto_scan,
-            defaults.auto_update_check,
-        ];
-        self.settings.paths = [defaults.library_path.clone(), defaults.staging_path.clone()];
-        self.settings.language = defaults.locale.index();
-        self.settings.theme = defaults.theme.index();
-        self.settings.saved = false;
-        let values = [
-            defaults.character_separator,
-            defaults.video_subfolder,
-            defaults.gif_subfolder,
-        ];
-        for (field, value) in self.settings.fields.iter().zip(values) {
-            field.update(cx, |field, cx| field.set_value(value, window, cx));
         }
         cx.notify();
     }
@@ -524,15 +472,18 @@ impl Gallery {
         self.switch_workspace(false, window, cx);
         self.settings_open = true;
         self.settings_load_draft(window, cx);
-        self.settings.pending_section = section;
-        self.settings.pending_attempts = 0;
+        if let Some(section) = section {
+            self.settings.section = section;
+        }
         self.player = None;
         self.viewer = false;
         self.marquee = None;
         self.details_open = false;
         self.drawer_transition = motion::Transition::new(0.0, 220);
         self.sort_open = false;
-        self.settings.scroll.set_offset(point(px(0.0), px(0.0)));
+        self.settings
+            .scroll
+            .set_offset(gpui::point(gpui::px(0.0), gpui::px(0.0)));
         self.settings.message = None;
         self.settings.saved = false;
         self.settings.cache_message = None;
@@ -549,7 +500,7 @@ impl Gallery {
     }
 
     /// Discards the previous draft the way the reference panel does on mount.
-    fn settings_load_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn settings_load_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let config = self.settings.store.config().clone();
         self.settings.paths = [config.library_path.clone(), config.staging_path.clone()];
         self.settings.saved_paths = self.settings.paths.clone();
@@ -571,35 +522,6 @@ impl Gallery {
         self.settings.language = config.locale.index();
         self.settings.theme = config.theme.index();
         self.settings.saved_appearance = [self.settings.language, self.settings.theme];
-    }
-
-    /// Applies a deferred section navigation once layout has measured it.
-    pub(super) fn settings_scroll_to_pending(&mut self, cx: &mut Context<Self>) {
-        let Some(section) = self.settings.pending_section else {
-            return;
-        };
-        let Some(top) = section_scroll_offset(self.settings.positions[section].get()) else {
-            if self.settings.pending_attempts >= 3 {
-                tracing::debug!(
-                    operation = "open_settings",
-                    section,
-                    "Section target still unmeasured; navigation request dropped"
-                );
-                self.settings.pending_section = None;
-
-                return;
-            }
-
-            self.settings.pending_attempts += 1;
-            let entity = cx.entity_id();
-            cx.defer(move |cx| cx.notify(entity));
-
-            return;
-        };
-
-        self.settings.scroll.set_offset(point(px(0.0), px(-top)));
-        self.settings.pending_section = None;
-        self.settings.pending_attempts = 0;
     }
 
     pub(super) fn settings_scan(&mut self, kind: SourceKind, cx: &mut Context<Self>) {
@@ -768,6 +690,3 @@ impl Gallery {
         .detach();
     }
 }
-
-#[cfg(test)]
-mod tests;

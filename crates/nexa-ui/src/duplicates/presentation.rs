@@ -1,5 +1,5 @@
 use gpui::{Context, Div, FontWeight, ObjectFit, Window, div, img, prelude::*, px, relative};
-use nexa_appearance::{Role, clear, paint, tint};
+use nexa_appearance::{Role, clear, paint};
 
 use super::{Action, Version};
 use crate::{ACCENT, BACKGROUND, Gallery, LINE, MUTED, SURFACE, TEXT, button, motion, shell::icon};
@@ -63,49 +63,12 @@ fn action(
 
 impl Gallery {
     pub(super) fn duplicates_header(&self) -> Div {
-        div()
-            .flex()
-            .items_center()
-            .gap(px(14.0))
-            .px(px(20.0))
-            .py(px(16.0))
-            .flex_shrink_0()
-            .border_b_1()
-            .border_color(paint(LINE))
-            .bg(gpui::linear_gradient(
-                110.0,
-                gpui::linear_color_stop(paint(Role::AccentSoft), 0.0),
-                gpui::linear_color_stop(paint(SURFACE), 0.65),
-            ))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .size(px(48.0))
-                    .rounded(px(14.0))
-                    .bg(paint(Role::AccentSoft))
-                    .border_1()
-                    .border_color(paint(Role::AccentLine))
-                    .text_color(paint(ACCENT))
-                    .child(icon("files").size(px(24.0))),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.0))
-                    .child(
-                        muted(nexa_util::i18n::text("Проверка библиотеки"))
-                            .font_weight(FontWeight::MEDIUM),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(20.0))
-                            .font_weight(FontWeight::BOLD)
-                            .child(nexa_util::i18n::text("Поиск дублей по содержимому")),
-                    ),
-            )
+        crate::controls::page_head(
+            nexa_util::i18n::text("Поиск дублей по содержимому"),
+            self.duplicates.storage_note(),
+            div(),
+        )
+        .px(px(0.0))
     }
 
     pub(super) fn duplicates_controls(&self, cx: &mut Context<Self>) -> Div {
@@ -174,7 +137,7 @@ impl Gallery {
             .gap(px(8.0))
             .px(px(14.0))
             .py(px(12.0))
-            .rounded(px(10.0))
+            .rounded(px(nexa_appearance::radius::LG))
             .bg(paint(SURFACE))
             .border_1()
             .border_color(paint(if state.running {
@@ -255,18 +218,9 @@ impl Gallery {
             .flex()
             .flex_col()
             .gap(px(12.0))
-            .px(px(20.0))
-            .py(px(16.0))
+            .pb(px(12.0))
             .flex_shrink_0()
-            .bg(paint(Role::SurfaceAlt))
-            .border_b_1()
-            .border_color(paint(LINE))
             .child(muted(nexa_util::i18n::text(EXPLANATION)).max_w(px(950.0)))
-            .child(
-                muted(state.storage_note())
-                    .text_size(px(nexa_appearance::text::CAPTION))
-                    .text_color(paint(ACCENT)),
-            )
             .child(actions)
             .when_some(state.saved_at.clone().filter(|_| !state.running), |view, date| {
                 view.child(muted(if nexa_util::i18n::english() { format!("Saved search: {date}. Refresh to check new or changed indexed files.") } else { format!("Сохранённый поиск: {date}. Обновите для проверки новых или изменённых проиндексированных файлов.") }))
@@ -301,54 +255,26 @@ impl Gallery {
         controls.child(
             div()
                 .flex()
-                .gap(px(4.0))
-                .p(px(4.0))
-                .w_auto()
-                .items_start()
-                .rounded(px(10.0))
-                .border_1()
-                .border_color(paint(LINE))
-                .bg(paint(BACKGROUND))
+                .gap(px(8.0))
                 .children([true, false].into_iter().map(|exact| {
-                    action(
+                    crate::controls::chip(
                         if exact {
                             "duplicate-exact"
                         } else {
                             "duplicate-similar"
                         },
+                        state.exact == exact,
+                    )
+                    .child(icon(if exact { "copy" } else { "image" }).size(px(14.0)))
+                    .child(format!(
+                        "{} {}",
                         if exact {
                             nexa_util::i18n::text("Точные совпадения")
                         } else {
                             nexa_util::i18n::text("Похожие изображения")
                         },
-                        if exact { "copy" } else { "image" },
-                        true,
-                        false,
-                    )
-                    .rounded(px(7.0))
-                    .text_size(px(13.0))
-                    .font_weight(FontWeight::NORMAL)
-                    .bg(clear())
-                    .border_color(clear())
-                    .hover_colors(None, None, None)
-                    .text_color(paint(if state.exact == exact {
-                        Role::TextAccent
-                    } else {
-                        MUTED
-                    }))
-                    .when(state.exact == exact, |view| {
-                        view.bg(paint(Role::AccentSoft))
-                            .border_color(paint(Role::AccentLine))
-                    })
-                    .child(
-                        div()
-                            .px(px(6.0))
-                            .py(px(2.0))
-                            .rounded(px(5.0))
-                            .bg(tint(Role::Text, 0x0a))
-                            .text_size(px(nexa_appearance::text::CAPTION))
-                            .child(state.count(exact).to_string()),
-                    )
+                        state.count(exact)
+                    ))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.duplicates.select_mode(exact);
                         cx.notify();
@@ -369,16 +295,15 @@ impl Gallery {
         mode_pairs.sort_by_key(|pair| pair.distance);
         let results = div()
             .id("duplicate-results")
-            .w(px(if compact { 190.0 } else { 280.0 }))
+            .w(px(if compact { 190.0 } else { 296.0 }))
             .flex_shrink_0()
             .h_full()
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&state.results_scroll)
-            .p(px(12.0))
+            .p(px(8.0))
             .border_r_1()
             .border_color(paint(LINE))
-            .bg(paint(Role::SurfaceAlt))
             .child(
                 div()
                     .flex()
@@ -426,8 +351,8 @@ impl Gallery {
                     .items_start()
                     .gap(px(6.0))
                     .p(px(12.0))
-                    .mb(px(8.0))
-                    .rounded(px(10.0))
+                    .mb(px(4.0))
+                    .rounded(px(nexa_appearance::radius::MD))
                     .text_size(px(13.0))
                     .keyboard_focus(true)
                     .relative()
@@ -516,14 +441,72 @@ impl Gallery {
             .flex_1()
             .min_w_0()
             .min_h_0()
-            .h_full()
             .overflow_y_scroll()
             .track_scroll(&state.comparison_scroll)
-            .px(px(20.0))
-            .py(px(16.0))
-            .bg(paint(BACKGROUND));
-        let comparison = if let Some(pair) = state.selected_pair() {
-            comparison
+            .p(px(16.0));
+        let (comparison, footer) = if let Some(pair) = state.selected_pair() {
+            let footer = div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_3()
+                .when(!pair.exact, |view| {
+                    view.child(
+                        action(
+                            "duplicate-reject",
+                            nexa_util::i18n::text("Не дубликаты"),
+                            "close",
+                            !state.busy(),
+                            false,
+                        )
+                        .border_color(paint(Role::LineStrong))
+                        .on_click(cx.listener(|this, _, _, cx| this.review_duplicate(false, cx))),
+                    )
+                })
+                .child(div().flex_1())
+                .when(state.can_replace(), |view| {
+                    view.child(
+                        action(
+                            "duplicate-replace",
+                            nexa_util::i18n::text("Заменить Main этой версией из Stage…"),
+                            "",
+                            !state.busy(),
+                            true,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if !this.duplicates.running {
+                                this.duplicates.confirmation = Some(Action::Replace);
+                                cx.notify();
+                            }
+                        })),
+                    )
+                })
+                .children(pair.versions.iter().enumerate().map(|(side, version)| {
+                    action(
+                        ("duplicate-delete", side),
+                        nexa_util::i18n::text(if version.main {
+                            "Удалить из библиотеки"
+                        } else {
+                            "Удалить входящий"
+                        }),
+                        "trash",
+                        !state.busy(),
+                        false,
+                    )
+                    .text_color(paint(Role::Danger))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if !this.duplicates.running {
+                            tracing::info!(
+                                operation = "duplicate_delete",
+                                side,
+                                "Duplicate deletion confirmation requested"
+                            );
+                            this.duplicates.confirmation = Some(Action::Delete(side));
+                            cx.notify();
+                        }
+                    }))
+                }));
+            let body = comparison
                 .child(div().flex().items_start().gap(px(10.0)).px(px(14.0)).py(px(12.0)).mb(px(16.0)).rounded(px(10.0)).border_1().border_color(paint(LINE)).bg(paint(SURFACE))
                     .child(icon(if pair.exact { "circle-check" } else { "info" }).size(px(18.0)).mt(px(1.0)).flex_shrink_0().text_color(paint(Role::TextAccent)))
                     .child(muted(if pair.exact {
@@ -533,19 +516,10 @@ impl Gallery {
                     }).text_size(px(12.0)).flex_1()))
                 .child(div().flex().gap(px(20.0)).mb(px(20.0)).when(compact, |view| view.flex_col())
                     .children(pair.versions.iter().enumerate().map(|(side, version)| self.duplicate_version(version, side, compact, window, cx))))
-                .child(div().flex().flex_wrap().justify_between().gap_3()
-                    .when(!pair.exact, |view| view.child(action("duplicate-reject", nexa_util::i18n::text("Не похоже"), "close", !state.busy(), false).border_color(paint(Role::LineStrong))
-                        .on_click(cx.listener(|this, _, _, cx| this.review_duplicate(false, cx)))))
-                    .when(state.can_replace(), |view| view.child(action("duplicate-replace", nexa_util::i18n::text("Заменить Main этой версией из Stage…"), "", !state.busy(), true)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if !this.duplicates.running {
-                                this.duplicates.confirmation = Some(Action::Replace);
-                                cx.notify();
-                            }
-                        })))))
-                .when_some(state.confirmation, |view, action_kind| view.child(self.duplicate_confirmation(action_kind, cx)))
+                ;
+            (body, Some(footer))
         } else {
-            comparison.child(
+            (comparison.child(
                 div()
                     .min_h_full()
                     .flex()
@@ -593,15 +567,37 @@ impl Gallery {
                             .child(icon("circle-check").size(px(15.0)))
                             .child(nexa_util::i18n::text("Вы решаете, какую версию оставить")),
                     ),
-            )
+            ), None)
         };
 
-        div()
-            .flex()
+        crate::controls::page_panel()
+            .flex_row()
             .flex_1()
-            .min_h_0()
             .child(results)
-            .child(comparison)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(comparison)
+                    .children(state.confirmation.map(|kind| {
+                        div()
+                            .flex_shrink_0()
+                            .px(px(16.0))
+                            .pb(px(12.0))
+                            .child(self.duplicate_confirmation(kind, cx).mt_0())
+                    }))
+                    .children(footer.map(|footer| {
+                        footer
+                            .flex_shrink_0()
+                            .h(px(64.0))
+                            .px(px(16.0))
+                            .border_t_1()
+                            .border_color(paint(LINE))
+                    })),
+            )
     }
 
     fn duplicate_version(
@@ -750,44 +746,20 @@ impl Gallery {
                     })),
             )
             .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap(px(10.0))
-                    .mt(px(16.0))
-                    .child(
-                        action(
-                            ("duplicate-open", side),
-                            nexa_util::i18n::text("Открыть оригинал"),
-                            "arrow",
-                            enabled,
-                            false,
-                        )
-                        .text_size(px(nexa_appearance::text::CAPTION))
-                        .flex_1()
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                this.open_duplicate_version(side, window, cx)
-                            },
-                        )),
+                div().flex().flex_wrap().gap(px(10.0)).mt(px(16.0)).child(
+                    action(
+                        ("duplicate-open", side),
+                        nexa_util::i18n::text("Открыть оригинал"),
+                        "arrow",
+                        enabled,
+                        false,
                     )
-                    .child(
-                        action(
-                            ("duplicate-delete", side),
-                            nexa_util::i18n::text("Удалить этот файл…"),
-                            "trash",
-                            enabled,
-                            false,
-                        )
-                        .text_size(px(nexa_appearance::text::CAPTION))
-                        .flex_1()
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if !this.duplicates.running {
-                                this.duplicates.confirmation = Some(Action::Delete(side));
-                                cx.notify();
-                            }
-                        })),
-                    ),
+                    .text_size(px(nexa_appearance::text::CAPTION))
+                    .flex_1()
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_duplicate_version(side, window, cx)
+                    })),
+                ),
             )
     }
 

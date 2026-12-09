@@ -154,7 +154,7 @@ fn panel() -> Div {
     div()
         .min_w_0()
         .min_h_0()
-        .rounded(px(8.0))
+        .rounded(px(nexa_appearance::radius::LG))
         .border_1()
         .border_color(paint(LINE))
         .bg(paint(SURFACE))

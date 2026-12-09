@@ -1,9 +1,9 @@
 use std::{collections::BTreeSet, time::Duration};
 
-use gpui::{Context, Div, Window, div, prelude::*, px};
+use gpui::{Context, Div, Window, prelude::*, px};
 use nexa_appearance::paint;
 
-use super::{Gallery, LINE, SURFACE, TEXT, motion};
+use super::{Gallery, TEXT, motion};
 use nexa_catalog::catalog::Entry;
 
 mod native;
@@ -639,19 +639,8 @@ impl Gallery {
     }
 
     pub(super) fn duplicates_workspace(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .rounded(px(10.0))
-            .overflow_hidden()
-            .border_1()
-            .border_color(paint(LINE))
-            .bg(paint(SURFACE))
+        crate::controls::page()
             .text_color(paint(TEXT))
-            .text_size(px(12.0))
             .child(self.duplicates_header())
             .child(self.duplicates_controls(cx))
             .child(self.duplicates_body(window, cx))

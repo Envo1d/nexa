@@ -131,3 +131,63 @@ pub(crate) fn key_hint(keys: &str) -> Div {
         .text_color(paint(Role::Muted))
         .child(keys.to_owned())
 }
+
+/// Title, note and actions that open a full-page screen.
+pub(crate) fn page_head(title: &str, note: &str, actions: Div) -> Div {
+    div()
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap(px(12.0))
+        .pt(px(4.0))
+        .pb(px(16.0))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .child(
+                    div()
+                        .text_size(px(text::HEADING))
+                        .line_height(px(28.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title.to_owned()),
+                )
+                .child(
+                    div()
+                        .text_size(px(text::SMALL))
+                        .text_color(paint(Role::Muted))
+                        .child(note.to_owned()),
+                ),
+        )
+        .child(actions)
+}
+
+/// Bordered panel of a full-page screen.
+pub(crate) fn page_panel() -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .min_h_0()
+        .overflow_hidden()
+        .rounded(px(radius::LG))
+        .border_1()
+        .border_color(paint(Role::Line))
+        .bg(paint(Role::Surface))
+}
+
+/// Body of a full-page screen beside the sidebar.
+pub(crate) fn page() -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .px(px(16.0))
+        .pt(px(4.0))
+        .pb(px(16.0))
+}

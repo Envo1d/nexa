@@ -1,7 +1,7 @@
 use gpui::{Context, Div, ElementId, FontWeight, div, prelude::*, px};
 use nexa_appearance::{Role, paint};
 
-use super::{DEMO, Gallery, HINTS, ICONS, LABELS, LINE, MUTED, PATHS, REASONS, icon, muted, panel};
+use super::{DEMO, Gallery, HINTS, ICONS, LABELS, LINE, PATHS, REASONS, icon, muted, panel};
 use crate::motion;
 
 pub(super) fn button(id: impl Into<ElementId>, title: &str) -> motion::MotionDiv {
@@ -10,6 +10,47 @@ pub(super) fn button(id: impl Into<ElementId>, title: &str) -> motion::MotionDiv
 
 pub(super) fn primary(id: &'static str, title: &str) -> motion::MotionDiv {
     crate::controls::primary(button(id, title))
+}
+
+/// A category tab: glyph, label and count.
+pub(super) fn category_chip(
+    index: usize,
+    active: bool,
+    count: usize,
+    disabled: bool,
+) -> motion::MotionDiv {
+    crate::controls::chip(("health-category", index), active)
+        .when(disabled, |view| view.opacity(0.35).cursor_default())
+        .child(icon(ICONS[index]).size(px(14.0)))
+        .child(format!("{} {count}", nexa_util::i18n::text(LABELS[index])))
+}
+
+/// The page around the issue list and the detail panel.
+pub(super) fn health_frame(
+    note: String,
+    error: bool,
+    actions: Div,
+    tabs: Div,
+    list: Div,
+    detail: impl IntoElement,
+) -> Div {
+    crate::controls::page()
+        .child(crate::controls::page_head(
+            nexa_util::i18n::text("Проверка библиотеки"),
+            &note,
+            actions,
+        ))
+        .when(error, |view| view)
+        .child(tabs.pb(px(12.0)))
+        .child(
+            div()
+                .flex()
+                .flex_1()
+                .min_h_0()
+                .gap(px(16.0))
+                .child(list)
+                .child(detail),
+        )
 }
 
 impl Gallery {
@@ -80,7 +121,9 @@ impl Gallery {
             .items_center()
             .justify_between()
             .gap_3()
-            .p_4()
+            .h(px(56.0))
+            .flex_shrink_0()
+            .px(px(16.0))
             .border_b_1()
             .border_color(paint(LINE))
             .child(
@@ -89,8 +132,8 @@ impl Gallery {
                     .min_w_0()
                     .child(
                         div()
-                            .text_size(px(16.0))
-                            .font_weight(FontWeight::BOLD)
+                            .text_size(px(nexa_appearance::text::BODY))
+                            .font_weight(FontWeight::SEMIBOLD)
                             .child(nexa_util::i18n::text(LABELS[category])),
                     )
                     .child(
@@ -105,10 +148,11 @@ impl Gallery {
             .flex()
             .items_center()
             .gap_3()
-            .p_3()
-            .rounded(px(8.0))
+            .h(px(64.0))
+            .px(px(16.0))
+            .rounded(px(0.0))
             .bg(paint(Role::AccentSoft))
-            .border_color(paint(Role::AccentLine))
+            .border_color(paint(LINE))
             .child(
                 div()
                     .p_2()
@@ -187,161 +231,69 @@ impl Gallery {
                     .cursor_default(),
             );
 
-        div()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
+        let actions = div()
             .flex()
-            .flex_col()
-            .gap_4()
-            .p_4()
-            .rounded(px(10.0))
-            .border_1()
-            .border_color(paint(LINE))
-            .bg(gpui::linear_gradient(
-                110.0,
-                gpui::linear_color_stop(paint(Role::Surface), 0.0),
-                gpui::linear_color_stop(paint(Role::SurfaceAlt), 1.0),
-            ))
+            .gap(px(8.0))
             .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(300.0))
-                            .child(
-                                muted(nexa_util::i18n::text("Обслуживание библиотеки"))
-                                    .text_size(px(12.0))
-                                    .font_weight(FontWeight::MEDIUM),
-                            )
-                            .child(
-                                div()
-                                    .mt_1()
-                                    .mb_2()
-                                    .text_size(px(20.0))
-                                    .line_height(px(24.0))
-                                    .font_weight(FontWeight::BOLD)
-                                    .child(nexa_util::i18n::text("Состояние библиотеки")),
-                            )
-                            .child(muted(description).my(px(5.0))),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .gap_3()
-                            .child(
-                                button("health-refresh", "")
-                                    .child(icon("reset").size(px(16.0)))
-                                    .child(nexa_util::i18n::text("Обновить"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.health.message = None;
-                                        tracing::info!(
-                                            operation = "health_refresh",
-                                            storage = "demo_session",
-                                            "Session diagnostics refreshed"
-                                        );
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                primary("health-check", "")
-                                    .child(icon("scan").size(px(16.0)))
-                                    .child(nexa_util::i18n::text("Проверить файлы"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.health.message =
-                                            Some(nexa_util::i18n::text(DEMO).into());
-                                        tracing::info!(
-                                            operation = "health_check",
-                                            outcome = "demo_only",
-                                            "Production file verification is not connected"
-                                        );
-                                        cx.notify();
-                                    })),
-                            ),
-                    ),
-            )
-            .child(
-                div()
-                    .my(px(5.0))
-                    .px_3()
-                    .py_2()
-                    .rounded(px(8.0))
-                    .bg(paint(Role::InfoBg))
-                    .text_color(paint(Role::Info))
-                    .child(nexa_util::i18n::text(DEMO)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_2()
-                    .children((0..4).map(|index| {
-                        crate::button(("health-category", index), "")
-                            .h(px(36.0))
-                            .px_3()
-                            .py_2()
-                            .rounded(px(6.0))
-                            .bg(paint(Role::SurfaceRaised))
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .when(category == index, |view| {
-                                view.bg(paint(Role::AccentSoft))
-                                    .border_color(paint(Role::AccentLine))
-                            })
-                            .child(icon(ICONS[index]).size(px(16.0)))
-                            .child(nexa_util::i18n::text(LABELS[index]))
-                            .child(
-                                div()
-                                    .px(px(6.0))
-                                    .py(px(2.0))
-                                    .rounded(px(4.0))
-                                    .bg(paint(Role::SurfaceHover))
-                                    .text_size(px(nexa_appearance::text::CAPTION))
-                                    .text_color(paint(MUTED))
-                                    .child(if self.health.remaining[index] {
-                                        "1"
-                                    } else {
-                                        "0"
-                                    }),
-                            )
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.health.choose(index);
-                                cx.notify();
-                            }))
+                button("health-refresh", "")
+                    .child(icon("repeat").size(px(16.0)))
+                    .child(nexa_util::i18n::text("Обновить"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.health.message = None;
+                        tracing::info!(
+                            operation = "health_refresh",
+                            storage = "demo_session",
+                            "Session diagnostics refreshed"
+                        );
+                        cx.notify();
                     })),
             )
-            .child(muted(feedback).min_h(px(24.0)))
+            .child(
+                button("health-check", "")
+                    .child(icon("scan").size(px(16.0)))
+                    .child(nexa_util::i18n::text("Проверить файлы"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.health.message = Some(nexa_util::i18n::text(DEMO).into());
+                        tracing::info!(
+                            operation = "health_check",
+                            outcome = "demo_only",
+                            "Production file verification is not connected"
+                        );
+                        cx.notify();
+                    })),
+            );
+        let tabs = div()
+            .flex()
+            .flex_wrap()
+            .gap(px(8.0))
+            .children((0..4).map(|index| {
+                category_chip(
+                    index,
+                    category == index,
+                    usize::from(self.health.remaining[index]),
+                    false,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.health.choose(index);
+                    cx.notify();
+                }))
+            }));
+        let list = panel()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .overflow_hidden()
+            .child(heading)
             .child(
                 div()
-                    .flex()
                     .flex_1()
                     .min_h_0()
-                    .gap_4()
-                    .child(
-                        panel()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .child(heading)
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_h_0()
-                                    .p_2()
-                                    .when(present, |view| view.child(row))
-                                    .when(!present, |view| view.flex().child(super::empty())),
-                            )
-                            .child(footer),
-                    )
-                    .child(detail),
+                    .when(present, |view| view.child(row))
+                    .when(!present, |view| view.flex().child(super::empty())),
             )
+            .child(footer);
+        let _ = description;
+
+        health_frame(feedback, false, actions, tabs, list, detail)
     }
 }

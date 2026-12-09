@@ -5,7 +5,7 @@ use gpui::{
 use gpui_component::input::{Input, InputEvent, InputState};
 use nexa_appearance::{Role, clear, paint, tint};
 
-use super::{ACCENT, Gallery, LINE, MUTED, SURFACE, TEXT, button, shell::icon};
+use super::{ACCENT, Gallery, LINE, MUTED, SURFACE, TEXT, button, controls, shell::icon};
 use nexa_library::taxonomy::{Catalog, Category};
 
 mod select;
@@ -465,7 +465,7 @@ impl Gallery {
             .iter()
             .filter(|r| r.category == category)
             .count();
-        let mut categories = div().flex().flex_wrap().gap(px(6.0));
+        let mut categories = div().flex().flex_wrap().gap(px(8.0));
         for (index, category) in Category::ALL.into_iter().enumerate() {
             let count = editor
                 .catalog
@@ -474,39 +474,9 @@ impl Gallery {
                 .filter(|r| r.category == category)
                 .count();
             categories = categories.child(
-                button(("dictionary-category", index), "")
-                    .flex()
-                    .items_center()
-                    .gap(px(9.0))
-                    .px(px(13.0))
-                    .h(px(40.0))
-                    .bg(if category == editor.category {
-                        paint(Role::SurfaceHover)
-                    } else {
-                        clear()
-                    })
-                    .border_color(if category == editor.category {
-                        paint(LINE)
-                    } else {
-                        clear()
-                    })
-                    .text_color(paint(if category == editor.category {
-                        TEXT
-                    } else {
-                        MUTED
-                    }))
-                    .child(
-                        icon(category.icon())
-                            .size(px(17.0))
-                            .text_color(paint(category_color(category))),
-                    )
-                    .child(category.label())
-                    .child(
-                        div()
-                            .text_size(px(nexa_appearance::text::CAPTION))
-                            .text_color(paint(MUTED))
-                            .child(count.to_string()),
-                    )
+                controls::chip(("dictionary-category", index), category == editor.category)
+                    .child(icon(category.icon()).size(px(14.0)))
+                    .child(format!("{} {count}", category.label()))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if this.taxonomy.busy || this.taxonomy.loading {
                             return;
@@ -521,53 +491,17 @@ impl Gallery {
             );
         }
 
-        let mut filters = div()
-            .flex()
-            .items_center()
-            .gap(px(3.0))
-            .p(px(3.0))
-            .rounded(px(8.0))
-            .border_1()
-            .border_color(paint(LINE))
-            .bg(paint(SURFACE));
+        let mut filters = div().flex().items_center().gap(px(8.0));
         for (index, (value, label)) in [
-            (None, nexa_util::i18n::text("Все связи")),
-            (Some(0), nexa_util::i18n::text("0 связей")),
-            (Some(1), nexa_util::i18n::text("1 связь")),
+            (None, nexa_util::i18n::text("Все")),
+            (Some(0), nexa_util::i18n::text("0 файлов")),
+            (Some(1), nexa_util::i18n::text("1 файл")),
         ]
         .into_iter()
         .enumerate()
         {
             filters = filters.child(
-                super::motion::button(("dictionary-links", index))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .px(px(10.0))
-                    .py(px(7.0))
-                    .rounded(px(6.0))
-                    .border_1()
-                    .border_color(clear())
-                    .text_size(px(12.0))
-                    .line_height(px(15.0))
-                    .bg(if editor.links == value {
-                        paint(Role::SurfaceHover)
-                    } else {
-                        clear()
-                    })
-                    .text_color(paint(if editor.links == value {
-                        Role::TextAccent
-                    } else {
-                        MUTED
-                    }))
-                    .when(editor.links != value, |view| {
-                        view.hover_colors(
-                            Some(tint(Role::Text, 0x0a).into()),
-                            Some(paint(TEXT).into()),
-                            None,
-                        )
-                    })
+                controls::chip(("dictionary-links", index), editor.links == value)
                     .child(label)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if this.taxonomy.busy || this.taxonomy.loading {
@@ -635,7 +569,7 @@ impl Gallery {
     fn taxonomy_row(
         &self,
         id: i64,
-        first: bool,
+        _first: bool,
         cx: &mut Context<Self>,
     ) -> super::motion::MotionDiv {
         let editor = &self.taxonomy;
@@ -644,35 +578,23 @@ impl Gallery {
             .catalog
             .record(category, id)
             .expect("filtered record");
+        let selected = editor.selected == Some(id);
+
         super::motion::button(("dictionary-record", id as u64))
-            .relative()
+            .keyboard_focus(true)
             .flex()
             .items_center()
             .w_full()
-            .h(px(66.0))
-            .px(px(18.0))
-            .py(px(13.0))
-            .gap(px(13.0))
-            .rounded(px(5.0))
-            // `.taxonomy-entry + .taxonomy-entry` separators only.
-            .when(!first, |view| view.border_t_1().border_color(paint(LINE)))
+            .h(px(52.0))
+            .px(px(16.0))
+            .gap(px(12.0))
+            .border_b_1()
+            .border_color(paint(LINE))
             .cursor_pointer()
-            .bg(if editor.selected == Some(id) {
+            .bg(if selected {
                 paint(Role::AccentSoft)
             } else {
                 clear()
-            })
-            .when(editor.selected == Some(id), |view| {
-                view.child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .top_0()
-                        .bottom_0()
-                        .w(px(3.0))
-                        .rounded(px(3.0))
-                        .bg(paint(ACCENT)),
-                )
             })
             .hover_colors(Some(paint(Role::SurfaceHover).into()), None, None)
             .child(
@@ -680,11 +602,13 @@ impl Gallery {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .size(px(34.0))
+                    .size(px(28.0))
                     .flex_shrink_0()
-                    .rounded(px(8.0))
-                    .bg(paint(Role::SurfaceHover))
-                    .text_color(paint(MUTED))
+                    .rounded_full()
+                    .bg(paint(Role::AccentSoft))
+                    .text_color(paint(ACCENT))
+                    .text_size(px(nexa_appearance::text::SMALL))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(
                         record
                             .name
@@ -700,26 +624,27 @@ impl Gallery {
                     .flex_1()
                     .min_w_0()
                     .flex()
-                    .flex_col()
-                    .gap(px(4.0))
+                    .items_baseline()
+                    .gap(px(8.0))
                     .child(
                         div()
-                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_size(px(nexa_appearance::text::BODY))
+                            .truncate()
                             .child(record.name.clone()),
                     )
-                    .child(
-                        div()
-                            .text_size(px(nexa_appearance::text::CAPTION))
-                            .text_color(paint(MUTED))
-                            .child(if record.copyright.is_empty() {
-                                category.singular().to_owned()
-                            } else {
-                                record.copyright.clone()
-                            }),
-                    ),
+                    .when(!record.copyright.is_empty(), |view| {
+                        view.child(
+                            div()
+                                .text_size(px(nexa_appearance::text::CAPTION))
+                                .text_color(paint(MUTED))
+                                .truncate()
+                                .child(record.copyright.clone()),
+                        )
+                    }),
             )
             .child(
                 div()
+                    .text_size(px(nexa_appearance::text::SMALL))
                     .text_color(paint(MUTED))
                     .child(record.count.to_string()),
             )
@@ -743,18 +668,17 @@ impl Gallery {
 
         let mut detail = div()
             .id("dictionary-detail")
-            .w(px(330.0))
+            .w(px(360.0))
             .flex_shrink_0()
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&editor.detail_scroll)
             .border_l_1()
             .border_color(paint(LINE))
-            .p(px(24.0))
-            .bg(paint(Role::SurfaceAlt))
+            .p(px(16.0))
             .flex()
             .flex_col()
-            .gap(px(18.0));
+            .gap(px(12.0));
         if editor.loading {
             detail = detail.child(
                 div()
@@ -1040,202 +964,87 @@ impl Gallery {
         filters: Div,
         rows: Div,
         detail: gpui::Stateful<Div>,
-        total: usize,
+        _total: usize,
         cx: &mut Context<Self>,
     ) -> Div {
         let editor = &self.taxonomy;
         let category = editor.category;
-        let visible = editor.visible(cx).len();
-
-        div()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .line_height(px(16.25))
-            .gap(px(18.0))
-            .px(px(32.0))
-            .py(px(26.0))
+        let busy = editor.busy || editor.loading;
+        let refresh = if self.native_catalog {
+            div().child(
+                controls::button("dictionary-refresh", "")
+                    .when(busy, |v| v.opacity(0.45))
+                    .child(icon("repeat").size(px(16.0)))
+                    .child(nexa_util::i18n::text("Обновить"))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        if this.taxonomy.busy || this.taxonomy.loading {
+                            return;
+                        }
+                        this.load_taxonomy(window, cx);
+                    })),
+            )
+        } else {
+            div()
+        };
+        let repeated = (category == Category::Character).then(|| {
+            controls::chip("dictionary-repeated", editor.repeated)
+                .child(nexa_util::i18n::text(
+                    "Одинаковые имена в разных произведениях",
+                ))
+                .child(editor.catalog.repeated().len().to_string())
+                .on_click(cx.listener(|this, _, window, cx| {
+                    if this.taxonomy.busy || this.taxonomy.loading {
+                        return;
+                    }
+                    this.taxonomy.repeated = !this.taxonomy.repeated;
+                    this.reset_taxonomy(window, cx);
+                }))
+        });
+        let search = field_surface("dictionary-search-field", &editor.search, cx)
+            .w(px(280.0))
             .child(
-                div()
-                    .flex_shrink_0()
-                    .flex()
-                    .items_start()
-                    .justify_between()
-                    .gap(px(16.0))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(6.0))
-                            .child(
-                                div()
-                                    .text_size(px(12.0))
-                                    .line_height(px(15.0))
-                                    .text_color(paint(MUTED))
-                                    .mb_1()
-                                    .child(nexa_util::i18n::text("Метаданные коллекции")),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(24.0))
-                                    .line_height(px(30.0))
-                                    .font_weight(gpui::FontWeight::BOLD)
-                                    .child(nexa_util::i18n::text("Справочники")),
-                            )
-                            .child(div().text_color(paint(MUTED)).child(nexa_util::i18n::text(
-                                "Выберите запись слева, чтобы изменить её данные.",
-                            ))),
-                    )
-                    .when(self.native_catalog, |view| {
-                        view.child(
-                            button("dictionary-refresh", nexa_util::i18n::text("Обновить"))
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .text_size(px(nexa_appearance::text::CAPTION))
-                                .when(editor.busy || editor.loading, |v| v.opacity(0.45))
-                                .child(icon("reset").size(px(15.0)))
+                field_input(&editor.search)
+                    .disabled(busy)
+                    .prefix(icon("search").size(px(16.0)).text_color(paint(MUTED)))
+                    .when(!editor.search.read(cx).value().is_empty(), |input| {
+                        input.suffix(
+                            super::motion::button("dictionary-clear-search")
+                                .cursor_pointer()
+                                .child(icon("close").size(px(16.0)))
                                 .on_click(cx.listener(|this, _, window, cx| {
-                                    if this.taxonomy.busy || this.taxonomy.loading {
-                                        return;
-                                    }
-                                    this.load_taxonomy(window, cx);
+                                    this.taxonomy.search.update(cx, |state, cx| {
+                                        state.set_value("", window, cx);
+                                        state.focus(window, cx);
+                                    });
                                 })),
                         )
                     }),
-            )
-            .child(categories.flex_shrink_0())
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(14.0))
-                    .flex_shrink_0()
-                    .child(
-                        field_surface("dictionary-search-field", &editor.search, cx)
-                            .w(px(280.0))
-                            .mb(px(8.0))
-                            .child(
-                                field_input(&editor.search)
-                                    .disabled(editor.busy || editor.loading)
-                                    .prefix(icon("search").size(px(17.0)).text_color(paint(MUTED)))
-                                    .when(!editor.search.read(cx).value().is_empty(), |input| {
-                                        input.suffix(
-                                            super::motion::button("dictionary-clear-search")
-                                                .cursor_pointer()
-                                                .child(icon("close").size(px(16.0)))
-                                                .on_click(cx.listener(|this, _, window, cx| {
-                                                    this.taxonomy.search.update(cx, |state, cx| {
-                                                        state.set_value("", window, cx);
-                                                        state.focus(window, cx);
-                                                    });
-                                                })),
-                                        )
-                                    }),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap(px(10.0))
-                            .child(filters)
-                            .when(category == Category::Character, |view| {
-                                view.child(
-                                    super::motion::button("dictionary-repeated")
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .gap(px(8.0))
-                                        .px(px(10.0))
-                                        .py(px(7.0))
-                                        .border_1()
-                                        .border_color(clear())
-                                        .rounded(px(6.0))
-                                        .cursor_pointer()
-                                        .text_size(px(12.0))
-                                        .line_height(px(15.0))
-                                        .text_color(paint(if editor.repeated {
-                                            Role::TextAccent
-                                        } else {
-                                            MUTED
-                                        }))
-                                        .bg(if editor.repeated {
-                                            paint(Role::SurfaceHover)
-                                        } else {
-                                            clear()
-                                        })
-                                        .when(!editor.repeated, |view| {
-                                            view.hover_colors(
-                                                Some(tint(Role::Text, 0x0a).into()),
-                                                Some(paint(TEXT).into()),
-                                                None,
-                                            )
-                                        })
-                                        .child(
-                                            div()
-                                                .size(px(15.0))
-                                                .flex_shrink_0()
-                                                .flex()
-                                                .items_center()
-                                                .justify_center()
-                                                .border_1()
-                                                .rounded(px(4.0))
-                                                .border_color(paint(if editor.repeated {
-                                                    ACCENT
-                                                } else {
-                                                    MUTED
-                                                }))
-                                                .when(editor.repeated, |view| {
-                                                    view.bg(paint(Role::AccentFill))
-                                                        .text_color(paint(Role::OnAccent))
-                                                        .child(
-                                                            gpui_component::Icon::new(
-                                                                gpui_component::IconName::Check,
-                                                            )
-                                                            .size(px(12.0)),
-                                                        )
-                                                }),
-                                        )
-                                        .child(nexa_util::i18n::text(
-                                            "Одинаковые имена в разных произведениях",
-                                        ))
-                                        .child(
-                                            div()
-                                                .text_color(paint(MUTED))
-                                                .text_size(px(nexa_appearance::text::CAPTION))
-                                                .child(editor.catalog.repeated().len().to_string()),
-                                        )
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            if this.taxonomy.busy || this.taxonomy.loading {
-                                                return;
-                                            }
-                                            this.taxonomy.repeated = !this.taxonomy.repeated;
-                                            this.reset_taxonomy(window, cx);
-                                        })),
-                                )
-                            }),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .justify_between()
-                    .text_size(px(nexa_appearance::text::CAPTION))
-                    .text_color(paint(MUTED))
-                    .child(format!("{} · {} / {total}", category.label(), visible))
-                    .when(category == Category::Character, |view| {
-                        view.child(nexa_util::i18n::text("Имена различаются по копирайту."))
-                    }),
-            )
+            );
+        let list_head = div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap(px(8.0))
+            .h(px(60.0))
+            .px(px(16.0))
+            .border_b_1()
+            .border_color(paint(LINE))
+            .child(search)
+            .child(div().flex_1())
+            .children(repeated)
+            .child(filters);
+
+        controls::page()
+            .child(controls::page_head(
+                nexa_util::i18n::text("Справочники"),
+                nexa_util::i18n::text("Произведения, авторы, персонажи и теги коллекции"),
+                refresh,
+            ))
+            .child(categories.flex_shrink_0().pb(px(12.0)))
             .when_some(editor.error.clone(), |view, error| {
                 view.child(
                     div()
+                        .pb(px(12.0))
                         .text_color(paint(Role::Danger))
                         .child(nexa_util::i18n::text(&error).to_owned()),
                 )
@@ -1245,44 +1054,19 @@ impl Gallery {
                     .flex()
                     .flex_1()
                     .min_h_0()
-                    .border_1()
-                    .border_color(paint(LINE))
-                    .rounded(px(12.0))
-                    .overflow_hidden()
-                    .bg(paint(SURFACE))
+                    .gap(px(16.0))
+                    .child(controls::page_panel().flex_1().child(list_head).child(rows))
                     .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .min_h_0()
-                            .rounded_tl(px(11.0))
-                            .overflow_hidden()
-                            .flex()
-                            .flex_col()
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .flex_shrink_0()
-                                    .justify_between()
-                                    .px(px(20.0))
-                                    .py(px(13.0))
-                                    .text_size(px(nexa_appearance::text::CAPTION))
-                                    .text_color(paint(MUTED))
-                                    .line_height(px(13.75))
-                                    .bg(paint(Role::SurfaceAlt))
-                                    .border_b_1()
-                                    .border_color(paint(LINE))
-                                    .child(nexa_util::i18n::text("Имя"))
-                                    .child(nexa_util::i18n::text("Связанные файлы")),
-                            )
-                            .child(rows),
-                    )
-                    .child(detail),
+                        controls::page_panel()
+                            .w(px(360.0))
+                            .flex_shrink_0()
+                            .child(detail.border_l_0()),
+                    ),
             )
             .when(!self.native_catalog, |view| {
                 view.child(
                     div()
+                        .pt(px(8.0))
                         .text_size(px(nexa_appearance::text::CAPTION))
                         .text_color(paint(MUTED))
                         .child(nexa_util::i18n::text(
