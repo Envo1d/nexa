@@ -110,7 +110,7 @@ jobs:
         env:
           NEXA_SIGNING_PRIVATE_KEY: ${{ secrets.NEXA_SIGNING_PRIVATE_KEY }}
           NEXA_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.NEXA_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: ./scripts/build-windows.ps1 -SkipBuild
+        run: ./scripts/build-windows.ps1 -SkipBuild -ReleaseNotesPath LATEST_RELEASE_NOTES.md
       - uses: actions/upload-artifact@v7
         with:
           name: velopack-release

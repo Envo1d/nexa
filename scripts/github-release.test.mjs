@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { cargoVersion } from "./cargo-version.mjs";
+import { notesCheck, releaseBody } from "./release-notes.mjs";
 import {
   githubApi,
   inspectRelease,
@@ -407,4 +408,34 @@ test("reads the workspace package version from Cargo.toml", () => {
     ),
     undefined,
   );
+});
+
+test("a stable release fails without notes while a pre-release only warns", () => {
+  assert.match(notesCheck("", { prerelease: false }).error, /LATEST_RELEASE_NOTES/);
+  assert.match(notesCheck("  \n", { prerelease: false }).error, /empty release notes/);
+  assert.equal(notesCheck("", { prerelease: true }).error, null);
+  assert.match(notesCheck("", { prerelease: true }).warning, /empty release notes/);
+  assert.deepEqual(notesCheck("## New\n- Item", { prerelease: false }), {
+    error: null,
+    warning: null,
+  });
+});
+
+test("the release body starts with the notes and keeps the install notice", () => {
+  const stable = releaseBody({ notes: "## New\n- Item", prerelease: false });
+
+  assert.ok(stable.startsWith("## New\n- Item\n\n---\n\n"));
+  assert.match(stable, /Installed Nexa updates itself/);
+  assert.match(releaseBody({ notes: "", prerelease: true }), /^Test build\./);
+  assert.match(releaseBody({ notes: "x", prerelease: true }), /Test build/);
+});
+
+test("the tracked notes file has the three sections and bullets", () => {
+  const notes = readFileSync(new URL("../LATEST_RELEASE_NOTES.md", import.meta.url), "utf8");
+
+  for (const heading of ["## New", "## Improvements", "## Fixes"]) {
+    assert.ok(notes.includes(heading), heading);
+  }
+
+  assert.match(notes, /^- /m);
 });

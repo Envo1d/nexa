@@ -4,16 +4,13 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { cargoVersion } from "./cargo-version.mjs";
+import { readNotes, releaseBody } from "./release-notes.mjs";
 
 // Adapted from the previous github-release.mjs for the GPUI application:
 // the version comes from Cargo.toml, artifacts from target/release/bundle and
 // NEXA_RELEASE_PRERELEASE=true publishes a pre-release that installed copies
 // do not receive (their feed follows the latest stable release).
-const releaseNotes =
-  "Download Nexa-win-x64-Setup.exe for a new installation. Installed Nexa updates itself from this release; settings, the catalog and media folders are kept.";
-
-const prereleaseNotes =
-  "Test build. Installed copies do not update to pre-releases; install it with Nexa-win-x64-Setup.exe on a test machine. Settings, the catalog and media folders are kept.";
+// The body starts with LATEST_RELEASE_NOTES.md (see release-notes.mjs).
 
 class ReleaseVersionUnavailableError extends Error {}
 
@@ -154,6 +151,7 @@ export async function publishRelease({
   assets,
   run,
   prerelease = false,
+  notes = "",
   log = console.log,
 }) {
   // Recheck remote state after compilation and immediately before mutation.
@@ -184,7 +182,7 @@ export async function publishRelease({
       "--target",
       sha,
       "--notes",
-      prerelease ? prereleaseNotes : releaseNotes,
+      releaseBody({ notes, prerelease }),
     ]);
   }
 
@@ -303,6 +301,7 @@ async function main() {
     sha,
     assets,
     prerelease,
+    notes: readNotes(),
     run: (args) => execFileSync("gh", args, { stdio: "inherit" }),
   });
 }
