@@ -197,7 +197,7 @@ impl Gallery {
     }
 
     pub(super) fn toolbar(&self, cx: &mut Context<Self>) -> Div {
-        let untagged_hidden = self.tagged_only || self.hide_untagged;
+        let untagged_hidden = self.untagged_filter_active();
 
         div()
             .flex()
@@ -250,7 +250,7 @@ impl Gallery {
                 })),
             )
             .child(div().flex_1())
-            .when(!self.stage, |view| {
+            .when(!self.stage && !self.favorites_only, |view| {
                 view.child(
                     crate::controls::chip("hide-untagged", untagged_hidden)
                         .child(icon("tag").size(px(14.0)))

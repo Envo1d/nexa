@@ -7,12 +7,12 @@ use super::{Gallery, LINE, MUTED, SURFACE, shell::icon};
 use nexa_catalog::catalog::Entry;
 
 const LABELS: [&str; 4] = [
-    "Отсутствующие файлы",
+    "Нет файла",
     "Незавершённые операции",
     "Ошибки превью",
     "Неполные метаданные",
 ];
-const ICONS: [&str; 4] = ["warning", "git-branch", "image", "info"];
+const ICONS: [&str; 4] = ["circle-alert", "undo-2", "image", "info"];
 const PATHS: [&str; 4] = [
     r"C:\Media\missing-image.png",
     "",
@@ -23,13 +23,7 @@ const REASONS: [&str; 4] = [
     "Запись каталога сохранена, но файла по прежнему пути нет.",
     "Перемещение файла не завершено.",
     "Превью недоступно.",
-    "Технические метаданные неполны или не прочитаны.",
-];
-const HINTS: [&str; 4] = [
-    "Пути, которые больше не доступны. Теги и избранное сохранены.",
-    "Незавершённые перемещения, очистка после замены, ошибки синхронизации и недоступные источники по последней проверке.",
-    "Последние ошибки превью для максимум 1 024 файлов в текущем сеансе. Прошлые сеансы не учитываются.",
-    "Недоступные технические свойства или незаполненные автор, копирайт либо название видео в библиотеке.",
+    "Технические данные не прочитаны",
 ];
 const DEMO: &str = "Демонстрационные данные. Исправления действуют только на этом экране и не затрагивают реальные файлы.";
 
@@ -94,7 +88,7 @@ impl Health {
         Self {
             metadata_entry,
             preview_return: None,
-            category: 0,
+            category: 3,
             remaining: [true; 4],
             proposal: false,
             confirmed: false,
@@ -229,7 +223,7 @@ impl Gallery {
         self.sort_open = false;
         self.focus.focus(window);
         if self.native_catalog {
-            self.health.category = 0;
+            self.health.category = 3;
             self.health.native.reset_view();
             self.load_health(cx);
         }

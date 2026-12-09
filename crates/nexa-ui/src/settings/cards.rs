@@ -516,17 +516,29 @@ impl Gallery {
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(nexa_util::i18n::text("Что нового")),
                             )
-                            .child(small(
-                                notes.unwrap_or_else(|| text("installNotice").to_owned()),
-                            )),
+                            .child(
+                                // Long notes scroll inside the card so the install button stays visible.
+                                div()
+                                    .id("release-notes")
+                                    .max_h(px(280.0))
+                                    .overflow_y_scroll()
+                                    .child(match notes {
+                                        Some(notes) => release_notes(&notes),
+                                        None => div().child(small(text("installNotice"))),
+                                    }),
+                            ),
                     ),
             );
             page = page.child(release);
         }
 
         let version_status = div()
+            .flex_1()
+            .min_w_0()
             .flex()
             .items_center()
+            .justify_end()
+            .text_right()
             .gap(px(8.0))
             .when(workflow.update_percent.is_some() && busy, |view| {
                 view.child(small(format!(
@@ -534,14 +546,15 @@ impl Gallery {
                     workflow.update_percent.unwrap_or_default()
                 )))
             })
-            .child(small(status));
+            .when(!failed, |view| view.child(small(status.clone())));
         let card = panel()
             .child(
                 row(false)
-                    .child(described(
-                        text("version"),
-                        &format!("Nexa {}", self.app_version),
-                    ))
+                    .child(
+                        described(text("version"), &format!("Nexa {}", self.app_version))
+                            .flex_none()
+                            .min_w(px(120.0)),
+                    )
                     .child(version_status)
                     .child(
                         action(
@@ -549,6 +562,7 @@ impl Gallery {
                             if failed { "" } else { "checkNow" },
                             Some("reset"),
                         )
+                        .flex_shrink_0()
                         .when(failed, |view| {
                             view.child(nexa_util::i18n::text("Повторить"))
                         })
@@ -556,6 +570,23 @@ impl Gallery {
                         .on_click(cx.listener(|this, _, _, cx| this.settings_check_update(cx))),
                     ),
             )
+            .when(failed, |view| {
+                // A long failure message gets its own row so it can wrap.
+                view.child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap(px(10.0))
+                        .p(px(16.0))
+                        .border_b_1()
+                        .border_color(paint(LINE))
+                        .text_size(px(nexa_appearance::text::SMALL))
+                        .line_height(px(18.0))
+                        .text_color(paint(Role::Warning))
+                        .child(icon("triangle-alert").size(px(16.0)).flex_shrink_0())
+                        .child(div().flex_1().min_w_0().child(status.clone())),
+                )
+            })
             .child(self.settings_toggle(4, "autoUpdate", "autoUpdateDescription", true, locked, cx))
             .when_some(workflow.update_percent.filter(|_| busy), |d, percent| {
                 d.child(
@@ -570,7 +601,7 @@ impl Gallery {
     }
 
     pub(super) fn settings_appearance_card(&self, locked: bool, cx: &mut Context<Self>) -> Div {
-        let mut swatches = div().grid().grid_cols(3).gap(px(12.0));
+        let mut swatches = div().grid().grid_cols(4).gap(px(12.0));
 
         for (index, key) in THEMES.iter().copied().enumerate() {
             let (backdrop, accent) = nexa_appearance::swatch(index);
@@ -636,4 +667,44 @@ impl Gallery {
                     .child(swatches),
             )
     }
+}
+
+/// Renders the feed's Markdown release notes as the board shows them: accent
+/// section headings and bulleted lists. Only headings, list items and plain
+/// paragraphs are recognised; inline emphasis markers are dropped.
+fn release_notes(markdown: &str) -> Div {
+    let mut view = div().flex().flex_col().gap(px(6.0));
+
+    for line in markdown
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+    {
+        let plain = |value: &str| value.replace("**", "").replace('`', "");
+
+        if let Some(heading) = line.strip_prefix('#') {
+            let heading = plain(heading.trim_start_matches('#').trim());
+
+            view = view.child(
+                div()
+                    .pt(px(6.0))
+                    .text_size(px(nexa_appearance::text::SMALL))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(paint(Role::Accent))
+                    .child(heading),
+            );
+        } else if let Some(item) = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")) {
+            view = view.child(
+                div()
+                    .flex()
+                    .gap(px(8.0))
+                    .child(small("•").flex_shrink_0())
+                    .child(small(plain(item)).flex_1().min_w_0()),
+            );
+        } else {
+            view = view.child(small(plain(line)));
+        }
+    }
+
+    view
 }

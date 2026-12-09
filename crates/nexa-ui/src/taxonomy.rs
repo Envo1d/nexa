@@ -5,7 +5,7 @@ use gpui::{
 use gpui_component::input::{Input, InputEvent, InputState};
 use nexa_appearance::{Role, clear, paint, tint};
 
-use super::{ACCENT, Gallery, LINE, MUTED, SURFACE, TEXT, button, controls, shell::icon};
+use super::{ACCENT, Gallery, LINE, MUTED, SURFACE, TEXT, controls, shell::icon};
 use nexa_library::taxonomy::{Catalog, Category};
 
 mod select;
@@ -768,7 +768,7 @@ impl Gallery {
                 }
                 detail = detail.child(div().text_size(px(12.0)).text_color(paint(MUTED)).child(if category == Category::Character {
                     nexa_util::i18n::text("Смена произведения обновляет все связанные файлы. Предыдущее произведение удаляется, если его больше не использует ни один персонаж файла.")
-                } else { nexa_util::i18n::text("Изменения применяются ко всем связанным файлам.") }))
+                } else { nexa_util::i18n::text("Изменение применится ко всем связанным файлам.") }))
                     .when(dirty, |view| view.child(div().text_size(px(nexa_appearance::text::CAPTION)).text_color(paint(ACCENT)).child(nexa_util::i18n::text("Несохранённые изменения"))));
             }
             let can_save = !editor.busy
@@ -779,7 +779,6 @@ impl Gallery {
                     div()
                         .flex()
                         .flex_wrap()
-                        .justify_end()
                         .gap_2()
                         .child(
                             super::controls::button(
@@ -799,30 +798,25 @@ impl Gallery {
                             )),
                         )
                         .child(
-                            button(
-                                "dictionary-save",
-                                if editor.busy {
+                            controls::primary(controls::button("dictionary-save", ""))
+                                .child(
+                                    icon(if editor.deleting { "trash" } else { "check" })
+                                        .size(px(16.0)),
+                                )
+                                .child(if editor.busy {
                                     nexa_util::i18n::text("Сохранение…")
                                 } else if editor.deleting {
                                     nexa_util::i18n::text("Удалить запись")
                                 } else {
-                                    nexa_util::i18n::text("Сохранить изменения")
-                                },
-                            )
-                            .text_size(px(nexa_appearance::text::CAPTION))
-                            .bg(paint(if editor.deleting {
-                                Role::DangerFill
-                            } else {
-                                Role::AccentEnd
-                            }))
-                            .when(!can_save, |v| v.opacity(0.35).cursor_default())
-                            .on_click(cx.listener(
-                                move |this, _, window, cx| {
+                                    nexa_util::i18n::text("Сохранить")
+                                })
+                                .when(editor.deleting, |view| view.bg(paint(Role::DangerFill)))
+                                .when(!can_save, |v| v.opacity(0.35).cursor_default())
+                                .on_click(cx.listener(move |this, _, window, cx| {
                                     if can_save {
                                         this.apply_taxonomy(window, cx);
                                     }
-                                },
-                            )),
+                                })),
                         ),
                 )
                 // `.taxonomy-detail-links`: muted 12px row with the `files` icon.
@@ -832,37 +826,17 @@ impl Gallery {
                         .items_center()
                         .gap(px(8.0))
                         .mt(px(4.0))
-                        .text_size(px(12.0))
-                        .text_color(paint(MUTED))
-                        .child(icon("files").size(px(16.0)))
+                        .pt(px(12.0))
+                        .border_t_1()
+                        .border_color(paint(LINE))
+                        .text_size(px(nexa_appearance::text::BODY))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
                         .child(if nexa_util::i18n::english() {
                             format!("Linked files: {}", record.count)
                         } else {
-                            format!("Связанных файлов: {}", record.count)
+                            format!("Связанные файлы: {}", record.count)
                         }),
-                )
-                .when(!editor.deleting, |view| {
-                    // `.taxonomy-delete.secondary-button`: secondary surface, danger text.
-                    view.child(
-                        div().flex().child(
-                            super::controls::button("dictionary-delete", "")
-                                .child(icon("trash").size(px(16.0)))
-                                .child(nexa_util::i18n::text("Удалить запись"))
-                                .text_color(paint(Role::Danger))
-                                .when(editor.busy || editor.loading, |v| {
-                                    v.opacity(0.35).cursor_default()
-                                })
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    if this.taxonomy.busy || this.taxonomy.loading {
-                                        return;
-                                    }
-                                    this.reset_taxonomy(window, cx);
-                                    this.taxonomy.deleting = true;
-                                    cx.notify();
-                                })),
-                        ),
-                    )
-                });
+                );
             if category == Category::Copyright {
                 let related: Vec<_> = editor
                     .catalog
@@ -947,6 +921,27 @@ impl Gallery {
                                 view.child(chips)
                             }
                         }),
+                );
+            }
+            if !editor.deleting {
+                detail = detail.child(div().flex_1()).child(
+                    controls::button("dictionary-delete", "")
+                        .w_full()
+                        .justify_center()
+                        .child(icon("trash").size(px(16.0)))
+                        .child(nexa_util::i18n::text("Удалить запись"))
+                        .text_color(paint(Role::Danger))
+                        .when(editor.busy || editor.loading, |v| {
+                            v.opacity(0.35).cursor_default()
+                        })
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            if this.taxonomy.busy || this.taxonomy.loading {
+                                return;
+                            }
+                            this.reset_taxonomy(window, cx);
+                            this.taxonomy.deleting = true;
+                            cx.notify();
+                        })),
                 );
             }
         } else {
@@ -1036,7 +1031,7 @@ impl Gallery {
 
         controls::page()
             .child(controls::page_head(
-                nexa_util::i18n::text("Справочники"),
+                nexa_util::i18n::text("Словари"),
                 nexa_util::i18n::text("Произведения, авторы, персонажи и теги коллекции"),
                 refresh,
             ))

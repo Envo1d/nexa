@@ -1,7 +1,7 @@
 use gpui::{Context, Div, ElementId, FontWeight, div, prelude::*, px};
 use nexa_appearance::{Role, paint};
 
-use super::{DEMO, Gallery, HINTS, ICONS, LABELS, LINE, PATHS, REASONS, icon, muted, panel};
+use super::{DEMO, Gallery, ICONS, LABELS, LINE, PATHS, REASONS, icon, muted, panel};
 use crate::motion;
 
 pub(super) fn button(id: impl Into<ElementId>, title: &str) -> motion::MotionDiv {
@@ -11,6 +11,12 @@ pub(super) fn button(id: impl Into<ElementId>, title: &str) -> motion::MotionDiv
 pub(super) fn primary(id: &'static str, title: &str) -> motion::MotionDiv {
     crate::controls::primary(button(id, title))
 }
+
+/// Tabs show incomplete metadata first, as on the board.
+/// Corner radius of content inside the 1 px bordered list frame (`radius::LG` minus the border).
+pub(super) const LIST_INNER_RADIUS: f32 = nexa_appearance::radius::LG - 1.0;
+
+pub(super) const TAB_ORDER: [usize; 4] = [3, 0, 1, 2];
 
 /// A category tab: glyph, label and count.
 pub(super) fn category_chip(
@@ -116,33 +122,6 @@ impl Gallery {
             "Проверяйте проблемы каталога и восстанавливайте связь с файлами, сохраняя их разметку.",
         );
         let feedback = self.health.message.clone().unwrap_or_else(|| if nexa_util::i18n::english() { format!("Issues found: {total}. Use Check files to verify paths on disk.") } else { format!("Найдено проблем: {total}. Нажмите «Проверить файлы», чтобы проверить пути на диске.") });
-        let heading = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .h(px(56.0))
-            .flex_shrink_0()
-            .px(px(16.0))
-            .border_b_1()
-            .border_color(paint(LINE))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .text_size(px(nexa_appearance::text::BODY))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(nexa_util::i18n::text(LABELS[category])),
-                    )
-                    .child(
-                        muted(nexa_util::i18n::text(HINTS[category]))
-                            .text_size(px(12.0))
-                            .my(px(5.0)),
-                    ),
-            )
-            .child(muted(if present { "1" } else { "0" }));
         let row = crate::button("health-issue", "")
             .w_full()
             .flex()
@@ -151,14 +130,21 @@ impl Gallery {
             .h(px(64.0))
             .px(px(16.0))
             .rounded(px(0.0))
+            .rounded_tl(px(LIST_INNER_RADIUS))
+            .rounded_tr(px(LIST_INNER_RADIUS))
             .bg(paint(Role::AccentSoft))
             .border_color(paint(LINE))
             .child(
                 div()
-                    .p_2()
-                    .rounded(px(6.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(px(64.0))
+                    .h(px(40.0))
+                    .flex_shrink_0()
+                    .rounded(px(nexa_appearance::radius::SM))
                     .bg(paint(Role::SurfaceRaised))
-                    .text_color(paint(Role::Accent))
+                    .text_color(paint(Role::Muted))
                     .child(
                         icon(if category == 3 {
                             "video"
@@ -167,7 +153,7 @@ impl Gallery {
                         } else {
                             "image"
                         })
-                        .size(px(22.0)),
+                        .size(px(20.0)),
                     ),
             )
             .child(
@@ -177,10 +163,11 @@ impl Gallery {
                     .overflow_hidden()
                     .flex()
                     .flex_col()
-                    .gap_1()
                     .child(
                         div()
-                            .font_weight(FontWeight::BOLD)
+                            .text_size(px(nexa_appearance::text::BODY))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .truncate()
                             .child(filename.to_owned()),
                     )
                     .child(
@@ -190,18 +177,17 @@ impl Gallery {
                             PATHS[category]
                         })
                         .text_size(px(nexa_appearance::text::CAPTION))
-                        .line_height(px(14.0))
+                        .line_height(px(16.0))
                         .truncate(),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(nexa_appearance::text::CAPTION))
-                            .line_height(px(14.0))
-                            .text_color(paint(Role::Warning))
-                            .child(nexa_util::i18n::text(REASONS[category])),
                     ),
             )
-            .child(icon("arrow").size(px(16.0)))
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .text_size(px(nexa_appearance::text::SMALL))
+                    .text_color(paint(Role::Warning))
+                    .child(nexa_util::i18n::text(REASONS[category])),
+            )
             .on_click(cx.listener(|_, _, _, cx| cx.notify()));
         let footer = div()
             .flex()
@@ -266,7 +252,7 @@ impl Gallery {
             .flex()
             .flex_wrap()
             .gap(px(8.0))
-            .children((0..4).map(|index| {
+            .children(TAB_ORDER.into_iter().map(|index| {
                 category_chip(
                     index,
                     category == index,
@@ -283,7 +269,6 @@ impl Gallery {
             .flex_col()
             .flex_1()
             .overflow_hidden()
-            .child(heading)
             .child(
                 div()
                     .flex_1()

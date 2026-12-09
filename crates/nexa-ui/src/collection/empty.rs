@@ -100,8 +100,7 @@ impl Gallery {
         let filtered = !self.collection_query().trim().is_empty()
             || self.videos_only
             || self.images_only
-            || self.tagged_only
-            || self.hide_untagged;
+            || self.untagged_filter_active();
         if filtered {
             return self.search_empty_state(cx);
         }

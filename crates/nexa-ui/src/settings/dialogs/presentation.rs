@@ -75,7 +75,11 @@ impl Gallery {
             .child(
                 controls::primary(action("update-confirm-install", "", Some("download")))
                     .with_focus(&workflow.install)
-                    .child(nexa_util::i18n::text("Обновить"))
+                    .child(if nexa_util::i18n::english() {
+                        "Update"
+                    } else {
+                        "Обновить"
+                    })
                     .on_click(
                         cx.listener(|this, _, window, cx| this.settings_install_update(window, cx)),
                     ),

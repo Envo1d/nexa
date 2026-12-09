@@ -630,11 +630,11 @@ impl Gallery {
         let favorite = action("selection-favorite", "heart", "В избранное")
             .on_click(cx.listener(|this, _, _, cx| this.toggle_selection_favorite(cx)));
 
-        let distribute_label = if nexa_util::i18n::english() {
-            format!("Distribute {count} files")
-        } else {
-            format!("Распределить файлы: {count}")
-        };
+        let distribute_label = format!(
+            "{} {}",
+            nexa_util::i18n::text("Распределить"),
+            nexa_util::i18n::files(count)
+        );
 
         Some(
             div()

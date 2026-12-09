@@ -1,7 +1,7 @@
 use gpui::{Context, Div, FontWeight, ObjectFit, Window, div, img, prelude::*, px, relative};
 use nexa_appearance::{Role, clear, paint};
 
-use super::{Action, Version};
+use super::{Action, Pair, Version};
 use crate::{ACCENT, BACKGROUND, Gallery, LINE, MUTED, SURFACE, TEXT, button, motion, shell::icon};
 
 const EXPLANATION: &str = "Поиск среди проиндексированных файлов Main и Stage. Точные совпадения проверяются по SHA-256, похожие изображения — по превью. Файлы и метаданные сохраняются независимо до выбранного вами действия.";
@@ -64,7 +64,7 @@ fn action(
 impl Gallery {
     pub(super) fn duplicates_header(&self) -> Div {
         crate::controls::page_head(
-            nexa_util::i18n::text("Поиск дублей по содержимому"),
+            nexa_util::i18n::text("Дубликаты"),
             self.duplicates.storage_note(),
             div(),
         )
@@ -255,6 +255,7 @@ impl Gallery {
         controls.child(
             div()
                 .flex()
+                .items_center()
                 .gap(px(8.0))
                 .children([true, false].into_iter().map(|exact| {
                     crate::controls::chip(
@@ -279,8 +280,44 @@ impl Gallery {
                         this.duplicates.select_mode(exact);
                         cx.notify();
                     }))
-                })),
+                }))
+                .child(div().flex_1())
+                .child({
+                    let (viewed, total) = state.viewed_progress();
+
+                    muted(
+                        nexa_util::i18n::text("Проверено пар: {viewed} из {total}")
+                            .replace("{viewed}", &viewed.to_string())
+                            .replace("{total}", &total.to_string()),
+                    )
+                    .text_size(px(nexa_appearance::text::SMALL))
+                }),
         )
+    }
+
+    /// A 48x36 preview of one version for the pair list.
+    fn pair_thumbnail(&self, version: &Version) -> Div {
+        div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(px(48.0))
+            .h(px(36.0))
+            .flex_shrink_0()
+            .rounded(px(nexa_appearance::radius::SM))
+            .overflow_hidden()
+            .bg(paint(Role::SurfaceRaised))
+            .text_color(paint(MUTED))
+            .when(self.show_previews, |view| {
+                view.child(
+                    img(version.entry.path.clone())
+                        .size_full()
+                        .object_fit(ObjectFit::Cover),
+                )
+            })
+            .when(!self.show_previews, |view| {
+                view.child(icon("image").size(px(16.0)))
+            })
     }
 
     pub(super) fn duplicates_body(&self, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -347,11 +384,10 @@ impl Gallery {
                 button(("duplicate-pair", id), "")
                     .w_full()
                     .flex()
-                    .flex_col()
-                    .items_start()
-                    .gap(px(6.0))
-                    .p(px(12.0))
-                    .mb(px(4.0))
+                    .items_center()
+                    .gap(px(10.0))
+                    .h(px(60.0))
+                    .px(px(12.0))
                     .rounded(px(nexa_appearance::radius::MD))
                     .text_size(px(13.0))
                     .keyboard_focus(true)
@@ -377,58 +413,44 @@ impl Gallery {
                                     .bg(paint(ACCENT)),
                             )
                     })
+                    .child(self.pair_thumbnail(&pair.versions[0]))
+                    .child(self.pair_thumbnail(&pair.versions[1]))
                     .child(
                         div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
                             .flex()
-                            .items_center()
-                            .gap(px(6.0))
-                            .text_size(px(nexa_appearance::text::CAPTION))
-                            .mb(px(2.0))
-                            .text_color(paint(Role::TextAccent))
-                            .child(icon(if pair.exact { "copy" } else { "image" }).size(px(14.0)))
-                            .child(nexa_util::i18n::text(if pair.versions[0].main {
-                                "Библиотека"
-                            } else {
-                                "Входящие"
-                            }))
-                            .child(icon("arrow").size(px(12.0)))
-                            .child(nexa_util::i18n::text(if pair.versions[1].main {
-                                "Библиотека"
-                            } else {
-                                "Входящие"
-                            })),
-                    )
-                    .child(
-                        div()
-                            .font_weight(FontWeight::BOLD)
-                            .child(pair.versions[0].entry.details.filename.clone()),
-                    )
-                    .child(
-                        muted(pair.versions[1].entry.details.filename.clone()).text_size(px(12.0)),
-                    )
-                    .child(
-                        div()
-                            .w_full()
-                            .border_t_1()
-                            .border_color(paint(LINE))
-                            .pt(px(8.0))
-                            .text_size(px(nexa_appearance::text::CAPTION))
-                            .text_color(paint(MUTED))
-                            .child(if pair.exact {
-                                nexa_util::i18n::text("Точные совпадения").into()
-                            } else {
-                                if nexa_util::i18n::english() {
-                                    format!("Similar images · Hash distance: {}/63", pair.distance)
-                                } else {
-                                    format!(
-                                        "Похожие изображения · Расстояние хешей: {}/63",
-                                        pair.distance
-                                    )
-                                }
-                            }),
+                            .flex_col()
+                            .child(
+                                div()
+                                    .text_size(px(nexa_appearance::text::SMALL))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .truncate()
+                                    .child(pair.versions[0].entry.details.filename.clone()),
+                            )
+                            .child(
+                                muted(format!(
+                                    "{} · {}",
+                                    nexa_util::i18n::text(if pair.versions[0].main {
+                                        "Библиотека"
+                                    } else {
+                                        "Входящие"
+                                    }),
+                                    nexa_util::i18n::text(if pair.versions[1].main {
+                                        "Библиотека"
+                                    } else {
+                                        "Входящие"
+                                    })
+                                ))
+                                .text_size(px(nexa_appearance::text::CAPTION))
+                                .line_height(px(16.0))
+                                .truncate(),
+                            ),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.duplicates.selected = Some(id);
+                        this.duplicates.viewed.insert(id);
                         this.duplicates.confirmation = None;
                         this.duplicates
                             .comparison_scroll
@@ -507,16 +529,8 @@ impl Gallery {
                     }))
                 }));
             let body = comparison
-                .child(div().flex().items_start().gap(px(10.0)).px(px(14.0)).py(px(12.0)).mb(px(16.0)).rounded(px(10.0)).border_1().border_color(paint(LINE)).bg(paint(SURFACE))
-                    .child(icon(if pair.exact { "circle-check" } else { "info" }).size(px(18.0)).mt(px(1.0)).flex_shrink_0().text_color(paint(Role::TextAccent)))
-                    .child(muted(if pair.exact {
-                        nexa_util::i18n::text("Одинаковое содержимое по SHA-256. Каждая дополнительная копия сравнивается с первой в группе. Перед удалением проверьте метаданные.")
-                    } else {
-                        nexa_util::i18n::text("Приблизительное визуальное совпадение, включая возможные версии арта. Это не оценка достоверности. Кадрирование, повороты и значительные правки могут не распознаться; возможны ложные совпадения.")
-                    }).text_size(px(12.0)).flex_1()))
-                .child(div().flex().gap(px(20.0)).mb(px(20.0)).when(compact, |view| view.flex_col())
-                    .children(pair.versions.iter().enumerate().map(|(side, version)| self.duplicate_version(version, side, compact, window, cx))))
-                ;
+                .p(px(0.0))
+                .child(self.duplicate_compare(pair, compact, cx));
             (body, Some(footer))
         } else {
             (comparison.child(
@@ -600,167 +614,191 @@ impl Gallery {
             )
     }
 
-    fn duplicate_version(
-        &self,
-        version: &Version,
-        side: usize,
-        compact: bool,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let entry = &version.entry;
-        let enabled = !self.duplicates.running;
-        let (width, height) = entry.details.resolution.unwrap_or_default();
-        let dimension = |value: u32| {
-            if value == 0 {
-                "—".to_owned()
-            } else {
-                value.to_string()
-            }
+    /// Board comparison: banner, two previews with source chips, then one
+    /// three-column row per field with differing values emphasized.
+    fn duplicate_compare(&self, pair: &Pair, compact: bool, cx: &mut Context<Self>) -> Div {
+        let [first, second] = &pair.versions;
+        let dash = || "—".to_owned();
+        let meta = |entry: &nexa_catalog::catalog::Entry| {
+            vec![
+                (
+                    nexa_util::i18n::text("Автор"),
+                    entry.details.artist.clone().unwrap_or_else(dash),
+                ),
+                (
+                    nexa_util::i18n::text("Произведение"),
+                    if entry.details.copyrights.is_empty() {
+                        dash()
+                    } else {
+                        entry.details.copyrights.join(", ")
+                    },
+                ),
+                (
+                    nexa_util::i18n::text("Персонажи"),
+                    if entry.characters.is_empty() {
+                        dash()
+                    } else {
+                        entry.characters.clone()
+                    },
+                ),
+                (
+                    nexa_util::i18n::text("Теги"),
+                    if entry.tags.is_empty() {
+                        dash()
+                    } else {
+                        entry.tags.join(", ")
+                    },
+                ),
+                (
+                    nexa_util::i18n::text("Название видео"),
+                    if entry.video {
+                        entry.title.clone()
+                    } else {
+                        dash()
+                    },
+                ),
+                (
+                    nexa_util::i18n::text("Путь"),
+                    entry.path.display().to_string(),
+                ),
+            ]
         };
-        let (width, height) = (dimension(width), dimension(height));
-        let size = entry
-            .details
-            .size
-            .map(crate::details::format_size)
-            .unwrap_or_else(|| nexa_util::i18n::text("Недоступно").into());
-        let extension = entry.extension.to_uppercase();
-        let fields = [
-            (
-                nexa_util::i18n::text("Автор"),
-                entry.details.artist.clone().unwrap_or_else(|| "—".into()),
-            ),
-            (
-                nexa_util::i18n::text("Произведение"),
-                entry.details.copyrights.join(", "),
-            ),
-            (nexa_util::i18n::text("Персонажи"), entry.characters.clone()),
-            (nexa_util::i18n::text("Теги"), entry.tags.join(", ")),
-            (
-                nexa_util::i18n::text("Название видео"),
-                if entry.video {
-                    entry.title.clone()
-                } else {
-                    "—".into()
-                },
-            ),
-            (
-                nexa_util::i18n::text("Путь"),
-                entry.path.display().to_string(),
-            ),
-        ];
-        div()
+        let technical = |entry: &nexa_catalog::catalog::Entry| {
+            crate::details::technical_facts(entry)
+                .into_iter()
+                .map(|(label, value)| (nexa_util::i18n::text(label), value))
+                .collect::<Vec<_>>()
+        };
+        let mut rows = meta(&first.entry)
+            .into_iter()
+            .zip(meta(&second.entry))
+            .collect::<Vec<_>>();
+        rows.extend(
+            technical(&first.entry)
+                .into_iter()
+                .zip(technical(&second.entry)),
+        );
+        let banner = div()
             .flex()
-            .flex_col()
-            .when(!compact, |view| view.flex_1())
-            .min_w_0()
-            .p(px(16.0))
-            .rounded(px(12.0))
-            .border_1()
+            .items_center()
+            .gap_2()
+            .px(px(16.0))
+            .py(px(10.0))
+            .border_b_1()
             .border_color(paint(LINE))
-            .bg(paint(SURFACE))
+            .text_size(px(nexa_appearance::text::SMALL))
             .child(
+                icon(if pair.exact { "circle-check" } else { "info" })
+                    .size(px(16.0))
+                    .flex_shrink_0()
+                    .text_color(paint(if pair.exact { Role::Success } else { Role::Info })),
+            )
+            .child(div().flex_1().min_w_0().child(if pair.exact {
+                nexa_util::i18n::text(
+                    "Содержимое совпадает полностью (SHA-256). Отличаются только имя и сведения.",
+                )
+            } else {
+                nexa_util::i18n::text(
+                    "Приблизительное визуальное совпадение. Кадрирование, повороты и значительные правки могут не распознаться; возможны ложные совпадения.",
+                )
+            }));
+        let previews = div()
+            .flex()
+            .gap(px(12.0))
+            .px(px(16.0))
+            .pt(px(16.0))
+            .pb(px(12.0))
+            .children(pair.versions.iter().enumerate().map(|(side, version)| {
+                let entry = &version.entry;
                 div()
+                    .flex_1()
+                    .min_w_0()
                     .flex()
-                    .items_center()
-                    .justify_between()
+                    .flex_col()
                     .gap_2()
                     .child(
-                        div()
-                            .text_size(px(12.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(if version.main {
-                                nexa_util::i18n::text("Библиотека")
-                            } else {
-                                nexa_util::i18n::text("Входящие")
+                        motion::button(("duplicate-open", side as u64))
+                            .h(px(if compact { 120.0 } else { 176.0 }))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.open_duplicate_version(side, window, cx)
+                            }))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(nexa_appearance::radius::MD))
+                            .overflow_hidden()
+                            .bg(paint(BACKGROUND))
+                            .text_color(paint(MUTED))
+                            .when(self.show_previews, |view| {
+                                view.child(
+                                    img(entry.path.clone())
+                                        .size_full()
+                                        .object_fit(ObjectFit::Contain),
+                                )
+                            })
+                            .when(!self.show_previews, |view| {
+                                view.child(icon("image").size(px(32.0)))
                             }),
                     )
                     .child(
                         div()
-                            .px(px(6.0))
-                            .py(px(3.0))
-                            .rounded(px(5.0))
-                            .border_1()
-                            .border_color(paint(Role::LineStrong))
-                            .text_size(px(nexa_appearance::text::CAPTION))
-                            .text_color(paint(MUTED))
-                            .child(extension.clone()),
-                    ),
-            )
-            .child(
-                div()
-                    .h(px(
-                        (f32::from(window.viewport_size().height) * 0.23).clamp(170.0, 280.0)
-                    ))
-                    .my(px(12.0))
-                    .rounded(px(8.0))
-                    .overflow_hidden()
-                    .bg(paint(BACKGROUND))
-                    .when(self.show_previews, |view| {
-                        view.child(
-                            img(entry.path.clone())
-                                .size_full()
-                                .object_fit(ObjectFit::Contain),
-                        )
-                    })
-                    .when(!self.show_previews, |view| {
-                        view.flex()
-                            .items_center()
-                            .justify_center()
-                            .child(icon("image").size(px(32.0)))
-                    }),
-            )
-            .child(
-                div()
-                    .font_weight(FontWeight::BOLD)
-                    .child(entry.details.filename.clone()),
-            )
-            .child(
-                div()
-                    .pb(px(12.0))
-                    .mb(px(13.0))
-                    .border_b_1()
-                    .border_color(paint(LINE))
-                    .text_size(px(nexa_appearance::text::CAPTION))
-                    .line_height(px(17.6))
-                    .text_color(paint(Role::TextAccent))
-                    .child(format!("{width} × {height} · {size} · {extension}")),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.0))
-                    .text_size(px(12.0))
-                    .children(fields.into_iter().map(|(label, value)| {
-                        div()
                             .flex()
-                            .gap(px(12.0))
-                            .min_w_0()
-                            .child(muted(label).w(px(80.0)).flex_shrink_0())
-                            .child(div().flex_1().min_w_0().child(if value.is_empty() {
-                                "—".into()
-                            } else {
-                                value
-                            }))
-                    })),
-            )
-            .child(
-                div().flex().flex_wrap().gap(px(10.0)).mt(px(16.0)).child(
-                    action(
-                        ("duplicate-open", side),
-                        nexa_util::i18n::text("Открыть оригинал"),
-                        "arrow",
-                        enabled,
-                        false,
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                crate::controls::chip(("duplicate-source", side as u64), true)
+                                    .child(
+                                        icon(if version.main { "folder" } else { "inbox" })
+                                            .size(px(14.0)),
+                                    )
+                                    .child(nexa_util::i18n::text(if version.main {
+                                        "Библиотека"
+                                    } else {
+                                        "Входящие"
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(nexa_appearance::text::SMALL))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(entry.details.filename.clone()),
+                            ),
                     )
-                    .text_size(px(nexa_appearance::text::CAPTION))
-                    .flex_1()
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.open_duplicate_version(side, window, cx)
-                    })),
-                ),
-            )
+            }));
+        let table = rows.into_iter().map(|((label, left), (_, right))| {
+            let differs = left != right;
+            div()
+                .flex()
+                .gap(px(12.0))
+                .px(px(16.0))
+                .py(px(4.0))
+                .text_size(px(nexa_appearance::text::SMALL))
+                .when(differs, |view| {
+                    view.bg(paint(Role::AccentSoft))
+                        .font_weight(FontWeight::SEMIBOLD)
+                })
+                .child(div().flex_1().min_w_0().text_right().child(left))
+                .child(
+                    div()
+                        .w(px(128.0))
+                        .flex_shrink_0()
+                        .text_center()
+                        .font_weight(FontWeight::NORMAL)
+                        .text_color(paint(MUTED))
+                        .child(label),
+                )
+                .child(div().flex_1().min_w_0().child(right))
+        });
+
+        div()
+            .flex()
+            .flex_col()
+            .child(banner)
+            .child(previews)
+            .children(table)
     }
 
     fn duplicate_confirmation(&self, action_kind: Action, cx: &mut Context<Self>) -> Div {
@@ -787,9 +825,7 @@ impl Gallery {
             }
         } else {
             match action_kind {
-                Action::Delete(_) => {
-                    nexa_util::i18n::text("Удалить файлы: {count}?").replace("{count}", "1")
-                }
+                Action::Delete(_) => nexa_util::i18n::text("Удалить файл?").to_owned(),
                 Action::Replace => nexa_util::i18n::text(
                     "Заменить версию Main версией Stage? Файл Main будет заменён на диске.",
                 )

@@ -398,6 +398,12 @@ impl Gallery {
         workflow.update_percent = None;
         workflow.update = Update::Checking;
 
+        #[cfg(debug_assertions)]
+        if let Some(simulated) = simulated_update_feed() {
+            self.settings_simulate_update(simulated, cx);
+            return;
+        }
+
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
@@ -421,6 +427,73 @@ impl Gallery {
                     }
                     Ok(None) => workflow.update = Update::Latest,
                     Err(error) => workflow.update = Update::Failed(error),
+                }
+
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Debug builds only: plays a canned check result so every Updates state
+    /// can be inspected without a feed. Nothing is downloaded and the real
+    /// updater is not called.
+    #[cfg(debug_assertions)]
+    fn settings_simulate_update(&mut self, simulated: &'static str, cx: &mut Context<Self>) {
+        tracing::warn!(
+            operation = "update_check",
+            simulated,
+            "Update check answered by the debug simulation"
+        );
+
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(1500))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let workflow = &mut this.settings.workflow;
+                workflow.update_busy = false;
+
+                match simulated {
+                    "available" | "available-notes" | "available-long" => {
+                        let version = "9.9.9".to_owned();
+                        let mut notes = "## New
+- The app remembers playback settings
+- **Ctrl+A** and `Ctrl+D` work in Incoming
+
+## Improvements
+- Distribution fits on one screen
+- Logs are rotated
+
+## Fixes
+- Hints during distribution
+- Library placeholders".to_owned();
+
+                        if simulated == "available-long" {
+                            for index in 0..40 {
+                                notes.push_str(&format!(
+                                    "
+- Long note {index}: a deliberately long line that must wrap inside the release notes card without being clipped or pushing the install button out of view"
+                                ));
+                            }
+                        }
+
+                        let notes = (simulated != "available").then_some(notes);
+                        workflow.update_available = Some((version.clone(), notes));
+                        workflow.update = Update::Available(version);
+                    }
+                    "latest" => workflow.update = Update::Latest,
+                    "nonpackage" => {
+                        workflow.update = Update::Failed(
+                            "Install the new Nexa Setup from GitHub Releases once to enable package updates. Development and old NSIS installations cannot use this updater.".into(),
+                        )
+                    }
+                    "checking" => {
+                        workflow.update_busy = true;
+                        workflow.update = Update::Checking;
+                    }
+                    _ => workflow.update = Update::Failed("Simulated feed error".into()),
                 }
 
                 cx.notify();
@@ -573,5 +646,21 @@ impl Gallery {
         })
         .detach();
         cx.notify();
+    }
+}
+
+/// `NEXA_DEV_UPDATE_STATE` (available, latest, nonpackage, checking, error)
+/// selects a simulated update check. Compiled out of release builds.
+#[cfg(debug_assertions)]
+fn simulated_update_feed() -> Option<&'static str> {
+    match std::env::var("NEXA_DEV_UPDATE_STATE").ok()?.as_str() {
+        "available" => Some("available"),
+        "available-notes" => Some("available-notes"),
+        "available-long" => Some("available-long"),
+        "latest" => Some("latest"),
+        "nonpackage" => Some("nonpackage"),
+        "checking" => Some("checking"),
+        "error" => Some("error"),
+        _ => None,
     }
 }

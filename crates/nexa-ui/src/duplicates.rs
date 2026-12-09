@@ -113,6 +113,8 @@ pub(super) struct Duplicates {
     rejected: BTreeSet<usize>,
     last_rejected: Option<usize>,
     removed: BTreeSet<usize>,
+    /// Pairs opened for comparison during this session.
+    viewed: BTreeSet<usize>,
     processed: usize,
     running: bool,
     stopped: bool,
@@ -135,6 +137,7 @@ impl Duplicates {
             rejected: BTreeSet::new(),
             last_rejected: None,
             removed: BTreeSet::new(),
+            viewed: BTreeSet::new(),
             processed: 0,
             running: false,
             stopped: false,
@@ -163,6 +166,19 @@ impl Duplicates {
             .iter()
             .filter(|pair| pair.exact == exact && self.available(pair))
             .count()
+    }
+
+    /// Pairs opened for comparison and the total of available pairs.
+    fn viewed_progress(&self) -> (usize, usize) {
+        let available = self.pairs.iter().filter(|pair| self.available(pair));
+        let (viewed, total) = available.fold((0, 0), |(viewed, total), pair| {
+            (
+                viewed + usize::from(self.viewed.contains(&pair.id)),
+                total + 1,
+            )
+        });
+
+        (viewed, total)
     }
 
     fn selected_pair(&self) -> Option<&Pair> {
@@ -592,7 +608,12 @@ impl Gallery {
         }
     }
 
-    fn open_duplicate_version(&mut self, side: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_duplicate_version(
+        &mut self,
+        side: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.duplicates.running {
             return;
         }
