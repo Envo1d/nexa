@@ -1,6 +1,7 @@
 // Reference Settings translations from src/i18n/ru.json.
 pub(super) fn text(key: &str) -> &'static str {
     match key {
+        "settingsTitle" => nexa_util::i18n::text("Настройки"),
         "appearance" => nexa_util::i18n::text("Внешний вид"),
         "appearanceDescription" => nexa_util::i18n::text("Настройте рабочее пространство."),
         "applicationLogs" => nexa_util::i18n::text("Журналы приложения"),

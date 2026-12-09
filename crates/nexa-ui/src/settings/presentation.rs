@@ -8,6 +8,15 @@ use super::{
 };
 use crate::controls;
 
+const SECTION_LINKS: [&str; 6] = [
+    "settings-section-0",
+    "settings-section-1",
+    "settings-section-2",
+    "settings-section-3",
+    "settings-section-4",
+    "settings-section-5",
+];
+
 /// A muted 13 px line.
 pub(super) fn small(value: impl Into<String>) -> Div {
     div()
@@ -248,50 +257,76 @@ impl Gallery {
             .child(body)
     }
 
+    /// The sidebar shown while Settings is open: a back control, the section
+    /// list and the application version, as drawn on the Settings board.
+    pub(crate) fn settings_navigation(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let active = self.settings.section.min(SECTIONS.len() - 1);
+        let width = crate::layout::sidebar_width(f32::from(window.viewport_size().width));
+        let back = motion::button("settings-back")
+            .keyboard_focus(true)
+            .flex()
+            .items_center()
+            .w_full()
+            .h(px(40.0))
+            .flex_shrink_0()
+            .px(px(12.0))
+            .mb(px(8.0))
+            .gap(px(10.0))
+            .rounded(px(radius::MD))
+            .text_size(px(nexa_appearance::text::TITLE))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(paint(TEXT))
+            .cursor_pointer()
+            .hover_colors(Some(paint(Role::SurfaceHover).into()), None, None)
+            .child(icon("arrow-left").size(px(18.0)).text_color(paint(MUTED)))
+            .child(text("settingsTitle"))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.switch_workspace(false, window, cx);
+                this.favorites_only = false;
+                this.refilter(true, cx);
+            }));
+        let mut navigation = div()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .w(px(width))
+            .flex_shrink_0()
+            .pr(px(8.0))
+            .pb(px(12.0))
+            .gap(px(4.0))
+            .child(back);
+
+        for (index, (name, glyph, _)) in SECTIONS.iter().copied().enumerate() {
+            navigation = navigation.child(
+                crate::shell::navigation_button(
+                    SECTION_LINKS[index],
+                    text(name),
+                    glyph,
+                    active == index,
+                    None,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.section = index;
+                    cx.notify();
+                })),
+            );
+        }
+
+        navigation.child(div().flex_1()).child(
+            div()
+                .px(px(12.0))
+                .pb(px(8.0))
+                .text_size(px(nexa_appearance::text::CAPTION))
+                .text_color(paint(MUTED))
+                .child(format!("Nexa {}", self.app_version)),
+        )
+    }
+
     pub(crate) fn settings_workspace(&self, _: &Window, cx: &mut Context<Self>) -> Div {
         let active = self.settings.section.min(SECTIONS.len() - 1);
         let locked = self.dialog_open;
         let dirty = self.settings_dirty(cx);
         let (title, _, description) = SECTIONS[active];
-        let mut navigation = div()
-            .w(px(200.0))
-            .h_full()
-            .flex_shrink_0()
-            .flex()
-            .flex_col()
-            .gap(px(4.0))
-            .p(px(12.0))
-            .border_l_1()
-            .border_r_1()
-            .border_color(paint(LINE));
-
-        for (index, (name, _, _)) in SECTIONS.iter().copied().enumerate() {
-            let current = active == index;
-
-            navigation = navigation.child(
-                motion::button(("settings-section-link", index))
-                    .keyboard_focus(true)
-                    .flex()
-                    .items_center()
-                    .h(px(32.0))
-                    .px(px(12.0))
-                    .rounded(px(radius::MD))
-                    .text_size(px(nexa_appearance::text::SMALL))
-                    .text_color(paint(if current { TEXT } else { MUTED }))
-                    .cursor_pointer()
-                    .hover_colors(Some(paint(Role::SurfaceRaised).into()), None, None)
-                    .when(current, |view| {
-                        view.bg(paint(Role::SurfaceHover))
-                            .font_weight(FontWeight::SEMIBOLD)
-                    })
-                    .child(text(name))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.settings.section = index;
-                        cx.notify();
-                    })),
-            );
-        }
-
         let mut page = div()
             .w(px(720.0))
             .max_w_full()
@@ -374,7 +409,6 @@ impl Gallery {
             .flex_1()
             .min_w_0()
             .min_h_0()
-            .child(navigation)
             .child(
                 div()
                     .flex_1()
