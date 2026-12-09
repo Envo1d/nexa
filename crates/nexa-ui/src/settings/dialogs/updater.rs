@@ -129,7 +129,7 @@ impl Render for UpdateWindow {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .when(lit, |item| item.text_color(paint(Role::TextAccent)))
+                    .when(lit, |item| item.text_color(paint(Role::Text)))
                     .child(
                         div()
                             .size(px(20.))
@@ -138,7 +138,19 @@ impl Render for UpdateWindow {
                             .justify_center()
                             .rounded_full()
                             .border_1()
-                            .border_color(paint(if lit { Role::TextAccent } else { Role::Subtle }))
+                            .border_color(if lit {
+                                nexa_appearance::clear()
+                            } else {
+                                paint(Role::LineStrong)
+                            })
+                            .when(lit, |dot| {
+                                dot.bg(gpui::linear_gradient(
+                                    140.,
+                                    gpui::linear_color_stop(paint(Role::AccentFill), 0.),
+                                    gpui::linear_color_stop(paint(Role::AccentEnd), 1.),
+                                ))
+                                .text_color(paint(Role::OnAccent))
+                            })
                             .text_size(px(nexa_appearance::text::CAPTION))
                             .child(if index < step {
                                 icon("check").size(px(12.)).into_any_element()
@@ -158,7 +170,7 @@ impl Render for UpdateWindow {
             .pb(px(24.))
             .border_1()
             .border_color(paint(LINE))
-            .bg(paint(Role::Shell))
+            .bg(paint(Role::Surface))
             .text_color(paint(TEXT))
             .font_family("Segoe UI")
             .text_center()
@@ -229,7 +241,7 @@ impl Render for UpdateWindow {
             )
             .child(
                 div()
-                    .text_size(px(24.))
+                    .text_size(px(nexa_appearance::text::HEADING))
                     .font_weight(FontWeight::SEMIBOLD)
                     .mb(px(8.))
                     .child(nexa_util::i18n::text(title)),
@@ -237,29 +249,29 @@ impl Render for UpdateWindow {
             .child(
                 div()
                     .min_h(px(38.))
-                    .text_size(px(12.))
-                    .line_height(relative(1.6))
+                    .text_size(px(nexa_appearance::text::SMALL))
+                    .line_height(relative(1.5))
                     .text_color(paint(MUTED))
                     .child(snapshot.message),
             )
             .when(!failed, |view| {
                 view.child(
                     div()
-                        .h(px(4.))
+                        .h(px(6.))
                         .mt(px(24.))
                         .mb(px(16.))
-                        .rounded(px(4.))
+                        .rounded_full()
                         .overflow_hidden()
-                        .bg(paint(Role::SurfacePressed))
+                        .bg(paint(Role::SurfaceAlt))
                         .child(
                             div()
                                 .h_full()
                                 .w(relative(0.38))
-                                .rounded(px(4.))
+                                .rounded_full()
                                 .bg(gpui::linear_gradient(
-                                    90.,
-                                    gpui::linear_color_stop(tint(Role::Accent, 0x00), 0.),
-                                    gpui::linear_color_stop(paint(Role::Accent), 0.5),
+                                    140.,
+                                    gpui::linear_color_stop(paint(Role::AccentFill), 0.),
+                                    gpui::linear_color_stop(paint(Role::AccentEnd), 1.),
                                 ))
                                 .with_animation(
                                     "update-sweep",
@@ -279,27 +291,26 @@ impl Render for UpdateWindow {
             })
             .when(failed, |view| {
                 view.child(
-                    div().flex().justify_center().child(
-                        motion::button("close-updater-button")
-                            .keyboard_focus(true)
+                    div()
+                        .flex()
+                        .justify_center()
+                        .gap(px(8.))
+                        .mt(px(24.))
+                        .child(
+                            crate::controls::button("open-updater-logs", "")
+                                .child(icon("folder").size(px(16.)))
+                                .child(nexa_util::i18n::text("Открыть журналы"))
+                                .on_click(cx.listener(open_logs)),
+                        )
+                        .child(
+                            crate::controls::primary(crate::controls::button(
+                                "close-updater-button",
+                                "",
+                            ))
                             .min_w(px(112.))
-                            .min_h(px(36.))
-                            .mt(px(24.))
-                            .px(px(16.))
-                            .py(px(8.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .border_1()
-                            .border_color(paint(Role::LineStrong))
-                            .rounded(px(8.))
-                            .bg(paint(Role::SurfaceRaised))
-                            .hover_colors(Some(paint(Role::SurfaceHover).into()), None, None)
-                            .text_size(px(12.))
-                            .cursor_pointer()
                             .child(nexa_util::i18n::text("Закрыть"))
                             .on_click(cx.listener(close_window)),
-                    ),
+                        ),
                 )
             })
     }
@@ -316,4 +327,27 @@ fn close_window(
         window.remove_window();
         cx.quit();
     }
+}
+
+/// Opens the logs folder of this build's storage mode in the Shell.
+fn open_logs(
+    _: &mut UpdateWindow,
+    _: &gpui::ClickEvent,
+    _: &mut Window,
+    _: &mut Context<UpdateWindow>,
+) {
+    let mode = nexa_platform::config::Mode::from_build();
+    // The Shell needs a single-threaded apartment, which this callback is not.
+    std::thread::spawn(move || {
+        let opened = nexa_platform::config::Paths::resolve(mode)
+            .and_then(|paths| nexa_platform::config::open_directory(&paths.logs));
+        match opened {
+            Ok(()) => tracing::info!(operation = "updater_open_logs", "Logs folder opened"),
+            Err(error) => tracing::warn!(
+                operation = "updater_open_logs",
+                reason = %error,
+                "Logs folder could not be opened"
+            ),
+        }
+    });
 }

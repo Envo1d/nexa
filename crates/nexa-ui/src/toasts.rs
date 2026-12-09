@@ -319,8 +319,8 @@ impl Gallery {
         div()
             .id("notification-stack")
             .absolute()
-            .bottom(px(22.0))
-            .right(px(22.0))
+            .bottom(px(16.0))
+            .right(px(16.0))
             .w(px(TOAST_WIDTH))
             .flex()
             .flex_col()
@@ -337,16 +337,16 @@ impl Gallery {
             .children(self.toasts.items.iter().map(|toast| {
                 let id = toast.id;
                 let (name, color) = match toast.kind {
-                    ToastKind::Info => ("info", Role::TextAccent),
-                    ToastKind::Success => ("check-circle", Role::CharacterText),
-                    ToastKind::Error => ("warning", Role::Danger),
-                    ToastKind::Update => ("download", Role::TextAccent),
+                    ToastKind::Info => ("info", Role::Accent),
+                    ToastKind::Success => ("circle-check", Role::Success),
+                    ToastKind::Error => ("circle-x", Role::Danger),
+                    ToastKind::Update => ("download", Role::Accent),
                 };
                 let group: SharedString = format!("toast-{id}").into();
 
                 toast_card(("toast", id as usize))
                     .group(group.clone())
-                    .child(icon(name).size(px(18.0)).text_color(paint(color)))
+                    .child(mark(icon(name).size(px(18.0)).text_color(paint(color))))
                     .child(toast_content(&toast.message, toast.description.clone()))
                     .children(toast.action.map(|action| {
                         toast_action(("toast-action", id as usize), action.label()).on_click(
@@ -433,7 +433,7 @@ impl Gallery {
         };
 
         toast_card("toast-indexing")
-            .child(spinner("indexing-spinner", Role::TextAccent))
+            .child(mark(spinner("indexing-spinner", Role::Accent)))
             .child(
                 toast_content(nexa_util::i18n::text("Индексация файлов"), Some(message))
                     .child(description(counts))
@@ -475,14 +475,14 @@ impl Gallery {
         });
 
         toast_card("toast-disk-sync")
-            .child(if failed {
-                icon("warning")
+            .child(mark(if failed {
+                icon("circle-x")
                     .size(px(18.0))
                     .text_color(paint(Role::Danger))
                     .into_any_element()
             } else {
-                spinner("disk-sync-spinner", Role::TextAccent).into_any_element()
-            })
+                spinner("disk-sync-spinner", Role::Accent).into_any_element()
+            }))
             .child(
                 toast_content(
                     nexa_util::i18n::text(if failed {
@@ -516,7 +516,8 @@ fn toast_card(id: impl Into<gpui::ElementId>) -> Stateful<Div> {
         .flex_shrink_0()
         .gap(px(12.0))
         .w_full()
-        .p(px(16.0))
+        .px(px(14.0))
+        .py(px(12.0))
         .border_1()
         .border_color(paint(Role::LineStrong))
         .rounded(px(12.0))
@@ -536,6 +537,21 @@ fn toast_card(id: impl Into<gpui::ElementId>) -> Stateful<Div> {
         .occlude()
 }
 
+/// Square glyph holder at the start of a toast.
+fn mark(glyph: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .size(px(32.0))
+        .rounded(px(nexa_appearance::radius::MD))
+        .border_1()
+        .border_color(paint(Role::Line))
+        .bg(paint(Role::Surface))
+        .child(glyph)
+}
+
 /// `.toast-content` with `.toast-title` and an optional `.toast-description`.
 fn toast_content(title: &str, detail: Option<String>) -> Div {
     div()
@@ -543,7 +559,7 @@ fn toast_content(title: &str, detail: Option<String>) -> Div {
         .min_w_0()
         .child(
             div()
-                .text_size(px(12.0))
+                .text_size(px(nexa_appearance::text::SMALL))
                 .line_height(px(18.0))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .whitespace_normal()
@@ -613,7 +629,7 @@ fn progress(id: &'static str, value: Option<f32>) -> Div {
                 .h_full()
                 .w(relative(value.clamp(0.0, 1.0)))
                 .rounded(px(3.0))
-                .bg(paint(Role::TextAccent)),
+                .bg(paint(Role::Accent)),
         ),
         None => track.child(
             div()

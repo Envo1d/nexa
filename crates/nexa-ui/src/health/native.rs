@@ -2,7 +2,7 @@ use gpui::{Context, Div, FontWeight, div, prelude::*, px};
 use nexa_appearance::{Role, paint};
 
 use super::presentation::{button, primary};
-use super::{Gallery, HINTS, ICONS, LABELS, LINE, MUTED, REASONS, empty, icon, muted, panel};
+use super::{Gallery, HINTS, LABELS, LINE, MUTED, REASONS, empty, icon, muted, panel};
 
 fn reason_key(reason: &str) -> &str {
     match reason {
@@ -66,7 +66,9 @@ impl Gallery {
             .items_center()
             .justify_between()
             .gap_3()
-            .p_4()
+            .h(px(56.0))
+            .flex_shrink_0()
+            .px(px(16.0))
             .border_b_1()
             .border_color(paint(LINE))
             .child(
@@ -75,8 +77,8 @@ impl Gallery {
                     .min_w_0()
                     .child(
                         div()
-                            .text_size(px(16.0))
-                            .font_weight(FontWeight::BOLD)
+                            .text_size(px(nexa_appearance::text::BODY))
+                            .font_weight(FontWeight::SEMIBOLD)
                             .child(nexa_util::i18n::text(LABELS[category])),
                     )
                     .child(
@@ -92,7 +94,7 @@ impl Gallery {
             .flex_1()
             .overflow_hidden()
             .child(heading);
-        let mut rows = div().flex_1().min_h_0().p_2().flex().flex_col();
+        let mut rows = div().flex_1().min_h_0().flex().flex_col();
 
         if native.page.issues.is_empty() && !native.loading {
             rows = rows.child(empty());
@@ -106,130 +108,53 @@ impl Gallery {
             .child(rows)
             .child(self.native_health_footer(disabled, cx));
 
-        let category_buttons = div()
+        let tabs = div()
             .flex()
             .flex_wrap()
-            .gap_2()
+            .gap(px(8.0))
             .children((0..4).map(|index| {
-                crate::button(("health-category", index), "")
-                    .h(px(36.0))
-                    .px_3()
-                    .py_2()
-                    .rounded(px(6.0))
-                    .bg(paint(Role::SurfaceRaised))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .when(category == index, |view| {
-                        view.bg(paint(Role::AccentSoft))
-                            .border_color(paint(Role::AccentLine))
-                    })
-                    .when(disabled, |view| view.opacity(0.35).cursor_default())
-                    .child(icon(ICONS[index]).size(px(16.0)))
-                    .child(nexa_util::i18n::text(LABELS[index]))
-                    .child(
-                        div()
-                            .px(px(6.0))
-                            .py(px(2.0))
-                            .rounded(px(4.0))
-                            .bg(paint(Role::SurfaceHover))
-                            .text_size(px(nexa_appearance::text::CAPTION))
-                            .text_color(paint(MUTED))
-                            .child(native.page.counts[index].to_string()),
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.choose_health_category(index, cx);
-                    }))
+                super::presentation::category_chip(
+                    index,
+                    category == index,
+                    native.page.counts[index],
+                    disabled,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.choose_health_category(index, cx);
+                }))
             }));
-
-        div()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
+        let actions = div()
             .flex()
-            .flex_col()
-            .gap_4()
-            .p_4()
-            .rounded(px(10.0))
-            .border_1()
-            .border_color(paint(LINE))
-            .bg(gpui::linear_gradient(
-                110.0,
-                gpui::linear_color_stop(paint(Role::Surface), 0.0),
-                gpui::linear_color_stop(paint(Role::SurfaceAlt), 1.0),
-            ))
+            .gap(px(8.0))
             .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(240.0))
-                            .child(
-                                muted(nexa_util::i18n::text("Обслуживание библиотеки"))
-                                    .text_size(px(12.0))
-                                    .font_weight(FontWeight::MEDIUM),
-                            )
-                            .child(
-                                div()
-                                    .mt_1()
-                                    .mb_2()
-                                    .text_size(px(20.0))
-                                    .line_height(px(24.0))
-                                    .font_weight(FontWeight::BOLD)
-                                    .child(nexa_util::i18n::text("Состояние библиотеки")),
-                            )
-                            .child(muted(description).my(px(5.0))),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .gap_3()
-                            .child(
-                                button("health-refresh", "")
-                                    .when(disabled, |view| view.opacity(0.35))
-                                    .child(icon("reset").size(px(16.0)))
-                                    .child(nexa_util::i18n::text("Обновить"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if !this.health.native.busy && !this.health.native.loading {
-                                            this.health.native.message = None;
-                                            this.load_health(cx);
-                                        }
-                                    })),
-                            )
-                            .child(
-                                primary("health-check", "")
-                                    .when(disabled, |view| view.opacity(0.35))
-                                    .child(
-                                        icon(if native.busy { "loader" } else { "scan" })
-                                            .size(px(16.0)),
-                                    )
-                                    .child(nexa_util::i18n::text("Проверить файлы"))
-                                    .on_click(
-                                        cx.listener(|this, _, _, cx| this.check_health_files(cx)),
-                                    ),
-                            ),
-                    ),
+                button("health-refresh", "")
+                    .when(disabled, |view| view.opacity(0.35))
+                    .child(icon("repeat").size(px(16.0)))
+                    .child(nexa_util::i18n::text("Обновить"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if !this.health.native.busy && !this.health.native.loading {
+                            this.health.native.message = None;
+                            this.load_health(cx);
+                        }
+                    })),
             )
             .child(
-                muted(feedback.0)
-                    .min_h(px(24.0))
-                    .when(feedback.1, |view| view.text_color(paint(Role::Danger))),
-            )
-            .child(category_buttons)
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_h_0()
-                    .gap_4()
-                    .child(list)
-                    .child(self.native_health_detail(disabled, cx)),
-            )
+                button("health-check", "")
+                    .when(disabled, |view| view.opacity(0.35))
+                    .child(icon(if native.busy { "loader" } else { "scan" }).size(px(16.0)))
+                    .child(nexa_util::i18n::text("Проверить файлы"))
+                    .on_click(cx.listener(|this, _, _, cx| this.check_health_files(cx))),
+            );
+        let _ = description;
+
+        super::presentation::health_frame(
+            feedback.0,
+            feedback.1,
+            actions,
+            tabs,
+            list,
+            self.native_health_detail(disabled, cx),
+        )
     }
 
     fn native_health_row(
@@ -260,18 +185,15 @@ impl Gallery {
             .flex()
             .items_center()
             .gap_3()
-            .p_3()
-            .rounded(px(8.0))
+            .h(px(64.0))
+            .px(px(16.0))
+            .rounded(px(0.0))
             .bg(if selected {
                 paint(Role::AccentSoft)
             } else {
                 paint(Role::Surface)
             })
-            .border_color(if selected {
-                paint(Role::AccentLine)
-            } else {
-                paint(Role::Surface)
-            })
+            .border_color(paint(LINE))
             .child(
                 div()
                     .p_2()

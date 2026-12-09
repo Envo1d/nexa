@@ -1,91 +1,114 @@
-use gpui::{Context, Div, Focusable, FontWeight, Window, div, point, prelude::*, px};
+use gpui::{Context, Div, Focusable, FontWeight, Window, div, prelude::*, px};
 use gpui_component::input::Input;
-use nexa_appearance::{Role, clear, paint};
+use nexa_appearance::{Role, paint, radius};
 
 use super::{
     ACCENT, DATA_SECTION, Gallery, INDEXING_SECTION, LINE, MUTED, SECTIONS, SURFACE,
     SettingsAction, TEXT, UPDATES_SECTION, icon, motion, text,
 };
+use crate::controls;
 
+/// A muted 13 px line.
 pub(super) fn small(value: impl Into<String>) -> Div {
     div()
-        .text_size(px(12.0))
-        .line_height(px(19.2))
+        .text_size(px(nexa_appearance::text::SMALL))
+        .line_height(px(18.0))
         .text_color(paint(MUTED))
         .child(value.into())
 }
 
 pub(super) fn label(title: &str, description: &str) -> Div {
-    described(title, text(description))
+    described(text(title), text(description))
 }
 
 /// A settings row title with an already-resolved description; an empty
-/// description renders no line, matching the reference `SettingsRow`.
+/// description renders no line.
 pub(super) fn described(title: &str, description: &str) -> Div {
     div()
         .flex_1()
         .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(3.0))
         .child(
             div()
-                .text_size(px(13.0))
-                .line_height(px(17.0))
+                .text_size(px(nexa_appearance::text::BODY))
+                .line_height(px(20.0))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(text(title)),
+                .child(title.to_owned()),
         )
         .when(!description.is_empty(), |view| {
-            view.child(small(description.to_owned()).mt(px(6.0)))
+            view.child(small(description.to_owned()))
         })
 }
 
+/// One row of a settings panel; `last` drops the divider.
 pub(super) fn row(last: bool) -> Div {
     div()
         .flex()
         .items_center()
         .justify_between()
-        .gap(px(24.0))
-        .py(px(16.0))
+        .gap(px(16.0))
+        .p(px(16.0))
         .min_w_0()
         .when(!last, |view| view.border_b_1().border_color(paint(LINE)))
 }
 
+/// The bordered panel that groups rows.
+pub(super) fn panel() -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .overflow_hidden()
+        .border_1()
+        .border_color(paint(LINE))
+        .rounded(px(radius::LG))
+        .bg(paint(SURFACE))
+}
+
+/// A secondary button with an optional glyph; `title` is a text key.
 pub(super) fn action(
     id: impl Into<gpui::ElementId>,
     title: &str,
     name: Option<&'static str>,
 ) -> motion::MotionDiv {
-    motion::button(id)
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap(px(8.0))
-        .min_h(px(32.0))
-        .px(px(12.0))
-        .py(px(8.0))
-        .rounded(px(6.0))
-        .border_1()
-        .border_color(paint(LINE))
-        .bg(paint(Role::SurfaceRaised))
-        .text_color(paint(TEXT))
-        .text_size(px(nexa_appearance::text::CAPTION))
-        .line_height(px(13.75))
-        .font_weight(FontWeight::MEDIUM)
-        .flex_shrink_0()
-        .cursor_pointer()
-        .hover_colors(
-            Some(paint(Role::SurfaceHover).into()),
-            None,
-            Some(paint(Role::AccentLine).into()),
-        )
-        .when_some(name, |view, name| {
-            let size = if matches!(title, "resetDefaults" | "saveChanges") {
-                15.0
-            } else {
-                16.0
-            };
-            view.child(icon(name).size(px(size)))
-        })
+    controls::button(id, "")
+        .when_some(name, |view, name| view.child(icon(name).size(px(16.0))))
         // An empty label child would still take a flex gap next to the icon.
         .when(!title.is_empty(), |view| view.child(text(title)))
+}
+
+/// A bordered note line with a leading glyph.
+pub(super) fn notice(name: &'static str, color: Role, value: impl Into<String>) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(10.0))
+        .px(px(14.0))
+        .py(px(12.0))
+        .border_1()
+        .border_color(paint(LINE))
+        .rounded(px(radius::MD))
+        .bg(paint(Role::SurfaceAlt))
+        .child(icon(name).size(px(16.0)).text_color(paint(color)))
+        .child(small(value))
+}
+
+/// A thin progress track.
+pub(super) fn track(fraction: f32, fill: Role) -> Div {
+    div()
+        .h(px(6.0))
+        .w_full()
+        .rounded_full()
+        .overflow_hidden()
+        .bg(paint(Role::SurfacePressed))
+        .child(
+            div()
+                .h_full()
+                .w(gpui::relative(fraction.clamp(0.0, 1.0)))
+                .rounded_full()
+                .bg(paint(fill)),
+        )
 }
 
 impl Gallery {
@@ -130,10 +153,10 @@ impl Gallery {
                 .track_focus(&self.settings.fields[index].focus_handle(cx))
                 .w(px(width))
                 .flex_shrink_0()
-                .h(px(36.0))
+                .h(px(controls::BUTTON_HEIGHT))
                 .border_1()
-                .border_color(paint(Role::LineStrong))
-                .rounded(px(6.0))
+                .border_color(paint(Role::Line))
+                .rounded(px(radius::MD))
                 .bg(paint(Role::SurfaceAlt))
                 .focus(|style| style.border_color(paint(ACCENT)))
                 .when(locked, |view| view.opacity(0.35))
@@ -141,11 +164,11 @@ impl Gallery {
                     Input::new(&self.settings.fields[index])
                         .appearance(false)
                         .disabled(locked)
-                        .h(px(34.0))
-                        .text_size(px(12.0))
-                        .line_height(px(15.0))
+                        .h(px(controls::BUTTON_HEIGHT - 2.0))
+                        .text_size(px(nexa_appearance::text::BODY))
+                        .line_height(px(16.0))
                         .px(px(11.0))
-                        .py(px(9.5))
+                        .py(px(9.0))
                         .text_color(paint(TEXT)),
                 ),
         )
@@ -162,9 +185,9 @@ impl Gallery {
     ) -> Div {
         let name = match operation {
             SettingsAction::OpenLogs => "folder",
-            SettingsAction::ClearCache => "reset",
+            SettingsAction::ClearCache => "trash",
         };
-        row(true).child(described(title, description)).child(
+        row(true).child(described(text(title), description)).child(
             action(button, button, Some(name))
                 .when(locked, |view| view.opacity(0.35).cursor_default())
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -179,199 +202,168 @@ impl Gallery {
         )
     }
 
-    fn settings_card(
-        &self,
-        section: usize,
-        width: f32,
-        locked: bool,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let group = || div().flex().flex_col().gap(px(12.0));
+    /// Whether the edited values differ from the saved configuration.
+    pub(super) fn settings_dirty(&self, cx: &Context<Self>) -> bool {
+        self.settings_draft(cx) != *self.settings.store.config()
+    }
+
+    fn settings_page(&self, section: usize, locked: bool, cx: &mut Context<Self>) -> Div {
+        let group = || div().flex().flex_col().gap(px(16.0));
 
         match section {
-            0 => group()
-                .child(self.settings_path_card(0, locked, cx))
-                .child(self.settings_path_card(1, locked, cx)),
-            1 => self.settings_structure_card(width, locked, cx),
-            INDEXING_SECTION => self.settings_indexing_card(locked, cx),
+            0 => self.settings_folders_page(locked, cx),
+            1 => self.settings_structure_page(locked, cx),
+            INDEXING_SECTION => self.settings_indexing_page(locked, cx),
             DATA_SECTION => group()
-                .child(self.settings_cache_card(locked, cx))
-                .child(self.settings_catalog_card(cx))
-                .child(self.settings_logs_card(locked, cx)),
-            UPDATES_SECTION => self.settings_updates_card(locked, cx),
+                .child(self.settings_group(
+                    nexa_util::i18n::text("Кэш"),
+                    self.settings_cache_card(locked, cx),
+                ))
+                .child(self.settings_group(
+                    nexa_util::i18n::text("Копии каталога"),
+                    self.settings_catalog_card(cx),
+                ))
+                .child(self.settings_group(
+                    nexa_util::i18n::text("Журналы"),
+                    self.settings_logs_card(locked, cx),
+                )),
+            UPDATES_SECTION => self.settings_updates_page(locked, cx),
             _ => self.settings_appearance_card(locked, cx),
         }
     }
 
-    pub(crate) fn settings_workspace(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let compact = f32::from(window.viewport_size().width) <= 1100.0;
-        let active = self.settings.active_section();
-        let locked = self.dialog_open;
-        let mut navigation = div().flex().flex_col().gap(px(4.0));
-        let mut sections = div()
-            .w_full()
-            .max_w(px(1040.0))
-            .mx_auto()
-            .px(px(24.0))
-            .pt(px(16.0))
-            .pb(px(24.0));
-        let notice = self.settings.message.clone().unwrap_or_else(|| {
-            text(if self.demo_session() {
-                "previewNotice"
-            } else if self.settings.saved {
-                "saved"
-            } else {
-                "saveNotice"
-            })
-            .to_owned()
-        });
-        sections = sections.child(
-            div()
-                .text_color(paint(MUTED))
-                .text_size(px(nexa_appearance::text::CAPTION))
-                .line_height(px(15.0))
-                .mb(px(16.0))
-                .child(notice),
-        );
+    /// A captioned group of panels.
+    fn settings_group(&self, caption: &str, body: Div) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .text_size(px(nexa_appearance::text::SMALL))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(paint(MUTED))
+                    .child(caption.to_owned()),
+            )
+            .child(body)
+    }
 
-        for (index, (title, name, description)) in SECTIONS.iter().copied().enumerate() {
+    pub(crate) fn settings_workspace(&self, _: &Window, cx: &mut Context<Self>) -> Div {
+        let active = self.settings.section.min(SECTIONS.len() - 1);
+        let locked = self.dialog_open;
+        let dirty = self.settings_dirty(cx);
+        let (title, _, description) = SECTIONS[active];
+        let mut navigation = div()
+            .w(px(200.0))
+            .h_full()
+            .flex_shrink_0()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .p(px(12.0))
+            .border_l_1()
+            .border_r_1()
+            .border_color(paint(LINE));
+
+        for (index, (name, _, _)) in SECTIONS.iter().copied().enumerate() {
+            let current = active == index;
+
             navigation = navigation.child(
                 motion::button(("settings-section-link", index))
+                    .keyboard_focus(true)
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
-                    .min_h(px(36.0))
-                    .p(px(8.0))
-                    .rounded(px(6.0))
-                    .text_size(px(13.0))
-                    .line_height(px(16.25))
-                    .text_color(paint(if active == index { TEXT } else { MUTED }))
+                    .h(px(32.0))
+                    .px(px(12.0))
+                    .rounded(px(radius::MD))
+                    .text_size(px(nexa_appearance::text::SMALL))
+                    .text_color(paint(if current { TEXT } else { MUTED }))
                     .cursor_pointer()
                     .hover_colors(Some(paint(Role::SurfaceRaised).into()), None, None)
-                    .when(active == index, |view| {
+                    .when(current, |view| {
                         view.bg(paint(Role::SurfaceHover))
                             .font_weight(FontWeight::SEMIBOLD)
                     })
-                    .child(
-                        icon(name)
-                            .size(px(18.0))
-                            .text_color(paint(if active == index { ACCENT } else { MUTED })),
-                    )
-                    .child(text(title))
+                    .child(text(name))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        let top = this.settings.positions[index].get() - 24.0;
-                        this.settings
-                            .scroll
-                            .set_offset(point(px(0.0), px(-top.max(0.0))));
+                        this.settings.section = index;
                         cx.notify();
                     })),
             );
-            let position = self.settings.positions[index].clone();
-            let scroll = self.settings.scroll.clone();
-            sections = sections.child(
+        }
+
+        let mut page = div()
+            .w(px(720.0))
+            .max_w_full()
+            .mx_auto()
+            .p(px(24.0))
+            .flex()
+            .flex_col()
+            .gap(px(16.0))
+            .child(
                 div()
-                    .relative()
-                    .when(index > 0, |view| view.pt(px(20.0)))
-                    .pb(px(20.0))
-                    .border_b_1()
-                    .border_color(paint(LINE))
-                    .child(
-                        gpui::canvas(
-                            move |bounds, _, _| {
-                                position.set(
-                                    f32::from(
-                                        bounds.origin.y
-                                            - scroll.bounds().origin.y
-                                            - scroll.offset().y,
-                                    ) - if index > 0 { 20.0 } else { 0.0 },
-                                );
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .size_full(),
-                    )
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
                     .child(
                         div()
-                            .mb(px(16.0))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(8.0))
-                                    .text_size(px(20.0))
-                                    .line_height(px(27.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(icon(name).size(px(20.0)).text_color(paint(ACCENT)))
-                                    .child(text(title)),
-                            )
-                            .child(small(text(description)).mt(px(8.0))),
+                            .text_size(px(nexa_appearance::text::HEADING))
+                            .line_height(px(28.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(text(title)),
                     )
-                    .child(self.settings_card(
-                        index,
-                        if compact { 210.0 } else { 260.0 },
-                        locked,
-                        cx,
-                    )),
+                    .child(small(text(description))),
             );
+        if self.demo_session() {
+            page = page.child(notice("info", Role::Accent, text("previewNotice")));
         }
-        sections = sections.child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .pt(px(20.0))
-                .child(
-                    action("settings-reset", "resetDefaults", Some("reset"))
-                        .bg(clear())
-                        .border_color(clear())
-                        .px(px(0.0))
-                        .text_color(paint(ACCENT))
-                        .border_0()
-                        .py_0()
-                        .font_weight(FontWeight::NORMAL)
-                        .hover_colors(None, None, None)
-                        .when(locked, |view| view.opacity(0.35).cursor_default())
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            if this.dialog_open {
-                                return;
-                            }
-                            this.settings_reset_defaults(window, cx);
-                        })),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.0))
-                        .child(
-                            action("settings-cancel", "cancel", None)
-                                .when(locked, |view| view.opacity(0.35).cursor_default())
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    if this.dialog_open {
-                                        return;
-                                    }
-                                    this.settings.paths = this.settings.saved_paths.clone();
-                                    this.switch_workspace(false, window, cx);
-                                })),
-                        )
-                        .child(
-                            action("settings-save", "saveChanges", Some("check"))
-                                .when(locked, |view| view.opacity(0.35).cursor_default())
-                                .bg(motion::Surface::gradient(
-                                    120.0,
-                                    paint(Role::AccentFill),
-                                    paint(Role::AccentEnd),
-                                ))
-                                .border_color(clear())
-                                .text_color(paint(Role::OnAccent))
-                                .hover_colors(Some(paint(Role::AccentHover).into()), None, None)
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.settings_save(window, cx);
-                                })),
-                        ),
-                ),
-        );
+        if let Some(message) = self.settings.message.clone() {
+            page = page.child(notice("triangle-alert", Role::Warning, message));
+        } else if self.settings.saved && !dirty {
+            page = page.child(notice("circle-check", Role::Success, text("saved")));
+        }
+        page = page.child(self.settings_page(active, locked, cx));
+
+        let save = div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap(px(12.0))
+            .h(px(64.0))
+            .px(px(24.0))
+            .border_t_1()
+            .border_color(paint(LINE))
+            .child(
+                icon("triangle-alert")
+                    .size(px(16.0))
+                    .text_color(paint(Role::Warning)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .text_size(px(nexa_appearance::text::SMALL))
+                    .text_color(paint(Role::Warning))
+                    .child(nexa_util::i18n::text("Есть несохранённые изменения")),
+            )
+            .child(
+                action("settings-cancel", "cancel", None)
+                    .when(locked, |view| view.opacity(0.35).cursor_default())
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        if this.dialog_open {
+                            return;
+                        }
+                        this.settings.paths = this.settings.saved_paths.clone();
+                        this.settings_load_draft(window, cx);
+                        cx.notify();
+                    })),
+            )
+            .child(
+                controls::primary(action("settings-save", "saveChanges", Some("check")))
+                    .when(locked, |view| view.opacity(0.35).cursor_default())
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.settings_save(window, cx);
+                    })),
+            );
 
         div()
             .ml(px(1.0))
@@ -382,59 +374,24 @@ impl Gallery {
             .flex_1()
             .min_w_0()
             .min_h_0()
-            .border_1()
-            .border_color(paint(LINE))
-            .rounded(px(10.0))
-            .overflow_hidden()
-            .bg(gpui::linear_gradient(
-                110.0,
-                gpui::linear_color_stop(paint(SURFACE), 0.0),
-                gpui::linear_color_stop(paint(Role::SurfaceAlt), 1.0),
-            ))
+            .child(navigation)
             .child(
                 div()
-                    .w(px(if compact { 188.0 } else { 220.0 }))
-                    .h_full()
-                    .flex_shrink_0()
-                    .p(px(16.0))
-                    .border_r_1()
-                    .border_color(paint(LINE))
-                    .child(
-                        div()
-                            .pb(px(16.0))
-                            .child(
-                                div()
-                                    .text_size(px(14.0))
-                                    .line_height(px(19.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(text("settings")),
-                            )
-                            .when(self.mode == nexa_platform::config::Mode::Dev, |view| {
-                                view.child(
-                                    div()
-                                        .mt(px(8.0))
-                                        .text_size(px(nexa_appearance::text::CAPTION))
-                                        .line_height(px(15.0))
-                                        .text_color(paint(MUTED))
-                                        .child(text("preview")),
-                                )
-                            }),
-                    )
-                    .child(navigation),
-            )
-            .child(
-                div()
-                    .id("settings-scroll")
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.settings.scroll)
-                    .on_scroll_wheel(cx.listener(|_, _, _, cx| {
-                        let id = cx.entity_id();
-                        cx.defer(move |cx| cx.notify(id));
-                    }))
-                    .child(sections),
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .id("settings-scroll")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.settings.scroll)
+                            .child(page),
+                    )
+                    .when(dirty, |view| view.child(save)),
             )
     }
 }
@@ -444,11 +401,11 @@ pub(super) fn badge(value: &str, info: bool) -> Div {
         .px(px(8.0))
         .py(px(3.0))
         .rounded_full()
-        .bg(paint(if info {
-            Role::InfoBg
+        .bg(if info {
+            paint(Role::InfoBg)
         } else {
-            Role::SurfaceHover
-        }))
+            paint(Role::SurfaceHover)
+        })
         .text_color(paint(if info { Role::Info } else { MUTED }))
         .text_size(px(nexa_appearance::text::CAPTION))
         .line_height(px(12.5))

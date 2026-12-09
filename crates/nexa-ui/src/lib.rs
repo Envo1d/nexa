@@ -93,7 +93,6 @@ const ACCENT: Role = Role::Accent;
 pub struct Gallery {
     /// Version of the application package, shown in Settings.
     app_version: &'static str,
-    mode: nexa_platform::config::Mode,
     context_menu: Option<context_menu::Menu>,
     compare: Option<compare::Compare>,
     /// Toast id and snapshot of the distribution that can still be reverted.
@@ -195,7 +194,7 @@ impl Gallery {
         window: &mut Window,
         cx: &mut Context<Self>,
         app_version: &'static str,
-        mode: nexa_platform::config::Mode,
+        _mode: nexa_platform::config::Mode,
         store: nexa_platform::config::Store,
         catalog_seed: Option<nexa_catalog::catalog_db::Snapshot>,
     ) -> Self {
@@ -374,7 +373,6 @@ impl Gallery {
 
         let mut gallery = Self {
             app_version,
-            mode,
             context_menu: None,
             compare: None,
             distribution_undo: None,
@@ -736,9 +734,6 @@ impl Render for Gallery {
             return nexa_appearance::in_dark(|| self.viewer_workspace(window, cx))
                 .into_any_element();
         }
-        if self.settings_open {
-            self.settings_scroll_to_pending(cx);
-        }
         let content = {
             let list = self.list_mode && !self.visible.is_empty();
 
@@ -955,7 +950,6 @@ impl Render for Gallery {
                     )
                 },
             )
-            .child(self.toasts_layer(cx))
             .when(self.settings.workflow.modal, |view| {
                 view.child(self.settings_update_dialog(window, cx))
             })
@@ -971,6 +965,8 @@ impl Render for Gallery {
             .when(self.context_menu.is_some(), |view| {
                 view.child(self.card_context_menu(window, cx))
             })
+            // Last, so a notice raised under an open dialog stays visible.
+            .child(self.toasts_layer(cx))
             .into_any_element()
     }
 }
