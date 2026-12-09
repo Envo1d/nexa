@@ -5,6 +5,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { resolve, join } from "node:path";
 
 import { cargoVersion } from "./cargo-version.mjs";
+import { notesCheck } from "./release-notes.mjs";
 import { verifyUpdateSignature } from "./verify-update-signature.mjs";
 
 const directory = resolve(process.argv[2]);
@@ -52,6 +53,14 @@ for (const entry of entries) {
   if (!/^[A-Za-z0-9_.-]+-full\.nupkg$/.test(asset.filename)) {
     throw new Error("Unsafe package filename.");
   }
+
+  // The notes live inside the signed feed; stable releases must have them.
+  const check = notesCheck(asset.notesmarkdown, {
+    prerelease: process.env.NEXA_RELEASE_PRERELEASE === "true",
+  });
+
+  if (check.error) throw new Error(check.error);
+  if (check.warning) console.warn(`Warning: ${check.warning}`);
 
   const bytes = readFileSync(join(directory, asset.filename));
 
