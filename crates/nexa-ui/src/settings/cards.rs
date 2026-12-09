@@ -601,7 +601,7 @@ impl Gallery {
     }
 
     pub(super) fn settings_appearance_card(&self, locked: bool, cx: &mut Context<Self>) -> Div {
-        let mut swatches = div().grid().grid_cols(4).gap(px(12.0));
+        let mut swatches = div().grid().grid_cols(3).gap(px(12.0));
 
         for (index, key) in THEMES.iter().copied().enumerate() {
             let (backdrop, accent) = nexa_appearance::swatch(index);

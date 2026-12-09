@@ -20,11 +20,11 @@ use text::text;
 
 const SECTIONS: [(&str, &str, &str); 6] = [
     ("folders", "folder", "foldersDescription"),
-    ("structure", "git-branch", "structureDescription"),
+    ("structure", "layout-grid", "structureDescription"),
     ("indexing", "scan", "indexingDescription"),
     ("data", "database", "dataDescription"),
-    ("updates", "reset", "updatesDescription"),
-    ("appearance", "nav-settings", "appearanceDescription"),
+    ("updates", "download", "updatesDescription"),
+    ("appearance", "eye", "appearanceDescription"),
 ];
 pub(super) const INDEXING_SECTION: usize = 2;
 pub(super) const DATA_SECTION: usize = 3;

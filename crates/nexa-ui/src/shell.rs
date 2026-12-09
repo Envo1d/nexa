@@ -7,7 +7,7 @@ use nexa_appearance::{Role, clear, paint};
 
 use super::{Gallery, MUTED, TEXT, button_with_hover, motion};
 
-fn navigation_button(
+pub(super) fn navigation_button(
     id: &'static str,
     label: &str,
     name: &'static str,
@@ -246,6 +246,11 @@ impl Gallery {
     }
 
     pub(super) fn navigation(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        // Settings replaces the application sidebar with its own section list.
+        if self.settings_open {
+            return self.settings_navigation(window, cx);
+        }
+
         let other_view =
             self.taxonomy_open || self.health_open || self.settings_open || self.duplicates_open;
         let library = !other_view && !self.stage;
