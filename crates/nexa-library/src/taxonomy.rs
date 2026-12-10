@@ -18,6 +18,15 @@ pub struct Record {
     pub count: usize,
 }
 
+/// Name key of the label a character is searched by: `name (copyright)`.
+fn qualified_label_key(record: &Record) -> String {
+    if record.category == Category::Character && !record.copyright.is_empty() {
+        naming::name_key(&format!("{} ({})", record.name, record.copyright))
+    } else {
+        naming::name_key(&record.name)
+    }
+}
+
 #[derive(Default)]
 pub struct Catalog {
     pub records: Vec<Record>,
@@ -180,7 +189,8 @@ impl Catalog {
                     && (!repeated
                         || category != Category::Character
                         || duplicates.contains(&naming::name_key(&r.name)))
-                    && naming::name_key(&r.name).contains(&query)
+                    && (naming::name_key(&r.name).contains(&query)
+                        || qualified_label_key(r).contains(&query))
             })
             .collect();
         values.sort_by_key(|r| !naming::name_key(&r.name).starts_with(&query));

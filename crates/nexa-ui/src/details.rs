@@ -167,12 +167,7 @@ impl Gallery {
     fn details_facts(&self, index: usize, cx: &mut Context<Self>) -> Div {
         let entry = &self.entries[index];
         let artist: Vec<String> = entry.details.artist.iter().cloned().collect();
-        let characters: Vec<String> = entry
-            .characters
-            .split(", ")
-            .filter(|value| !value.is_empty())
-            .map(str::to_owned)
-            .collect();
+        let characters = super::search_suggestions::character_links(entry);
 
         let technical = technical_facts(entry);
 
@@ -180,11 +175,11 @@ impl Gallery {
             (
                 "copyrights",
                 "Произведение",
-                entry.details.copyrights.clone(),
+                plain_links(entry.details.copyrights.clone()),
             ),
-            ("artist", "Автор", artist),
+            ("artist", "Автор", plain_links(artist)),
             ("characters", "Персонажи", characters),
-            ("tags", "Теги", entry.tags.clone()),
+            ("tags", "Теги", plain_links(entry.tags.clone())),
         ];
 
         div()
@@ -420,7 +415,11 @@ fn fact(label: &str) -> Div {
 }
 
 /// Metadata values that add themselves to the library search.
-fn links(id: &'static str, values: Vec<String>, cx: &mut Context<Gallery>) -> Stateful<Div> {
+fn links(
+    id: &'static str,
+    values: Vec<(String, String)>,
+    cx: &mut Context<Gallery>,
+) -> Stateful<Div> {
     let empty = values.is_empty();
     let count = values.len();
 
@@ -431,32 +430,36 @@ fn links(id: &'static str, values: Vec<String>, cx: &mut Context<Gallery>) -> St
         .flex()
         .flex_wrap()
         .gap_x(px(4.0))
-        .children(values.into_iter().enumerate().map(|(index, value)| {
-            let search = value.clone();
-            let label = if index + 1 < count {
-                format!("{value},")
-            } else {
-                value
-            };
+        .children(
+            values
+                .into_iter()
+                .enumerate()
+                .map(|(index, (value, search))| {
+                    let label = if index + 1 < count {
+                        format!("{value},")
+                    } else {
+                        value
+                    };
 
-            super::motion::button(index)
-                .max_w_full()
-                .whitespace_normal()
-                .rounded(px(nexa_appearance::radius::SM))
-                .border_1()
-                .border_color(clear())
-                .text_color(paint(Role::Accent))
-                .cursor_pointer()
-                .hover_colors(
-                    Some(paint(Role::AccentSoft).into()),
-                    Some(paint(TEXT).into()),
-                    None,
-                )
-                .child(SharedString::from(label))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.add_search(&search, window, cx);
-                }))
-        }))
+                    super::motion::button(index)
+                        .max_w_full()
+                        .whitespace_normal()
+                        .rounded(px(nexa_appearance::radius::SM))
+                        .border_1()
+                        .border_color(clear())
+                        .text_color(paint(Role::Accent))
+                        .cursor_pointer()
+                        .hover_colors(
+                            Some(paint(Role::AccentSoft).into()),
+                            Some(paint(TEXT).into()),
+                            None,
+                        )
+                        .child(SharedString::from(label))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.add_search(&search, window, cx);
+                        }))
+                }),
+        )
         .when(empty, |view| {
             view.child(div().text_color(paint(MUTED)).child("—"))
         })
@@ -504,3 +507,11 @@ pub(super) fn format_size(bytes: u64) -> String {
 
 #[cfg(test)]
 mod tests;
+
+/// Display text and search term are the same for metadata other than characters.
+fn plain_links(values: Vec<String>) -> Vec<(String, String)> {
+    values
+        .into_iter()
+        .map(|value| (value.clone(), value))
+        .collect()
+}

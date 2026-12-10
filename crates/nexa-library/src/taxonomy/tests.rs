@@ -537,3 +537,29 @@ fn record_lookup_keeps_categories_apart_when_native_ids_overlap() {
         assert_eq!(catalog.record(category, 1).unwrap().name, name);
     }
 }
+
+#[test]
+fn character_filter_matches_the_copyright_qualified_label() {
+    let (mut catalog, _, _) = fixture();
+    catalog.records.clear();
+    for (id, copyright) in [(1, "Test1"), (2, "Test2")] {
+        catalog.records.push(Record {
+            id,
+            category: Category::Character,
+            name: "Alice".into(),
+            copyright: copyright.into(),
+            count: 1,
+        });
+    }
+
+    assert_eq!(
+        catalog.filtered(Category::Character, "alice (test2)", None, false),
+        [2]
+    );
+    assert_eq!(
+        catalog
+            .filtered(Category::Character, "alice", None, false)
+            .len(),
+        2
+    );
+}

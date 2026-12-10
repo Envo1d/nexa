@@ -26,6 +26,33 @@ pub(super) fn label(record: &Record) -> String {
     }
 }
 
+/// Character values of a file as `(shown name, search term)`. The search term carries
+/// the copyright (`alice (test2)`) so a click selects exactly that character.
+pub(super) fn character_links(entry: &nexa_catalog::catalog::Entry) -> Vec<(String, String)> {
+    let pairs = &entry.details.character_copyrights;
+    if pairs.is_empty() {
+        return entry
+            .characters
+            .split(", ")
+            .filter(|value| !value.is_empty())
+            .map(|value| (value.to_owned(), value.to_owned()))
+            .collect();
+    }
+
+    pairs
+        .iter()
+        .map(|(name, copyright)| {
+            let term = if copyright.is_empty() {
+                name.clone()
+            } else {
+                format!("{name} ({copyright})")
+            };
+
+            (name.clone(), term)
+        })
+        .collect()
+}
+
 pub(super) fn matches(query: &str, records: &[Record]) -> Vec<Record> {
     let mut parts: Vec<_> = query.split(';').map(str::trim).collect();
     let query = naming::name_key(parts.pop().unwrap_or_default());
