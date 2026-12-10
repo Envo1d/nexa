@@ -1,27 +1,28 @@
 ## Highlights
 
-A full visual redesign: a new look, six colour themes and a simpler Settings.
+A new app icon and a refreshed set of themes.
 
-- **New interface:** one sidebar, search in the title bar, a chip toolbar, redesigned cards, list view, viewer, player and dialogs.
-- **Six themes:** Midnight Violet, Arctic Blue, Forest, Aurora, Sunset and the light Mist.
-- **Settings sidebar:** opening Settings replaces the main sidebar with a section list and a Back button.
+- **New icon:** a four-tile grid, with a light version that follows light themes.
+- **Updated themes:** Midnight Violet, Mist, Aurora, Sunset, Amber and the light Sand.
 
 ## Added
 
-- Compare dialog for two files, including a file in Main against one in Stage (press C).
-- Undo toast after distributing files.
-- A separate details window for a file (press I).
-- Duplicates shows side-by-side previews with a table of differences and counts the pairs you reviewed.
-- Release notes on Settings > Updates.
+- The logo in the title bar and the update window, and the window and taskbar icon, switch to a light version on the light themes (Mist and Sand).
+- A palette icon for the Artist dictionary.
+
+## Fixed
+
+- "Scan folder", "Retry" and "Open settings" in empty states did nothing when clicked; they work again.
+- The previous video could keep playing sound when you switched to another one; it is now silenced first.
 
 ## Changed
 
-- Settings pages are reorganised: Folders and Data now combine what used to be separate pages.
-- Verify lists thumbnails, previews the selected file and keeps its action buttons in view.
-- On first run the sidebar hides counters until a library folder is chosen.
-- Graphite, Warm Amber, Rosewood and Paper were removed; a saved choice moves to the nearest new theme.
+- The theme list now matches the new design. A saved Arctic Blue theme moves to Mist, and Forest moves to Aurora.
+- The Incoming scan no longer shows a progress card above the files; the scan notification remains.
+- The video playback engine was updated.
 
 ## Notes
 
 - Installed copies update through the signed update feed after you confirm.
 - Settings, the catalog and your files carry over unchanged.
+- The icon of nexa.exe in Explorer and of shortcuts stays dark.
