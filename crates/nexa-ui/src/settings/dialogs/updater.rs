@@ -43,6 +43,7 @@ pub fn run(state: Arc<HelperState>, theme: nexa_platform::config::Theme) -> Resu
                     ..Default::default()
                 },
                 move |window, cx| {
+                    crate::sync_window_icon(window);
                     let closing = window_state.clone();
                     window.on_window_should_close(cx, move |_, _| closing.finished());
 
@@ -214,7 +215,7 @@ impl Render for UpdateWindow {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(img(crate::APP_ICON).size(px(68.)))
+                    .child(img(crate::app_icon()).size(px(68.)))
                     .when(failed, |emblem| {
                         emblem.child(
                             div()

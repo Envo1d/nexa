@@ -172,12 +172,26 @@ fn application_icon_paths_resolve() {
 
 #[test]
 fn application_icon_is_embedded_png_and_not_parsed_as_a_uri() {
-    let bytes = Assets.load(super::APP_ICON).unwrap().unwrap();
+    for path in [super::APP_ICON, super::APP_ICON_LIGHT] {
+        application_icon_asset_is_valid(path);
+    }
+}
+
+#[test]
+fn light_and_dark_application_icons_differ() {
+    let dark = Assets.load(super::APP_ICON).unwrap().unwrap();
+    let light = Assets.load(super::APP_ICON_LIGHT).unwrap().unwrap();
+
+    assert_ne!(dark, light);
+}
+
+fn application_icon_asset_is_valid(path: &'static str) {
+    let bytes = Assets.load(path).unwrap().unwrap();
 
     assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
     assert!(image::load_from_memory(&bytes).is_ok());
     // GPUI treats strings that parse as URIs as network images.
-    let source = gpui::ImageSource::from(super::APP_ICON);
+    let source = gpui::ImageSource::from(path);
     assert!(matches!(
         source,
         gpui::ImageSource::Resource(gpui::Resource::Embedded(_))

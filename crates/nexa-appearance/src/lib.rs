@@ -37,6 +37,16 @@ fn is_light(theme: usize) -> bool {
     matches!(theme, MIST | SAND)
 }
 
+/// Whether the selected theme is a light one (picks the light application icon).
+pub fn selected_is_light() -> bool {
+    is_light(SELECTED.get())
+}
+
+/// Whether the persisted theme index is a light theme.
+pub fn is_light_theme(index: usize) -> bool {
+    is_light(index.min(THEMES - 1))
+}
+
 /// Corner radii in logical pixels.
 pub mod radius {
     pub const SM: f32 = 4.0;

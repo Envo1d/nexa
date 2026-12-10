@@ -133,3 +133,12 @@ fn detects_color_literals() {
     assert!(!has_color_literal("HRESULT(0x80004003u32 as i32)"));
     assert!(!has_color_literal(".bg(paint(Role::Surface))"));
 }
+
+#[test]
+fn only_mist_and_sand_are_light_themes() {
+    let light: Vec<usize> = (0..THEMES).filter(|index| is_light_theme(*index)).collect();
+
+    assert_eq!(light, [MIST, SAND]);
+    // Out-of-range persisted indices clamp to the last theme, as `apply` does.
+    assert_eq!(is_light_theme(usize::MAX), is_light_theme(THEMES - 1));
+}

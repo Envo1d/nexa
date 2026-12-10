@@ -44,9 +44,27 @@ mod toolbar;
 mod viewer;
 pub mod window_state;
 
-pub(crate) use assets::APP_ICON;
 pub use assets::Assets;
+pub(crate) use assets::app_icon;
 pub use settings::run_update_window;
+
+/// Gives the native window the application icon of the selected theme: the
+/// light icon on light themes, the dark one otherwise.
+pub fn sync_window_icon(window: &gpui::Window) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    let handle = HasWindowHandle::window_handle(window).map(|handle| handle.as_raw());
+
+    match handle {
+        Ok(RawWindowHandle::Win32(handle)) => {
+            nexa_platform::window_icon::apply(
+                handle.hwnd.get(),
+                nexa_appearance::selected_is_light(),
+            );
+        }
+        _ => tracing::warn!("Window handle unavailable for the application icon"),
+    }
+}
 
 gpui::actions!(
     nexa,

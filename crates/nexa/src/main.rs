@@ -237,6 +237,7 @@ fn main() {
                         view.update(cx, |gallery, cx| gallery.request_disk_sync(cx));
                     }
                     register_main_window(window);
+                    ui::sync_window_icon(window);
                     cx.new(|cx| {
                         window_state::observe(window, cx);
                         cx.observe_window_bounds(window, |_, window, cx| {
