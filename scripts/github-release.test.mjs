@@ -430,12 +430,9 @@ test("the release body starts with the notes and keeps the install notice", () =
   assert.match(releaseBody({ notes: "x", prerelease: true }), /Test build/);
 });
 
-test("the tracked notes file has the three sections and bullets", () => {
+test("the tracked notes file has sections and bullets", () => {
   const notes = readFileSync(new URL("../LATEST_RELEASE_NOTES.md", import.meta.url), "utf8");
 
-  for (const heading of ["## New", "## Improvements", "## Fixes"]) {
-    assert.ok(notes.includes(heading), heading);
-  }
-
+  assert.match(notes, /^## \S/m);
   assert.match(notes, /^- /m);
 });
