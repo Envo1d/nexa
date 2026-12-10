@@ -229,9 +229,31 @@ impl Gallery {
         self.open_viewer(window, cx);
     }
 
+    /// Drops the viewer's video player after silencing it.
+    ///
+    /// Dropping an engine player joins its decoder threads, which takes
+    /// long enough for the old sound to be heard while the next file opens;
+    /// pausing first stops the audio output before that starts. The
+    /// `Gallery` holds the only strong handle (subscriptions and tasks
+    /// capture none), so the engine is released when this returns.
+    pub(crate) fn release_player(&mut self, cx: &mut Context<Self>) {
+        let Some(player) = self.player.take() else {
+            return;
+        };
+
+        let started = Instant::now();
+        player.update(cx, |player, cx| player.silence(cx));
+        drop(player);
+        tracing::debug!(
+            operation = "media_viewer",
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "Video player silenced and released"
+        );
+    }
+
     pub(super) fn open_viewer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(index) = self.selected else { return };
-        self.player = None;
+        self.release_player(cx);
         self.viewer_state.subscriptions.clear();
         self.viewer_state.generation += 1;
         self.viewer_state.reset_image();
@@ -381,7 +403,7 @@ impl Gallery {
         if self.viewer_state.saving {
             return;
         }
-        self.player = None;
+        self.release_player(cx);
         self.viewer_state.subscriptions.clear();
         self.viewer_state.generation += 1;
         self.viewer_state.panel = None;

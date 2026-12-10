@@ -253,7 +253,7 @@ impl Gallery {
         );
         self.compare_pin = None;
         // The viewer's own player must not play under the dialog.
-        self.player = None;
+        self.release_player(cx);
 
         let generation = GENERATION.fetch_add(1, Ordering::Relaxed);
         let sides = [left, right];
@@ -325,6 +325,10 @@ impl Gallery {
 
     pub(super) fn close_compare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(compare) = self.compare.take() {
+            // Dropping a player joins its decoder threads; silence them first.
+            for player in compare.players.iter().flatten() {
+                player.update(cx, |player, cx| player.silence(cx));
+            }
             compare
                 .return_focus
                 .as_ref()

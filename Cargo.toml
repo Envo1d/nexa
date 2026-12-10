@@ -40,7 +40,7 @@ caseless = "=0.2.2"
 unicode-normalization = "=0.1.26"
 raw-window-handle = "0.6.2"
 windows-collections = "0.3.2"
-cadence-gpui = { git = "https://github.com/Envo1d/cadence-engine", rev = "f999b9b6e87452afda693fb9182dc5efee30f08c" }
+cadence-gpui = { git = "https://github.com/Envo1d/cadence-engine", rev = "6ada023f015fc32d4c549835a584fa355f33e844" }
 directories = "6.0.0"
 rusqlite = { version = "0.43.0", features = ["bundled", "collation"] }
 velopack = { version = "=1.2.161", features = ["public-utils"] }

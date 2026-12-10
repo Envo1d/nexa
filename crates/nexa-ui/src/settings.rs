@@ -475,7 +475,7 @@ impl Gallery {
         if let Some(section) = section {
             self.settings.section = section;
         }
-        self.player = None;
+        self.release_player(cx);
         self.viewer = false;
         self.marquee = None;
         self.details_open = false;

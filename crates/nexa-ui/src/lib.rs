@@ -242,9 +242,9 @@ impl Gallery {
             });
         let gallery = cx.weak_entity();
         window.on_window_should_close(cx, move |_, cx| {
-            let _ = gallery.update(cx, |this, _| {
+            let _ = gallery.update(cx, |this, cx| {
                 // Release the media entity before the native window is destroyed.
-                this.player = None;
+                this.release_player(cx);
             });
             if cx.windows().len() == 1 {
                 // GPUI 0.2.2 otherwise destroys HWND in default WM_CLOSE before
