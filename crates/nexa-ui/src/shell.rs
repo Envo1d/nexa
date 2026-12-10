@@ -154,7 +154,7 @@ impl Gallery {
                     .h_full()
                     .pl(px(20.0))
                     .window_control_area(WindowControlArea::Drag)
-                    .child(img(crate::APP_ICON).size(px(24.0)))
+                    .child(img(crate::app_icon()).size(px(24.0)))
                     .child(
                         div()
                             .text_size(px(nexa_appearance::text::TITLE))

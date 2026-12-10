@@ -114,7 +114,25 @@ const ICONS: &[(&str, &[u8])] = &[
 /// source tree. Kept outside `icons/`, which holds only SVG glyphs.
 pub const APP_ICON: &str = "brand/nexa-icon.png";
 
-const IMAGES: &[(&str, &[u8])] = &[(APP_ICON, include_bytes!("../../../assets/icon.png"))];
+/// Application icon for light themes; `APP_ICON` is the dark-theme icon.
+pub const APP_ICON_LIGHT: &str = "brand/nexa-icon-light.png";
+
+/// The application icon matching the selected theme.
+pub fn app_icon() -> &'static str {
+    if nexa_appearance::selected_is_light() {
+        APP_ICON_LIGHT
+    } else {
+        APP_ICON
+    }
+}
+
+const IMAGES: &[(&str, &[u8])] = &[
+    (APP_ICON, include_bytes!("../../../assets/icon.png")),
+    (
+        APP_ICON_LIGHT,
+        include_bytes!("../../../assets/icon-light.png"),
+    ),
+];
 
 pub struct Assets;
 

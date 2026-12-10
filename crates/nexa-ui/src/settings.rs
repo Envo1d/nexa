@@ -178,6 +178,7 @@ impl Gallery {
         self.settings.saved_appearance = [self.settings.language, self.settings.theme];
         let locale = nexa_util::i18n::apply(self.settings.language);
         nexa_appearance::apply(self.settings.theme, cx);
+        crate::sync_window_icon(window);
         self.shell_background = super::background::shell_image();
         self.search.update(cx, |state, cx| {
             state.set_placeholder(
