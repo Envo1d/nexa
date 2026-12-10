@@ -143,7 +143,7 @@ impl Gallery {
             return;
         }
         self.switch_workspace(false, window, cx);
-        self.player = None;
+        self.release_player(cx);
         self.viewer = false;
         self.marquee = None;
         self.details_open = false;

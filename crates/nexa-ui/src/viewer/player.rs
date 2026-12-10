@@ -212,6 +212,13 @@ impl Player {
         report_control(result);
     }
 
+    /// Pauses the engine so its audio stops at once; dropping the player
+    /// afterwards then joins the decoder threads in silence.
+    pub(crate) fn silence(&self, cx: &mut Context<Self>) {
+        let result = self.inner.update(cx, |inner, cx| inner.pause(cx));
+        report_control(result);
+    }
+
     fn apply_volume(&self, cx: &mut Context<Self>) {
         let audible = if self.muted { 0.0 } else { self.volume };
         self.inner

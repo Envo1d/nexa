@@ -119,7 +119,7 @@ impl Gallery {
             return;
         }
 
-        self.player = None;
+        self.release_player(cx);
         self.marquee = None;
         self.viewer = false;
         self.sort_open = false;
@@ -260,7 +260,7 @@ impl Gallery {
         self.inactive_workspace.selection_anchor = None;
         self.details_open = false;
         self.viewer = false;
-        self.player = None;
+        self.release_player(cx);
         if keep_open_entries {
             // `visible` still indexes the kept entries; the page reload swaps
             // both together and keeps the first visible record in place.

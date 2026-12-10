@@ -215,7 +215,7 @@ impl Gallery {
         }
         self.switch_workspace(false, window, cx);
         self.health_open = true;
-        self.player = None;
+        self.release_player(cx);
         self.viewer = false;
         self.marquee = None;
         self.details_open = false;
