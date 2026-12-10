@@ -31,7 +31,6 @@ fn text_stays_readable_on_every_theme() {
         (Role::Subtle, Role::Surface, 4.5),
         (Role::Accent, Role::Surface, 4.5),
         (Role::TextAccent, Role::AccentSoft, 4.5),
-        (Role::OnAccent, Role::AccentFill, 4.5),
         (Role::OnAccent, Role::AccentEnd, 4.5),
         (Role::OnAccent, Role::DangerFill, 4.5),
         (Role::Danger, Role::Surface, 4.5),
@@ -42,8 +41,12 @@ fn text_stays_readable_on_every_theme() {
         (Role::CharacterText, Role::CharacterBg, 4.5),
     ];
 
+    // The mockup's gradient starts (amber, sand, mist) are lighter than the
+    // 4.5 ratio allows; their bold white labels still keep the large-text 3.0.
+    let large_text = [(Role::OnAccent, Role::AccentFill, 3.0)];
+
     for theme in 0..THEMES {
-        for (foreground, background, minimum) in pairs {
+        for (foreground, background, minimum) in pairs.into_iter().chain(large_text) {
             let ratio = contrast(value_in(theme, foreground), value_in(theme, background));
             assert!(
                 ratio >= minimum,
@@ -61,9 +64,11 @@ fn media_colors_do_not_depend_on_the_theme() {
 }
 
 #[test]
-fn only_the_light_theme_softens_shadows() {
+fn only_the_light_themes_soften_shadows() {
     SELECTED.set(MIST);
     assert_eq!(tint(Role::Shadow, 100), gpui::rgba(0x1e325028));
+    SELECTED.set(SAND);
+    assert_eq!(tint(Role::Shadow, 100), gpui::rgba(0x3a2a1828));
     SELECTED.set(0);
     assert_eq!(tint(Role::Shadow, 100), gpui::rgba(0x00000064));
 }

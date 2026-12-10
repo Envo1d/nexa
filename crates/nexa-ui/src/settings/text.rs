@@ -150,8 +150,8 @@ pub(super) fn text(key: &str) -> &'static str {
         }
         "systemLanguage" => nexa_util::i18n::text("Системный"),
         "theme" => nexa_util::i18n::text("Тема"),
-        "theme-arctic-blue" => nexa_util::i18n::text("Арктический синий"),
-        "theme-forest" => nexa_util::i18n::text("Лес"),
+        "theme-amber" => nexa_util::i18n::text("Янтарь"),
+        "theme-sand" => nexa_util::i18n::text("Песок"),
         "theme-aurora" => nexa_util::i18n::text("Аврора"),
         "theme-sunset" => nexa_util::i18n::text("Закат"),
         "theme-mist" => nexa_util::i18n::text("Туман"),

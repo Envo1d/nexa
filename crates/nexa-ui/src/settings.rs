@@ -32,11 +32,11 @@ pub(super) const UPDATES_SECTION: usize = 4;
 const LANGUAGES: [&str; 3] = ["Системный", "English", "Русский"];
 const THEMES: [&str; nexa_appearance::THEMES] = [
     "themeName",
-    "theme-arctic-blue",
-    "theme-forest",
+    "theme-mist",
     "theme-aurora",
     "theme-sunset",
-    "theme-mist",
+    "theme-amber",
+    "theme-sand",
 ];
 
 #[derive(Clone, Copy)]

@@ -73,6 +73,7 @@ const ICONS: &[(&str, &[u8])] = &[
     icon!("panel-right"),
     icon!("panel-right-close"),
     icon!("panel-right-open"),
+    icon!("palette"),
     icon!("pause"),
     icon!("pen-tool"),
     icon!("play"),

@@ -85,24 +85,24 @@ pub enum Theme {
     #[default]
     #[serde(alias = "graphite")]
     MidnightViolet,
-    ArcticBlue,
-    Forest,
-    #[serde(alias = "rosewood")]
+    #[serde(alias = "paper", alias = "arctic-blue")]
+    Mist,
+    #[serde(alias = "rosewood", alias = "forest")]
     Aurora,
     #[serde(alias = "warm-amber")]
     Sunset,
-    #[serde(alias = "paper")]
-    Mist,
+    Amber,
+    Sand,
 }
 
 impl Theme {
     pub fn from_index(index: usize) -> Self {
         match index {
-            1 => Self::ArcticBlue,
-            2 => Self::Forest,
-            3 => Self::Aurora,
-            4 => Self::Sunset,
-            5 => Self::Mist,
+            1 => Self::Mist,
+            2 => Self::Aurora,
+            3 => Self::Sunset,
+            4 => Self::Amber,
+            5 => Self::Sand,
             _ => Self::MidnightViolet,
         }
     }
@@ -110,11 +110,11 @@ impl Theme {
     pub fn index(self) -> usize {
         match self {
             Self::MidnightViolet => 0,
-            Self::ArcticBlue => 1,
-            Self::Forest => 2,
-            Self::Aurora => 3,
-            Self::Sunset => 4,
-            Self::Mist => 5,
+            Self::Mist => 1,
+            Self::Aurora => 2,
+            Self::Sunset => 3,
+            Self::Amber => 4,
+            Self::Sand => 5,
         }
     }
 }
@@ -649,7 +649,7 @@ mod tests {
         .unwrap();
 
         let store = Store::load_at(paths);
-        assert_eq!(store.config().theme, Theme::Forest);
+        assert_eq!(store.config().theme, Theme::Aurora);
     }
 
     #[test]
@@ -712,6 +712,8 @@ mod tests {
             ("warm-amber", Theme::Sunset),
             ("rosewood", Theme::Aurora),
             ("paper", Theme::Mist),
+            ("arctic-blue", Theme::Mist),
+            ("forest", Theme::Aurora),
         ];
 
         for (legacy, expected) in successors {

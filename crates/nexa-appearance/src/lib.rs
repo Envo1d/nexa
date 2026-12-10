@@ -15,7 +15,7 @@ thread_local! {
 /// Builds media surfaces with a dark palette even in the light theme.
 pub fn in_dark<T>(build: impl FnOnce() -> T) -> T {
     let selected = SELECTED.get();
-    if selected != MIST {
+    if !is_light(selected) {
         return build();
     }
 
@@ -26,8 +26,16 @@ pub fn in_dark<T>(build: impl FnOnce() -> T) -> T {
     result
 }
 
-/// Persisted index of the light theme.
-const MIST: usize = 5;
+/// Persisted indices of the light themes.
+const MIST: usize = 1;
+const SAND: usize = 5;
+
+/// Radial glow opacity behind the shell per theme, as in the redesign mockup.
+const GLOW_STRENGTH: [f32; THEMES] = [0.16, 0.12, 0.20, 0.20, 0.18, 0.12];
+
+fn is_light(theme: usize) -> bool {
+    matches!(theme, MIST | SAND)
+}
 
 /// Corner radii in logical pixels.
 pub mod radius {
@@ -70,7 +78,7 @@ pub fn paint(role: Role) -> Rgba {
 
 /// A role with the given alpha. The light theme softens drop shadows.
 pub fn tint(role: Role, alpha: u8) -> Rgba {
-    let softened = role == Role::Shadow && SELECTED.get() == MIST;
+    let softened = role == Role::Shadow && is_light(SELECTED.get());
     let alpha = if softened {
         (f32::from(alpha) * 0.4).round() as u8
     } else {
@@ -99,19 +107,19 @@ pub fn blend(base: Role, toward: Role, amount: f32) -> Rgba {
 }
 
 pub fn shell_glow_strength() -> f32 {
-    if SELECTED.get() == MIST { 0.12 } else { 0.14 }
+    GLOW_STRENGTH[SELECTED.get().min(THEMES - 1)]
 }
 
 /// How strongly a modal backdrop dims the window behind it.
 pub fn backdrop_strength() -> f32 {
-    if SELECTED.get() == MIST { 0.35 } else { 0.67 }
+    if is_light(SELECTED.get()) { 0.35 } else { 0.67 }
 }
 
 pub fn apply(index: usize, cx: &mut App) {
     let index = index.min(THEMES - 1);
     SELECTED.set(index);
     Theme::change(
-        if index == MIST {
+        if is_light(index) {
             ThemeMode::Light
         } else {
             ThemeMode::Dark

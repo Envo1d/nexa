@@ -33,14 +33,13 @@ pub(super) fn shell_image() -> Arc<RenderImage> {
 }
 
 fn glow_amount(x: f32, y: f32) -> f32 {
-    // CSS: ellipse farthest-corner at 40% -35%, fading to transparent at 55%.
-    let radius_x = 0.6 * std::f32::consts::SQRT_2;
-    let radius_y = 1.35 * std::f32::consts::SQRT_2;
-    let dx = (x - 0.4) / radius_x;
-    let dy = (y + 0.35) / radius_y;
+    // Mockup: `radial-gradient(900px 440px at 50% -60px, color, transparent)`
+    // on a 1440x900 shell, normalized so the texture scales with the window.
+    let dx = (x - 0.5) / (900.0 / 1440.0);
+    let dy = (y + 60.0 / 900.0) / (440.0 / 900.0);
     let distance = dx.hypot(dy);
 
-    (1.0 - distance / 0.55).clamp(0.0, 1.0)
+    (1.0 - distance).clamp(0.0, 1.0)
 }
 
 #[cfg(test)]
