@@ -7,7 +7,7 @@ This release makes character search respect the copyright you picked and fixes s
 
 ## Fixed
 
-- Choosing "alice (test2)" from the search suggestions also showed files of "alice (test1)". The search chip now reads "alice (test2)" and results contain only that character from that copyright. This works in the Library, in replacement candidates and in the demo catalog. Suggestions already applied are not offered again, while a same-named character from another copyright still is.
+- Choosing "alice (test2)" from the search suggestions also showed files of "alice (test1)". The search chip now reads "alice (test2)" and results contain only that character from that copyright. This works everywhere you can search by character except Incoming: the Library, Favorites, replacement candidates, the demo catalog and the Dictionaries filter. Suggestions already applied are not offered again, while a same-named character from another copyright still is.
 - The loader on the Scan button in Incoming did not spin while a scan was running. It spins now.
 - Settings > Updates showed a coloured placeholder instead of the app icon when a new version was available. It now shows the app icon.
 - The toast behind a close button (for example the update toast) showed through the button. The close button is now opaque.
@@ -16,4 +16,4 @@ This release makes character search respect the copyright you picked and fixes s
 ## Notes
 
 - Installed copies update through the usual update feed. Settings, the catalog and your data carry over unchanged.
-- Clicking a character in the Details panel still searches by name only, so it matches that name under every copyright.
+- Clicking a character in the Details panel now adds "name (copyright)" to the search, so it matches that character only. Incoming search is by file name and path and is unchanged.

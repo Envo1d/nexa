@@ -85,3 +85,31 @@ fn qualified_character_suggestions_apply_their_copyright() {
         .collect();
     assert_eq!(remaining, ["alice", "alice (test1)"]);
 }
+
+#[test]
+fn character_links_search_by_name_and_copyright() {
+    let mut entry = nexa_catalog::catalog::demo_entries().remove(0);
+    entry.characters = "Alice, Bob".into();
+    entry.details.character_copyrights = vec![
+        ("Alice".into(), "Test2".into()),
+        ("Bob".into(), String::new()),
+    ];
+
+    assert_eq!(
+        character_links(&entry),
+        [
+            ("Alice".to_owned(), "Alice (Test2)".to_owned()),
+            ("Bob".to_owned(), "Bob".to_owned()),
+        ]
+    );
+
+    entry.details.character_copyrights.clear();
+
+    assert_eq!(
+        character_links(&entry),
+        [
+            ("Alice".to_owned(), "Alice".to_owned()),
+            ("Bob".to_owned(), "Bob".to_owned()),
+        ]
+    );
+}

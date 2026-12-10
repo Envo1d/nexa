@@ -1766,6 +1766,61 @@ mod tests {
     }
 
     #[test]
+    fn qualified_character_term_matches_only_that_copyright() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = directory.path().join("vault.db");
+        fixture(
+            &database,
+            &[("a.jpg", "image", Some(2)), ("b.jpg", "image", Some(1))],
+        );
+        {
+            // Fixture character 1 is Alice of Wonderland. Add a second Alice
+            // under another copyright and link one file to each. The fixture
+            // links every file to character 1, so reset those links first.
+            let connection = Connection::open(&database).unwrap();
+            connection
+                .execute_batch(concat!(
+                    "INSERT INTO copyrights VALUES(2,'Test2','test2');",
+                    "INSERT INTO characters VALUES(2,'Alice','alice',2);",
+                    "DELETE FROM media_characters;",
+                    "INSERT INTO media_characters VALUES(1,1,1);",
+                    "INSERT INTO media_characters VALUES(2,2,2);",
+                ))
+                .unwrap();
+        }
+        let config = Config {
+            library_path: Some("C:/Library".into()),
+            ..Default::default()
+        };
+        let paths = paths(database);
+        let titles = |search: &str| {
+            let page = super::browse(
+                &paths,
+                &config,
+                &BrowseQuery {
+                    search: search.into(),
+                    ..Default::default()
+                },
+                0,
+                10,
+            )
+            .unwrap();
+            let mut names: Vec<_> = page
+                .entries
+                .iter()
+                .map(|entry| entry.details.filename.clone())
+                .collect();
+            names.sort();
+            names
+        };
+
+        assert_eq!(titles("Alice (Test2)"), ["b.jpg"]);
+        assert_eq!(titles("alice (wonderland)"), ["a.jpg"]);
+        assert!(titles("Alice (Missing)").is_empty());
+        assert_eq!(titles("Alice"), ["a.jpg", "b.jpg"]);
+    }
+
+    #[test]
     fn library_type_counts_follow_search_and_scope_but_not_the_type_filter() {
         let directory = tempfile::tempdir().unwrap();
         let database = directory.path().join("vault.db");
