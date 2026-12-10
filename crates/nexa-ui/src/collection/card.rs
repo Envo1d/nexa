@@ -66,8 +66,8 @@ impl Gallery {
                 view.flex()
                     .items_center()
                     .justify_center()
-                    .bg(paint(Role::SurfaceRaised))
-                    .text_color(paint(Role::Muted))
+                    .bg(super::placeholder::gradient(&entry.path))
+                    .text_color(paint(Role::OnAccent))
                     .child(icon(if entry.video { "video" } else { "image" }).size(px(28.0)))
             })
             .child(
