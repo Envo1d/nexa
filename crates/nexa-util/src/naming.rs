@@ -9,6 +9,27 @@ pub fn name_key(value: &str) -> String {
     caseless::default_case_fold_str(&decomposed).nfc().collect()
 }
 
+/// Reads a search term written as `name (copyright)`, the label of a
+/// copyright-qualified character suggestion, into `(name key, copyright key)`
+/// candidates. Names may themselves contain ` (`, so every split is returned.
+pub fn qualified_name_keys(term: &str) -> Vec<(String, String)> {
+    let term = term.trim();
+    if !term.ends_with(')') {
+        return Vec::new();
+    }
+
+    let inner_end = term.len() - 1;
+    term.match_indices(" (")
+        .filter_map(|(position, _)| {
+            let name = term[..position].trim();
+            let copyright = term[position + 2..inner_end].trim();
+
+            (!name.is_empty() && !copyright.is_empty())
+                .then(|| (name_key(name), name_key(copyright)))
+        })
+        .collect()
+}
+
 /// Natural, Unicode-insensitive filename ordering; directory prefixes do not affect names.
 pub fn compare_names(a: &str, b: &str) -> std::cmp::Ordering {
     let a = name_key(a.rsplit(['/', '\\']).next().unwrap_or(a));
@@ -51,4 +72,21 @@ pub fn compare_names(a: &str, b: &str) -> std::cmp::Ordering {
         }
     }
     a.len().cmp(&b.len())
+}
+
+#[cfg(test)]
+mod qualified_tests {
+    use super::qualified_name_keys;
+
+    #[test]
+    fn reads_every_name_and_copyright_split() {
+        assert_eq!(
+            qualified_name_keys(" Alice (Test 2) "),
+            [("alice".to_owned(), "test 2".to_owned())]
+        );
+        assert_eq!(qualified_name_keys("Foo (x) (y)").len(), 2);
+        assert!(qualified_name_keys("alice").is_empty());
+        assert!(qualified_name_keys("alice ()").is_empty());
+        assert!(qualified_name_keys("(test)").is_empty());
+    }
 }

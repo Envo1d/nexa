@@ -452,6 +452,24 @@ fn demo_tags(index: usize) -> &'static [&'static str] {
     TAGS[index % TAGS.len()]
 }
 
+/// A `name (copyright)` term selects the character of that copyright only.
+fn qualified_character_match(entry: &Entry, term: &str) -> bool {
+    let candidates = nexa_util::naming::qualified_name_keys(term);
+
+    entry
+        .details
+        .character_copyrights
+        .iter()
+        .any(|(name, copyright)| {
+            let name = nexa_util::naming::name_key(name);
+            let copyright = nexa_util::naming::name_key(copyright);
+
+            candidates.iter().any(|(wanted_name, wanted_copyright)| {
+                *wanted_name == name && *wanted_copyright == copyright
+            })
+        })
+}
+
 pub fn matching(entries: &[Entry], query: &str, videos_only: bool) -> Vec<usize> {
     let terms: Vec<_> = query
         .split(';')
@@ -473,7 +491,8 @@ pub fn matching(entries: &[Entry], query: &str, videos_only: bool) -> Vec<usize>
                     || entry
                         .characters
                         .split(", ")
-                        .any(|value| nexa_util::naming::name_key(value) == *term);
+                        .any(|value| nexa_util::naming::name_key(value) == *term)
+                    || qualified_character_match(entry, term);
                 let local_filename_match = !entry.demo
                     && nexa_util::naming::name_key(&entry.details.filename).contains(term);
 

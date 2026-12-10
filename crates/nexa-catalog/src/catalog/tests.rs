@@ -347,3 +347,18 @@ fn demo_details_follow_the_reference_annotations_and_technical_fixture() {
         vec!["Wonderland", "Lunar Tales"]
     );
 }
+
+#[test]
+fn qualified_character_term_matches_only_that_copyright() {
+    let mut entries = demo_entries();
+    entries.truncate(3);
+    for (entry, copyright) in entries.iter_mut().zip(["test1", "test2", "test2"]) {
+        entry.characters = "alice".into();
+        entry.details.character_copyrights = vec![("alice".into(), copyright.into())];
+    }
+
+    assert_eq!(matching(&entries, "alice", false), [0, 1, 2]);
+    assert_eq!(matching(&entries, "alice (test2)", false), [1, 2]);
+    assert_eq!(matching(&entries, "Alice (TEST1)", false), [0]);
+    assert!(matching(&entries, "alice (missing)", false).is_empty());
+}

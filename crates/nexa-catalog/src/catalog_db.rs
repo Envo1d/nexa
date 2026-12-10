@@ -485,25 +485,50 @@ impl Base {
             .map(str::trim)
             .filter(|value| !value.is_empty())
         {
-            let key = naming::name_key(value);
-            filtered.values.push(Value::Text(key));
-            let index = filtered.values.len();
-            filtered.sql.push_str(&format!(
-                concat!(
-                    " AND (EXISTS(SELECT 1 FROM artists d WHERE d.id=m.artist_id ",
-                    "AND d.name_key=?{0}) OR EXISTS(SELECT 1 FROM media_copyrights l ",
-                    "JOIN copyrights d ON d.id=l.copyright_id WHERE l.media_id=m.id ",
-                    "AND d.name_key=?{0}) OR EXISTS(SELECT 1 FROM media_characters l ",
-                    "JOIN characters d ON d.id=l.character_id WHERE l.media_id=m.id ",
-                    "AND d.name_key=?{0}) OR EXISTS(SELECT 1 FROM media_tags l ",
-                    "JOIN tags d ON d.id=l.tag_id WHERE l.media_id=m.id AND d.name_key=?{0}))",
-                ),
-                index,
-            ));
+            push_search_term(&mut filtered.sql, &mut filtered.values, value);
         }
 
         filtered
     }
+}
+
+/// Appends one `AND (...)` search condition. A term matches an artist,
+/// copyright, character or tag by exact name key. A term written as
+/// `name (copyright)` additionally matches the character of that name that
+/// belongs to that copyright, and no character of the same name elsewhere.
+pub fn push_search_term(sql: &mut String, values: &mut Vec<Value>, term: &str) {
+    values.push(Value::Text(naming::name_key(term)));
+    let index = values.len();
+    sql.push_str(&format!(
+        concat!(
+            " AND (EXISTS(SELECT 1 FROM artists d WHERE d.id=m.artist_id ",
+            "AND d.name_key=?{0}) OR EXISTS(SELECT 1 FROM media_copyrights l ",
+            "JOIN copyrights d ON d.id=l.copyright_id WHERE l.media_id=m.id ",
+            "AND d.name_key=?{0}) OR EXISTS(SELECT 1 FROM media_characters l ",
+            "JOIN characters d ON d.id=l.character_id WHERE l.media_id=m.id ",
+            "AND d.name_key=?{0}) OR EXISTS(SELECT 1 FROM media_tags l ",
+            "JOIN tags d ON d.id=l.tag_id WHERE l.media_id=m.id AND d.name_key=?{0})",
+        ),
+        index,
+    ));
+
+    for (name, copyright) in naming::qualified_name_keys(term) {
+        values.push(Value::Text(name));
+        let name_index = values.len();
+        values.push(Value::Text(copyright));
+        let copyright_index = values.len();
+        sql.push_str(&format!(
+            concat!(
+                " OR EXISTS(SELECT 1 FROM media_characters l ",
+                "JOIN characters d ON d.id=l.character_id ",
+                "JOIN copyrights c ON c.id=d.copyright_id WHERE l.media_id=m.id ",
+                "AND d.name_key=?{0} AND c.name_key=?{1})",
+            ),
+            name_index, copyright_index,
+        ));
+    }
+
+    sql.push(')');
 }
 
 fn query_type_counts(connection: &Connection, base: &Base) -> Result<[usize; 3], String> {

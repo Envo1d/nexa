@@ -68,3 +68,20 @@ fn typed_terms_are_added_once_to_the_applied_filters() {
     assert_eq!(super::append("City", "night; CITY ;"), "City; night");
     assert_eq!(super::append("", "  "), "");
 }
+
+#[test]
+fn qualified_character_suggestions_apply_their_copyright() {
+    let records = vec![
+        record("alice", Category::Character, "test1"),
+        record("alice", Category::Character, "test2"),
+        record("alice", Category::Tag, ""),
+    ];
+    let alice: Vec<_> = matches("ali", &records).iter().map(label).collect();
+    assert_eq!(alice, ["alice", "alice (test1)", "alice (test2)"]);
+    assert_eq!(choose("ali", "alice (test2)"), "alice (test2)");
+    let remaining: Vec<_> = matches("alice (test2); ali", &records)
+        .iter()
+        .map(label)
+        .collect();
+    assert_eq!(remaining, ["alice", "alice (test1)"]);
+}

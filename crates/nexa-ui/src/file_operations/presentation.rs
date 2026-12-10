@@ -422,12 +422,8 @@ impl Gallery {
                 .border_color(paint(LINE))
                 .bg(paint(Role::SurfaceInput));
             for (i, record) in options.iter().enumerate() {
-                let name = record.name.clone();
-                let label = if record.copyright.is_empty() {
-                    name.clone()
-                } else {
-                    format!("{} ({})", name, record.copyright)
-                };
+                let name = super::super::search_suggestions::label(record);
+                let label = name.clone();
                 suggestions = suggestions.child(
                     operation_button(("replacement-option", i), "")
                         .justify_between()

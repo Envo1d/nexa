@@ -224,6 +224,7 @@ impl Gallery {
             return;
         }
         let config = self.settings_draft(cx);
+        let before = self.settings.store.config().clone();
         match self.settings.store.save(config) {
             Ok(()) => {
                 self.settings.saved_paths = self.settings.paths.clone();
@@ -244,7 +245,15 @@ impl Gallery {
                     storage = "gpui_settings",
                     "Settings saved to the active configuration"
                 );
-                self.request_disk_sync(cx);
+
+                if before.same_disk_structure(self.settings.store.config()) {
+                    tracing::debug!(
+                        operation = "disk_sync",
+                        "Disk synchronization skipped after settings save: disk structure unchanged"
+                    );
+                } else {
+                    self.request_disk_sync(cx);
+                }
             }
             Err(error) => {
                 self.settings.saved = false;
@@ -689,5 +698,34 @@ impl Gallery {
             });
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use nexa_platform::config::{Config, Theme};
+
+    #[test]
+    fn theme_and_update_preferences_do_not_change_disk_structure() {
+        let before = Config::default();
+        let after = Config {
+            theme: Theme::Mist,
+            auto_scan: !before.auto_scan,
+            auto_update_check: !before.auto_update_check,
+            ..before.clone()
+        };
+
+        assert!(before.same_disk_structure(&after));
+    }
+
+    #[test]
+    fn disk_layout_changes_are_detected() {
+        let before = Config::default();
+        let after = Config {
+            sync_structure: !before.sync_structure,
+            ..before.clone()
+        };
+
+        assert!(!before.same_disk_structure(&after));
     }
 }

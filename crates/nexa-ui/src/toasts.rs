@@ -377,35 +377,43 @@ impl Gallery {
                         )
                     }))
                     .child(
-                        // `.toast-dismiss`: revealed while the card is hovered.
+                        // `.toast-dismiss`: revealed while the card is hovered. The
+                        // outer layer is an opaque disc so the card, its border and
+                        // the glyph mark underneath never show through the button.
                         div()
-                            .id(("toast-close", id as usize))
                             .absolute()
                             .top(px(-5.0))
                             .left(px(-5.0))
                             .size(px(22.0))
-                            .flex()
-                            .items_center()
-                            .justify_center()
                             .rounded_full()
-                            .border_1()
-                            .border_color(paint(Role::LineStrong))
-                            .bg(paint(Role::SurfaceRaised))
-                            .text_color(paint(Role::Muted))
+                            .bg(paint(Role::Shell))
                             .opacity(0.0)
                             .group_hover(group, |style| style.opacity(1.0))
-                            .cursor_pointer()
-                            .hover(|style| {
-                                style
-                                    .bg(paint(Role::SurfaceHover))
-                                    .text_color(paint(Role::Text))
-                            })
-                            .child(icon("close").size(px(14.0)))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.toasts.dismiss(id);
-                                this.settle_distribution_undo(cx);
-                                cx.notify();
-                            })),
+                            .child(
+                                div()
+                                    .id(("toast-close", id as usize))
+                                    .size_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded_full()
+                                    .border_1()
+                                    .border_color(paint(Role::LineStrong))
+                                    .bg(paint(Role::SurfaceRaised))
+                                    .text_color(paint(Role::Muted))
+                                    .cursor_pointer()
+                                    .hover(|style| {
+                                        style
+                                            .bg(paint(Role::SurfaceHover))
+                                            .text_color(paint(Role::Text))
+                                    })
+                                    .child(icon("close").size(px(14.0)))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.toasts.dismiss(id);
+                                        this.settle_distribution_undo(cx);
+                                        cx.notify();
+                                    })),
+                            ),
                     )
             }))
     }
