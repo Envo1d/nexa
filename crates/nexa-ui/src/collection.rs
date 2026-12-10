@@ -8,6 +8,7 @@ use super::{ACCENT, Gallery, MUTED, TEXT, shell::icon};
 mod card;
 mod empty;
 mod list;
+mod placeholder;
 
 pub(super) fn first_visible_position(offset_y: f32, columns: usize, row_height: f32) -> usize {
     if row_height <= 0.0 {

@@ -132,6 +132,30 @@ roles! {
     Backdrop: [0x05040c, 0x1e3250, 0x05040c, 0x05040c, 0x05040c, 0x3a2a18];
     /// Drop shadows.
     Shadow: [0x000000, 0x1e3250, 0x000000, 0x000000, 0x000000, 0x3a2a18];
+    /// Preview placeholder gradient 1, start; the same on every theme.
+    Placeholder1From: [0x8d7ab5, 0x8d7ab5, 0x8d7ab5, 0x8d7ab5, 0x8d7ab5, 0x8d7ab5];
+    /// Preview placeholder gradient 1, end.
+    Placeholder1To: [0x2c4a5e, 0x2c4a5e, 0x2c4a5e, 0x2c4a5e, 0x2c4a5e, 0x2c4a5e];
+    /// Preview placeholder gradient 2, start.
+    Placeholder2From: [0xc77ba5, 0xc77ba5, 0xc77ba5, 0xc77ba5, 0xc77ba5, 0xc77ba5];
+    /// Preview placeholder gradient 2, end.
+    Placeholder2To: [0x3b2a55, 0x3b2a55, 0x3b2a55, 0x3b2a55, 0x3b2a55, 0x3b2a55];
+    /// Preview placeholder gradient 3, start.
+    Placeholder3From: [0x6f9a72, 0x6f9a72, 0x6f9a72, 0x6f9a72, 0x6f9a72, 0x6f9a72];
+    /// Preview placeholder gradient 3, end.
+    Placeholder3To: [0x1f3d2c, 0x1f3d2c, 0x1f3d2c, 0x1f3d2c, 0x1f3d2c, 0x1f3d2c];
+    /// Preview placeholder gradient 4, start.
+    Placeholder4From: [0xd3a57f, 0xd3a57f, 0xd3a57f, 0xd3a57f, 0xd3a57f, 0xd3a57f];
+    /// Preview placeholder gradient 4, end.
+    Placeholder4To: [0x3d4d66, 0x3d4d66, 0x3d4d66, 0x3d4d66, 0x3d4d66, 0x3d4d66];
+    /// Preview placeholder gradient 5, start.
+    Placeholder5From: [0x5fb3bd, 0x5fb3bd, 0x5fb3bd, 0x5fb3bd, 0x5fb3bd, 0x5fb3bd];
+    /// Preview placeholder gradient 5, end.
+    Placeholder5To: [0xc9b48c, 0xc9b48c, 0xc9b48c, 0xc9b48c, 0xc9b48c, 0xc9b48c];
+    /// Preview placeholder gradient 6, start.
+    Placeholder6From: [0x4d5a99, 0x4d5a99, 0x4d5a99, 0x4d5a99, 0x4d5a99, 0x4d5a99];
+    /// Preview placeholder gradient 6, end.
+    Placeholder6To: [0xc58a5c, 0xc58a5c, 0xc58a5c, 0xc58a5c, 0xc58a5c, 0xc58a5c];
     /// Radial glow behind the shell.
     Glow: [0x6e46e6, 0x216b9e, 0x2dbeb4, 0xdc5064, 0xe69632, 0xc4682b];
 }

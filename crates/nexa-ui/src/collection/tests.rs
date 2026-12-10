@@ -61,3 +61,17 @@ fn reload_scrolls_only_when_the_first_visible_record_moved() {
     assert_eq!(moved_anchor_row(paths, anchor("missing", 0), 2), None);
     assert_eq!(moved_anchor_row(paths, None, 2), None);
 }
+
+#[test]
+fn placeholder_gradient_is_stable_per_path_and_varies_between_files() {
+    let first = Path::new("D:/Media/a.jpg");
+    assert_eq!(
+        super::placeholder::gradient_index(first),
+        super::placeholder::gradient_index(first)
+    );
+
+    let indexes: std::collections::HashSet<_> = (0..40)
+        .map(|n| super::placeholder::gradient_index(Path::new(&format!("D:/Media/{n}.jpg"))))
+        .collect();
+    assert!(indexes.len() > 3);
+}
