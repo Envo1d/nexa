@@ -8,12 +8,11 @@
 
 use std::path::{Path, PathBuf};
 
-use rusqlite::{OptionalExtension, Row, types::Value};
+use rusqlite::{OptionalExtension, Row};
 
 use nexa_catalog::catalog::Entry;
 use nexa_catalog::catalog_db;
 use nexa_platform::config::{Config, Paths};
-use nexa_util::naming::name_key;
 
 mod queries;
 mod workflow;
@@ -203,13 +202,11 @@ fn stage_prefix(path: &str) -> Option<String> {
     (!key.is_empty()).then(|| format!("{key}/"))
 }
 
-fn search_values(search: &str) -> Vec<Value> {
+fn search_terms(search: &str) -> impl Iterator<Item = &str> {
     search
         .split(';')
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .map(|value| Value::Text(name_key(value)))
-        .collect()
 }
 
 fn backup(paths: &Paths) -> PathBuf {

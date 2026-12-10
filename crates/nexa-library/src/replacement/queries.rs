@@ -4,7 +4,7 @@ use rusqlite::{params_from_iter, types::Value};
 
 use super::{
     Candidates, Record, SELECT_BODY, SELECT_FROM, Source, candidate, is_main, is_stage, root,
-    search_values, stage_prefix,
+    search_terms, stage_prefix,
 };
 use nexa_catalog::catalog_db;
 use nexa_platform::config::{Config, Paths};
@@ -113,21 +113,8 @@ pub fn candidates(
         );
     }
 
-    for key in search_values(search) {
-        values.push(key);
-        let index = values.len();
-        sql.push_str(&format!(
-            concat!(
-                " AND (EXISTS(SELECT 1 FROM artists d WHERE d.id=m.artist_id ",
-                "AND d.name_key=?{index}) OR EXISTS(SELECT 1 FROM media_copyrights l ",
-                "JOIN copyrights d ON d.id=l.copyright_id WHERE l.media_id=m.id ",
-                "AND d.name_key=?{index}) OR EXISTS(SELECT 1 FROM media_characters l ",
-                "JOIN characters d ON d.id=l.character_id WHERE l.media_id=m.id ",
-                "AND d.name_key=?{index}) OR EXISTS(SELECT 1 FROM media_tags l ",
-                "JOIN tags d ON d.id=l.tag_id WHERE l.media_id=m.id AND d.name_key=?{index}))",
-            ),
-            index = index,
-        ));
+    for term in search_terms(search) {
+        catalog_db::push_search_term(&mut sql, &mut values, term);
     }
 
     values.push(Value::Integer(after));

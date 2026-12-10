@@ -16,6 +16,16 @@ pub(super) struct Suggestions {
     scroll: gpui::ScrollHandle,
 }
 
+/// The text a suggestion applies and shows: characters carry their copyright
+/// (`alice (test2)`) so the filter selects exactly that character.
+pub(super) fn label(record: &Record) -> String {
+    if record.category == Category::Character && !record.copyright.is_empty() {
+        format!("{} ({})", record.name, record.copyright)
+    } else {
+        record.name.clone()
+    }
+}
+
 pub(super) fn matches(query: &str, records: &[Record]) -> Vec<Record> {
     let mut parts: Vec<_> = query.split(';').map(str::trim).collect();
     let query = naming::name_key(parts.pop().unwrap_or_default());
@@ -27,7 +37,10 @@ pub(super) fn matches(query: &str, records: &[Record]) -> Vec<Record> {
     let mut unique = BTreeMap::new();
     for record in records {
         let name = naming::name_key(&record.name);
-        if name.contains(&query) && !existing.contains(&name) {
+        let applied =
+            existing.contains(&name) || existing.contains(&naming::name_key(&label(record)));
+
+        if name.contains(&query) && !applied {
             unique.insert(
                 (record.category, name, record.copyright.clone()),
                 record.clone(),
@@ -112,7 +125,7 @@ impl Gallery {
         if self.search_suggestions.open
             && let Some(record) = self.search_suggestions.active.and_then(|i| options.get(i))
         {
-            self.choose_search_suggestion(&record.name, window, cx);
+            self.choose_search_suggestion(&label(record), window, cx);
         } else {
             self.search_suggestions.applied = append(
                 &self.search_suggestions.applied,
@@ -218,13 +231,8 @@ impl Gallery {
                         spread_radius: px(0.),
                     }])
                     .children(options.into_iter().enumerate().map(|(index, record)| {
-                        let label = if record.category == Category::Character
-                            && !record.copyright.is_empty()
-                        {
-                            format!("{} ({})", record.name, record.copyright)
-                        } else {
-                            record.name.clone()
-                        };
+                        let applied_label = label(&record);
+                        let label = applied_label.clone();
                         motion::button(("library-search-option", index))
                             .keyboard_focus(false)
                             .w_full()
@@ -253,7 +261,7 @@ impl Gallery {
                                     .child(record.category.singular()),
                             )
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                this.choose_search_suggestion(&record.name, window, cx)
+                                this.choose_search_suggestion(&applied_label, window, cx)
                             }))
                     })),
             )

@@ -1,4 +1,9 @@
-use gpui::{BoxShadow, Context, Div, Focusable, Stateful, div, point, prelude::*, px};
+use std::time::Duration;
+
+use gpui::{
+    Animation, AnimationExt, BoxShadow, Context, Div, Focusable, Stateful, Transformation, div,
+    percentage, point, prelude::*, px,
+};
 use gpui_component::input::{Backspace, Input};
 use nexa_appearance::{Role, paint, tint};
 
@@ -305,11 +310,27 @@ impl Gallery {
         };
 
         crate::controls::button("toolbar-scan", "")
-            .child(icon(name).size(px(16.0)))
+            .child(scan_icon(name, running))
             .child(label.to_owned())
             .when(running, |view| view.opacity(0.6).cursor_default())
             .on_click(cx.listener(|this, _, _, cx| this.settings_scan(SourceKind::Stage, cx)))
     }
+}
+
+/// The scan glyph; while a scan runs the loader turns once every 1.2 s.
+fn scan_icon(name: &'static str, running: bool) -> gpui::AnyElement {
+    let glyph = icon(name).size(px(16.0));
+    if !running {
+        return glyph.into_any_element();
+    }
+
+    glyph
+        .with_animation(
+            "toolbar-scan-spinner",
+            Animation::new(Duration::from_millis(1200)).repeat(),
+            |glyph, delta| glyph.transform(Transformation::rotate(percentage(delta))),
+        )
+        .into_any_element()
 }
 
 fn type_chip(

@@ -1,4 +1,4 @@
-use gpui::{Context, Div, FontWeight, div, prelude::*, px};
+use gpui::{Context, Div, FontWeight, div, img, prelude::*, px};
 use nexa_appearance::{Role, paint, radius};
 
 use super::presentation::{action, badge, described, label, notice, panel, row, small, track};
@@ -470,13 +470,7 @@ impl Gallery {
                             .flex()
                             .items_center()
                             .gap(px(12.0))
-                            .child(div().size(px(40.0)).flex_shrink_0().rounded(px(10.0)).bg(
-                                gpui::linear_gradient(
-                                    140.0,
-                                    gpui::linear_color_stop(paint(Role::AccentFill), 0.0),
-                                    gpui::linear_color_stop(paint(Role::AccentEnd), 1.0),
-                                ),
-                            ))
+                            .child(img(crate::app_icon()).size(px(40.0)).flex_shrink_0())
                             .child(
                                 div()
                                     .flex_1()

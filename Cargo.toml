@@ -9,7 +9,7 @@ resolver = "3"
 # The application release version: only `crates/nexa` inherits it; every other
 # crate declares its own version (ADR-179). The release
 # scripts read it from here.
-version = "3.6.0"
+version = "3.6.2"
 edition = "2024"
 publish = false
 

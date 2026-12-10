@@ -227,7 +227,7 @@ impl Gallery {
                                 .map(|r| {
                                     super::search_suggestions::choose(
                                         &query.read(cx).value(),
-                                        &r.name,
+                                        &super::search_suggestions::label(r),
                                     )
                                 })
                         } else {
