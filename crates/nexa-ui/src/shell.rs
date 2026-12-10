@@ -92,7 +92,7 @@ pub(super) fn icon(name: &'static str) -> Icon {
             "grid" => "layout-grid",
             "reset" => "rotate-ccw",
             "person" => "user-round",
-            "artist" => "pen-tool",
+            "artist" => "palette",
             "trash" => "trash-2",
             "share" => "share-2",
             "staging" => "folder-input",

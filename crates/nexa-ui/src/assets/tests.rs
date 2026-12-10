@@ -135,6 +135,7 @@ fn application_icon_paths_resolve() {
         "nav-menu",
         "nav-settings",
         "nav-star",
+        "palette",
         "pause",
         "pen-tool",
         "play",

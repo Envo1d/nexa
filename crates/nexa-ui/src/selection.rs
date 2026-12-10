@@ -265,7 +265,9 @@ impl Gallery {
         cx: &mut Context<Self>,
     ) {
         let viewport = self.collection_bounds;
-        if self.viewer || event.button != MouseButton::Left {
+        // An empty collection shows its own buttons (reset filters, scan,
+        // retry); a rectangle drag there would swallow their clicks.
+        if self.viewer || self.visible.is_empty() || event.button != MouseButton::Left {
             return;
         }
 

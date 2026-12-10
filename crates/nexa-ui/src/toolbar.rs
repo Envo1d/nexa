@@ -310,66 +310,6 @@ impl Gallery {
             .when(running, |view| view.opacity(0.6).cursor_default())
             .on_click(cx.listener(|this, _, _, cx| this.settings_scan(SourceKind::Stage, cx)))
     }
-
-    /// Progress of a running scan above the Incoming collection.
-    pub(super) fn scan_progress(&self) -> Option<Div> {
-        let scan = &self.settings.scan;
-        if !self.stage || !scan.running {
-            return None;
-        }
-
-        let amount = if scan.scanned == 0 {
-            0.0
-        } else {
-            (scan.extracted as f32 / scan.scanned as f32).clamp(0.0, 1.0)
-        };
-        let counts = if nexa_util::i18n::english() {
-            format!("Files: {} · Problems: {}", scan.scanned, scan.errors)
-        } else {
-            format!("Файлов: {} · Проблем: {}", scan.scanned, scan.errors)
-        };
-
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .flex_shrink_0()
-                .gap(px(8.0))
-                .mb(px(12.0))
-                .px(px(14.0))
-                .py(px(10.0))
-                .rounded(px(nexa_appearance::radius::LG))
-                .border_1()
-                .border_color(paint(LINE))
-                .bg(paint(Role::Surface))
-                .child(
-                    div()
-                        .flex()
-                        .justify_between()
-                        .text_size(px(nexa_appearance::text::SMALL))
-                        .child(nexa_util::i18n::text("Сканирование входящих…"))
-                        .child(
-                            div()
-                                .text_size(px(nexa_appearance::text::CAPTION))
-                                .text_color(paint(MUTED))
-                                .child(counts),
-                        ),
-                )
-                .child(
-                    div()
-                        .h(px(6.0))
-                        .rounded_full()
-                        .bg(paint(Role::SurfaceHover))
-                        .child(
-                            div()
-                                .h_full()
-                                .w(gpui::relative(amount))
-                                .rounded_full()
-                                .bg(paint(Role::Accent)),
-                        ),
-                ),
-        )
-    }
 }
 
 fn type_chip(

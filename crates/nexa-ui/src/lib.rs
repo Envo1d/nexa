@@ -912,7 +912,6 @@ impl Render for Gallery {
                                         )
                                     })
                                     .relative()
-                                    .children(self.scan_progress())
                                     .child(content)
                                     .children(self.collection_status(cx))
                                     .children(self.selection_bar(cx)),
