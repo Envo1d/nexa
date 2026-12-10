@@ -1,28 +1,19 @@
 ## Highlights
 
-A new app icon and a refreshed set of themes.
+This release makes character search respect the copyright you picked and fixes several small interface problems.
 
-- **New icon:** a four-tile grid, with a light version that follows light themes.
-- **Updated themes:** Midnight Violet, Mist, Aurora, Sunset, Amber and the light Sand.
-
-## Added
-
-- The logo in the title bar and the update window, and the window and taskbar icon, switch to a light version on the light themes (Mist and Sand).
-- A palette icon for the Artist dictionary.
+- **Exact character search:** choosing a character from the suggestions now shows only that character under that copyright.
+- **No needless disk sync:** saving Settings no longer starts a disk synchronization unless the folder structure changed.
 
 ## Fixed
 
-- "Scan folder", "Retry" and "Open settings" in empty states did nothing when clicked; they work again.
-- The previous video could keep playing sound when you switched to another one; it is now silenced first.
-
-## Changed
-
-- The theme list now matches the new design. A saved Arctic Blue theme moves to Mist, and Forest moves to Aurora.
-- The Incoming scan no longer shows a progress card above the files; the scan notification remains.
-- The video playback engine was updated.
+- Choosing "alice (test2)" from the search suggestions also showed files of "alice (test1)". The search chip now reads "alice (test2)" and results contain only that character from that copyright. This works in the Library, in replacement candidates and in the demo catalog. Suggestions already applied are not offered again, while a same-named character from another copyright still is.
+- The loader on the Scan button in Incoming did not spin while a scan was running. It spins now.
+- Settings > Updates showed a coloured placeholder instead of the app icon when a new version was available. It now shows the app icon.
+- The toast behind a close button (for example the update toast) showed through the button. The close button is now opaque.
+- Saving Settings after changing only the theme or other non-folder options started a disk synchronization. It now starts only when the library path or the folder structure options change.
 
 ## Notes
 
-- Installed copies update through the signed update feed after you confirm.
-- Settings, the catalog and your files carry over unchanged.
-- The icon of nexa.exe in Explorer and of shortcuts stays dark.
+- Installed copies update through the usual update feed. Settings, the catalog and your data carry over unchanged.
+- Clicking a character in the Details panel still searches by name only, so it matches that name under every copyright.
