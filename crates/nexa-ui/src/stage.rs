@@ -100,7 +100,83 @@ pub(super) struct Browse {
     pub(super) signature: String,
 }
 
+/// Top-level destinations that Ctrl+Tab cycles through, in sidebar order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Section {
+    Main,
+    Favorites,
+    Stage,
+}
+
+impl Section {
+    const ORDER: [Section; 3] = [Section::Main, Section::Favorites, Section::Stage];
+
+    /// The neighbour in cycle order, wrapping around. From outside the cycle
+    /// (Dictionaries, Health, Duplicates) forward enters at Main and backward
+    /// at Stage.
+    pub(super) fn cycle(current: Option<Section>, backward: bool) -> Section {
+        let count = Self::ORDER.len();
+        let position = current.and_then(|section| Self::ORDER.iter().position(|s| *s == section));
+
+        let next = match (position, backward) {
+            (Some(index), false) => (index + 1) % count,
+            (Some(index), true) => (index + count - 1) % count,
+            (None, false) => 0,
+            (None, true) => count - 1,
+        };
+
+        Self::ORDER[next]
+    }
+}
+
 impl Gallery {
+    /// Ctrl+Tab / Ctrl+Shift+Tab: Main -> Favorites -> Stage, wrapping.
+    pub(super) fn cycle_section(
+        &mut self,
+        backward: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let blocked = self.viewer
+            || self.loading
+            || self.dialog_open
+            || self.settings_open
+            || self.settings.workflow.modal
+            || self.distribution.is_some()
+            || self.file_operation.is_some()
+            || self.context_menu.is_some()
+            || self.compare.is_some()
+            || self.marquee.is_some();
+        if blocked {
+            return;
+        }
+
+        let other_view = self.taxonomy_open || self.health_open || self.duplicates_open;
+        let current = if other_view {
+            None
+        } else if self.stage {
+            Some(Section::Stage)
+        } else if self.favorites_only {
+            Some(Section::Favorites)
+        } else {
+            Some(Section::Main)
+        };
+        let target = Section::cycle(current, backward);
+
+        self.switch_workspace(target == Section::Stage, window, cx);
+        if target != Section::Stage {
+            self.favorites_only = target == Section::Favorites;
+            self.refilter(true, cx);
+        }
+
+        tracing::debug!(
+            operation = "cycle_section",
+            target = ?target,
+            backward,
+            "Section changed by keyboard"
+        );
+    }
+
     pub(super) fn switch_workspace(
         &mut self,
         stage: bool,

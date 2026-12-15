@@ -75,7 +75,9 @@ gpui::actions!(
         NextFocus,
         PreviousFocus,
         SelectAllIncoming,
-        DistributeSelected
+        DistributeSelected,
+        NextSection,
+        PreviousSection
     ]
 );
 
@@ -96,6 +98,8 @@ pub fn init(cx: &mut App) {
         // Text inputs bind Ctrl+A in a deeper context, which takes precedence.
         gpui::KeyBinding::new("ctrl-a", SelectAllIncoming, Some("NexaGallery")),
         gpui::KeyBinding::new("ctrl-d", DistributeSelected, Some("NexaGallery")),
+        gpui::KeyBinding::new("ctrl-tab", NextSection, Some("NexaGallery")),
+        gpui::KeyBinding::new("ctrl-shift-tab", PreviousSection, Some("NexaGallery")),
     ]);
 }
 
@@ -799,6 +803,12 @@ impl Render for Gallery {
                 } else {
                     this.distribution_tab(true, window, cx);
                 }
+            }))
+            .on_action(cx.listener(|this, _: &NextSection, window, cx| {
+                this.cycle_section(false, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &PreviousSection, window, cx| {
+                this.cycle_section(true, window, cx);
             }))
             .on_action(cx.listener(|this, _: &FocusSearch, window, cx| {
                 if this.health_open

@@ -1,4 +1,22 @@
-use super::{SearchChange, SearchState};
+use super::{SearchChange, SearchState, Section};
+
+#[test]
+fn section_cycle_wraps_in_both_directions() {
+    use Section::{Favorites, Main, Stage};
+
+    assert_eq!(Section::cycle(Some(Main), false), Favorites);
+    assert_eq!(Section::cycle(Some(Favorites), false), Stage);
+    assert_eq!(Section::cycle(Some(Stage), false), Main);
+    assert_eq!(Section::cycle(Some(Main), true), Stage);
+    assert_eq!(Section::cycle(Some(Stage), true), Favorites);
+    assert_eq!(Section::cycle(Some(Favorites), true), Main);
+}
+
+#[test]
+fn section_cycle_enters_from_other_views() {
+    assert_eq!(Section::cycle(None, false), Section::Main);
+    assert_eq!(Section::cycle(None, true), Section::Stage);
+}
 
 #[test]
 fn draft_stays_separate_until_the_debounced_generation_applies() {
