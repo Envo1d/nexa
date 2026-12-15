@@ -405,13 +405,15 @@ impl Gallery {
                                     .rounded_full()
                                     .border_1()
                                     .border_color(paint(Role::LineStrong))
-                                    .bg(paint(Role::SurfaceRaised))
-                                    .text_color(paint(Role::Muted))
+                                    // Lighter than the card (which uses SurfaceRaised), so
+                                    // the button reads as a solid control, not a cut-out.
+                                    .bg(paint(Role::SurfaceHover))
+                                    .text_color(paint(Role::Text))
                                     .cursor_pointer()
                                     .hover(|style| {
                                         style
-                                            .bg(paint(Role::SurfaceHover))
-                                            .text_color(paint(Role::Text))
+                                            .bg(paint(Role::AccentSoftStrong))
+                                            .text_color(paint(Role::TextAccent))
                                     })
                                     .child(icon("close").size(px(14.0)))
                                     .on_click(cx.listener(move |this, _, _, cx| {
