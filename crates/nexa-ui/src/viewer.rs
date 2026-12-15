@@ -388,6 +388,25 @@ impl Gallery {
                         operation = "media_viewer",
                         "Video engine reported a recoverable playback problem"
                     ),
+                    VideoPlayerEvent::ReadTimedOut => {
+                        tracing::warn!(
+                            operation = "media_viewer",
+                            "The disk stopped answering; playback ended"
+                        );
+                        this.toast_error(nexa_util::i18n::text("Диск не отвечает."));
+                    }
+                    VideoPlayerEvent::SubtitleFileLoaded { .. } => {
+                        tracing::info!(operation = "viewer_subtitles", "Subtitle file added")
+                    }
+                    VideoPlayerEvent::SubtitleFileFailed { .. } => {
+                        tracing::warn!(
+                            operation = "viewer_subtitles",
+                            "Subtitle file could not be loaded"
+                        );
+                        this.toast_error(nexa_util::i18n::text(
+                            "Не удалось загрузить файл субтитров.",
+                        ));
+                    }
                     VideoPlayerEvent::Ended if this.viewer_state.repeat => {
                         this.viewer_state.seek_started = Some(Instant::now());
                         entity.update(cx, |player, cx| player.restart(cx))

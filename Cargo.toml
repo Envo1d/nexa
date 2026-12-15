@@ -41,7 +41,7 @@ caseless = "=0.2.2"
 unicode-normalization = "=0.1.26"
 raw-window-handle = "0.6.2"
 windows-collections = "0.3.2"
-cadence-gpui = { git = "https://github.com/Envo1d/cadence-engine", rev = "4f606cd16d0584f8ac6da880786a5c1b6f629110", default-features = false, features = ["ffmpeg"] }
+cadence-gpui = { git = "https://github.com/Envo1d/cadence-engine", rev = "6e6fe248d056b5a6c2826ea49d3acf0cd2e5f825", default-features = false, features = ["ffmpeg"] }
 directories = "6.0.0"
 ureq = { version = "3.5.2", default-features = false, features = ["rustls", "gzip"] }
 zip = { version = "8.6.0", default-features = false, features = ["deflate"] }

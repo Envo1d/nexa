@@ -28,8 +28,6 @@ pub(super) struct FrameStats {
 
 pub(crate) struct Player {
     inner: Entity<VideoPlayer>,
-    /// The file being played; probed before the player is released.
-    source: PathBuf,
     volume: f32,
     muted: bool,
     /// Identifies the file in the saved per-file track choices.
@@ -41,14 +39,13 @@ pub(super) fn open(gallery: &mut Gallery, path: PathBuf, cx: &mut Context<Galler
     let generation = gallery.viewer_state.generation;
     let file_key = TrackMemory::file_key(&path);
     let started = Instant::now();
-    let source = path.clone();
     let (sender, receiver) = async_channel::bounded(1);
 
     // Not a GPUI worker: the audio backend initializes COM on this thread.
     let spawned = std::thread::Builder::new()
         .name("nexa-video-open".into())
         .spawn(move || {
-            let _ = sender.send_blocking(Engine::open(path));
+            let _ = sender.send_blocking(Engine::open_with(path, disk::config()));
         });
     if let Err(error) = spawned {
         tracing::error!(
@@ -108,9 +105,8 @@ pub(super) fn open(gallery: &mut Gallery, path: PathBuf, cx: &mut Context<Galler
                     );
                     let prefs = this.settings.store.player_prefs();
                     let remembered = this.settings.store.track_memory().audio_track(file_key);
-                    let player = cx.new(|cx| {
-                        Player::new(engine, source, prefs, true, (file_key, remembered), cx)
-                    });
+                    let player =
+                        cx.new(|cx| Player::new(engine, prefs, true, (file_key, remembered), cx));
                     this.attach_video_player(player, cx);
                 }
                 Ok(Ok(engine)) => {
@@ -125,6 +121,10 @@ pub(super) fn open(gallery: &mut Gallery, path: PathBuf, cx: &mut Context<Galler
                         kind = error_kind(&error),
                         "Video could not be opened"
                     );
+                    if matches!(error, PlayerError::TimedOut) {
+                        this.viewer_state.error =
+                            Some(nexa_util::i18n::text("Диск не отвечает.").into());
+                    }
                     this.fail_video(cx);
                 }
                 Err(_) => {
@@ -150,14 +150,13 @@ pub(crate) fn open_compare(
     cx: &mut Context<Gallery>,
 ) {
     let prefs = gallery.settings.store.player_prefs();
-    let source = path.clone();
     let (sender, receiver) = async_channel::bounded(1);
 
     // Not a GPUI worker: the audio backend initializes COM on this thread.
     let spawned = std::thread::Builder::new()
         .name("nexa-compare-open".into())
         .spawn(move || {
-            let _ = sender.send_blocking(Engine::open(path));
+            let _ = sender.send_blocking(Engine::open_with(path, disk::config()));
         });
     if let Err(error) = spawned {
         tracing::error!(
@@ -176,8 +175,7 @@ pub(crate) fn open_compare(
             let player = match opened {
                 Ok(Ok(engine)) if engine.video_stream().is_some() => {
                     // Both files play together, so only the first is audible.
-                    let player =
-                        cx.new(|cx| Player::new(engine, source, prefs, false, (0, None), cx));
+                    let player = cx.new(|cx| Player::new(engine, prefs, false, (0, None), cx));
                     if side != 0 {
                         player.update(cx, |player, cx| player.change_muted(true, cx));
                     }
@@ -212,6 +210,7 @@ pub(super) fn error_kind(error: &PlayerError) -> &'static str {
         PlayerError::Pipeline(_) => "pipeline",
         PlayerError::Output(_) => "audio_output",
         PlayerError::Subtitle(_) => "subtitle",
+        PlayerError::TimedOut => "disk_timeout",
     }
 }
 
@@ -230,7 +229,6 @@ impl Player {
     /// chosen for it earlier.
     fn new(
         engine: Engine,
-        source: PathBuf,
         prefs: PlayerPrefs,
         autoplay: bool,
         file: (u64, Option<usize>),
@@ -246,7 +244,6 @@ impl Player {
 
         let player = Self {
             inner,
-            source,
             volume: prefs.volume,
             muted: false,
             file_key: file.0,
@@ -280,10 +277,6 @@ impl Player {
                 "Saved audio track could not be restored"
             );
         }
-    }
-
-    pub(super) fn source(&self) -> &std::path::Path {
-        &self.source
     }
 
     pub(super) fn file_key(&self) -> u64 {
@@ -326,14 +319,17 @@ impl Player {
             .update(cx, |inner, cx| inner.select_subtitle_track(track, cx))
     }
 
-    /// Loads a subtitle file as a new track and shows it.
-    pub(super) fn add_subtitle_file(
-        &mut self,
-        path: PathBuf,
-        cx: &mut Context<Self>,
-    ) -> Result<TrackId, PlayerError> {
+    /// Loads a subtitle file as a new track on an engine thread and shows it.
+    pub(super) fn load_subtitle_file(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.inner
-            .update(cx, |inner, cx| inner.add_subtitle_file(path, cx))
+            .update(cx, |inner, _| inner.load_subtitle_file(path));
+    }
+
+    /// Silences the player and takes the engine out, for release off the UI
+    /// thread; the view stays empty afterwards.
+    pub(crate) fn take_engine(&mut self, cx: &mut Context<Self>) -> Option<Engine> {
+        self.silence(cx);
+        self.inner.update(cx, |inner, _| inner.take_player())
     }
 
     /// The subtitle delay of this file in milliseconds.
@@ -434,7 +430,7 @@ impl Player {
     pub(super) fn media_title(&self, cx: &App) -> Option<String> {
         self.inner
             .read(cx)
-            .player()
+            .player()?
             .tags()
             .get(&TagKey::Title)
             .map(str::to_owned)
@@ -442,14 +438,20 @@ impl Player {
 
     /// The picture size as shown, after the container's rotation.
     pub(crate) fn frame_size(&self, cx: &App) -> Option<(u32, u32)> {
-        let engine = self.inner.read(cx).player();
+        let engine = self.inner.read(cx).player()?;
         engine
             .video_size()
             .map(|size| engine.video_rotation().apply(size))
     }
 
     pub(super) fn frame_stats(&self, cx: &App) -> FrameStats {
-        let stats = self.inner.read(cx).player().stats();
+        let Some(engine) = self.inner.read(cx).player() else {
+            return FrameStats {
+                dropped: 0,
+                total: 0,
+            };
+        };
+        let stats = engine.stats();
         FrameStats {
             dropped: stats.frames_dropped,
             total: stats.frames_shown + stats.frames_dropped,
