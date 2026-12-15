@@ -54,3 +54,126 @@ fn volume_icon_steps_from_muted_to_low_to_high() {
     assert_eq!(volume_icon(0.51), "volume-2");
     assert_eq!(volume_icon(1.0), "volume-2");
 }
+
+mod tracks {
+    use cadence_gpui::cadence::{AudioTrack, CodecId, SubtitleSource, SubtitleTrack, TrackId};
+    use nexa_platform::config::{SubtitleBackdrop, SubtitleLook, SubtitlePosition, SubtitleSize};
+
+    use super::super::tracks::{audio_entry, restorable_audio, style_for, subtitle_entry};
+
+    fn audio(id: usize, language: Option<&str>, title: Option<&str>, channels: u16) -> AudioTrack {
+        AudioTrack {
+            id,
+            codec: CodecId::Aac,
+            language: language.map(str::to_owned),
+            title: title.map(str::to_owned),
+            channels,
+            sample_rate: 48_000,
+            is_default: false,
+            supported: true,
+        }
+    }
+
+    fn subtitle(source: SubtitleSource, language: Option<&str>) -> SubtitleTrack {
+        SubtitleTrack {
+            id: TrackId(0),
+            source,
+            codec: CodecId::SubRip,
+            language: language.map(str::to_owned),
+            title: None,
+            is_default: false,
+            is_forced: false,
+        }
+    }
+
+    #[test]
+    fn audio_entries_name_the_language_in_itself_and_describe_the_stream() {
+        let entry = audio_entry(&audio(1, Some("rus"), None, 6), 1);
+
+        assert_eq!(entry.title, "Русский");
+        assert_eq!(entry.detail, "AAC · 5.1");
+        assert_eq!(
+            audio_entry(&audio(2, Some("en-US"), Some("Commentary"), 2), 2).title,
+            "English · Commentary"
+        );
+        assert_eq!(audio_entry(&audio(3, Some("xyz"), None, 1), 3).title, "XYZ");
+    }
+
+    #[test]
+    fn a_track_without_language_or_title_is_numbered() {
+        let entry = audio_entry(&audio(4, None, None, 2), 3);
+
+        assert!(entry.title.contains('3'));
+    }
+
+    #[test]
+    fn a_title_that_repeats_the_language_is_shown_once() {
+        let entry = audio_entry(&audio(1, Some("eng"), Some("English"), 2), 1);
+
+        assert_eq!(entry.title, "English");
+    }
+
+    #[test]
+    fn subtitle_entries_tell_embedded_streams_from_files() {
+        let embedded = subtitle(SubtitleSource::Stream { index: 3 }, Some("jpn"));
+        let file = subtitle(
+            SubtitleSource::File("C:/Media/movie.ru.SRT".into()),
+            Some("rus"),
+        );
+
+        assert_eq!(subtitle_entry(&embedded, 1).title, "日本語");
+        assert_eq!(subtitle_entry(&embedded, 1).detail, "встроенные");
+        assert_eq!(subtitle_entry(&file, 2).title, "Русский");
+        assert_eq!(subtitle_entry(&file, 2).detail, "файл · .srt");
+    }
+
+    #[test]
+    fn only_a_saved_track_that_still_plays_is_restored() {
+        let mut tracks = vec![
+            audio(1, Some("rus"), None, 2),
+            audio(2, Some("eng"), None, 2),
+        ];
+        tracks[1].supported = false;
+
+        assert_eq!(restorable_audio(&tracks, Some(1)), Some(1));
+        assert_eq!(restorable_audio(&tracks, Some(2)), None, "unsupported");
+        assert_eq!(
+            restorable_audio(&tracks, Some(9)),
+            None,
+            "gone from the file"
+        );
+        assert_eq!(restorable_audio(&tracks, None), None);
+    }
+
+    #[test]
+    fn the_saved_look_maps_to_the_engine_style() {
+        let plate = style_for(SubtitleLook::default());
+        assert!(plate.background.is_some());
+        assert_eq!(plate.outline_width, 0.0);
+
+        let outline = style_for(SubtitleLook {
+            backdrop: SubtitleBackdrop::Outline,
+            size: SubtitleSize::Large,
+            position: SubtitlePosition::BottomOfPicture,
+        });
+        assert!(outline.background.is_none());
+        assert!(outline.outline_width > 0.0);
+        assert!(outline.scale > plate.scale);
+        assert!(outline.margin_vertical < plate.margin_vertical);
+    }
+}
+
+#[test]
+fn subtitle_cycle_walks_every_track_then_none_then_the_first_again() {
+    use cadence_gpui::cadence::TrackId;
+
+    use super::menus::next_subtitle;
+
+    let tracks = [TrackId(4), TrackId(7)];
+
+    assert_eq!(next_subtitle(&tracks, None), Some(TrackId(4)));
+    assert_eq!(next_subtitle(&tracks, Some(TrackId(4))), Some(TrackId(7)));
+    assert_eq!(next_subtitle(&tracks, Some(TrackId(7))), None);
+    assert_eq!(next_subtitle(&tracks, Some(TrackId(99))), None);
+    assert_eq!(next_subtitle(&[], None), None);
+}

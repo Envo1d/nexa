@@ -294,6 +294,7 @@ impl Gallery {
                         ("F", nexa_util::i18n::text("Во весь экран")),
                         ("M", nexa_util::i18n::text("Звук")),
                         ("R", nexa_util::i18n::text("Повтор видео")),
+                        ("J", nexa_util::i18n::text("Субтитры по кругу")),
                     ]);
                 } else {
                     rows.extend([

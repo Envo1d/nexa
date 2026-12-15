@@ -108,6 +108,7 @@ impl Gallery {
         }
         self.viewer_state.panel = None;
         self.viewer_state.speed_open = false;
+        self.viewer_state.track_menu = None;
         self.show_video_controls(cx);
         tracing::info!(
             operation = "viewer_fullscreen",
@@ -132,6 +133,7 @@ impl Gallery {
             "f" => self.toggle_video_fullscreen(window, cx),
             "m" => self.mute_video(cx),
             "r" => self.toggle_video_repeat(cx),
+            "j" | "о" => self.cycle_video_subtitles(cx),
             "t" => {
                 self.viewer_state.diagnostics = !self.viewer_state.diagnostics;
             }
@@ -183,6 +185,8 @@ impl Gallery {
             volume: player.level(),
             repeat: self.viewer_state.repeat,
             speed: player.rate(cx),
+            // Changed only by the subtitle look panel.
+            ..self.settings.store.player_prefs()
         };
 
         // The store logs a failed save.
@@ -249,7 +253,8 @@ impl Gallery {
         let playing = video.playing(cx);
         let fullscreen = self.viewer_state.fullscreen;
         let speed = video.rate(cx);
-        let held = !playing || self.viewer_state.speed_open;
+        let held =
+            !playing || self.viewer_state.speed_open || self.viewer_state.track_menu.is_some();
         let visible = !fullscreen || held || Instant::now() < self.viewer_state.controls_until;
         if fullscreen && !held && visible {
             window.request_animation_frame();
@@ -377,6 +382,7 @@ impl Gallery {
                             ),
                     )
                     .child(div().flex_1())
+                    .child(self.video_track_controls(cx))
                     .child(self.video_speed_control(speed, cx))
                     .child(
                         icon_button(

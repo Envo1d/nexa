@@ -9,14 +9,15 @@ use std::{path::PathBuf, time::Duration, time::Instant};
 
 use cadence_gpui::{
     VideoPlayer, VideoPlayerEvent,
-    cadence::{Player as Engine, PlayerError, TagKey},
+    cadence::{AudioTrack, Player as Engine, PlayerError, SubtitleTrack, TagKey, TrackId},
 };
 use gpui::{
     App, AppContext, Context, Entity, EventEmitter, IntoElement, Render, Styled, Subscription,
     Window,
 };
-use nexa_platform::config::PlayerPrefs;
+use nexa_platform::config::{PlayerPrefs, SubtitleLook, TrackMemory};
 
+use super::tracks;
 use crate::Gallery;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,11 +30,14 @@ pub(crate) struct Player {
     inner: Entity<VideoPlayer>,
     volume: f32,
     muted: bool,
+    /// Identifies the file in the saved per-file track choices.
+    file_key: u64,
     _subscriptions: [Subscription; 2],
 }
 
 pub(super) fn open(gallery: &mut Gallery, path: PathBuf, cx: &mut Context<Gallery>) {
     let generation = gallery.viewer_state.generation;
+    let file_key = TrackMemory::file_key(&path);
     let started = Instant::now();
     let (sender, receiver) = async_channel::bounded(1);
 
@@ -75,7 +79,9 @@ pub(super) fn open(gallery: &mut Gallery, path: PathBuf, cx: &mut Context<Galler
                         "Video opened"
                     );
                     let prefs = this.settings.store.player_prefs();
-                    let player = cx.new(|cx| Player::new(engine, prefs, true, cx));
+                    let remembered = this.settings.store.track_memory().audio_track(file_key);
+                    let player =
+                        cx.new(|cx| Player::new(engine, prefs, true, (file_key, remembered), cx));
                     this.attach_video_player(player, cx);
                 }
                 Ok(Ok(_)) => {
@@ -139,7 +145,7 @@ pub(crate) fn open_compare(
             let player = match opened {
                 Ok(Ok(engine)) if engine.video_stream().is_some() => {
                     // Both files play together, so only the first is audible.
-                    let player = cx.new(|cx| Player::new(engine, prefs, false, cx));
+                    let player = cx.new(|cx| Player::new(engine, prefs, false, (0, None), cx));
                     if side != 0 {
                         player.update(cx, |player, cx| player.change_muted(true, cx));
                     }
@@ -164,7 +170,7 @@ pub(crate) fn open_compare(
     .detach();
 }
 
-fn error_kind(error: &PlayerError) -> &'static str {
+pub(super) fn error_kind(error: &PlayerError) -> &'static str {
     match error {
         PlayerError::Pipeline(_) => "pipeline",
         PlayerError::Output(_) => "audio_output",
@@ -183,7 +189,15 @@ fn report_control(result: Result<(), PlayerError>) {
 }
 
 impl Player {
-    fn new(engine: Engine, prefs: PlayerPrefs, autoplay: bool, cx: &mut Context<Self>) -> Self {
+    /// `file` is the file's key in the saved track choices and the audio track
+    /// chosen for it earlier.
+    fn new(
+        engine: Engine,
+        prefs: PlayerPrefs,
+        autoplay: bool,
+        file: (u64, Option<usize>),
+        cx: &mut Context<Self>,
+    ) -> Self {
         let inner = cx.new(|cx| VideoPlayer::new(engine, cx));
         let subscriptions = [
             cx.observe(&inner, |_, _, cx| cx.notify()),
@@ -196,15 +210,94 @@ impl Player {
             inner,
             volume: prefs.volume,
             muted: false,
+            file_key: file.0,
             _subscriptions: subscriptions,
         };
         // Saved choices apply before the first sound and frame.
         player.apply_volume(cx);
         player.change_saved_rate(prefs.speed, cx);
+        player.set_subtitle_look(prefs.subtitles, cx);
+        player.restore_audio_track(file.1, cx);
         if autoplay {
             player.play(cx);
         }
         player
+    }
+
+    /// Switches to the track chosen for this file earlier, if it still plays.
+    fn restore_audio_track(&self, remembered: Option<usize>, cx: &mut Context<Self>) {
+        let tracks = self.inner.read(cx).audio_tracks().to_vec();
+        let Some(id) = tracks::restorable_audio(&tracks, remembered) else {
+            return;
+        };
+
+        let result = self
+            .inner
+            .update(cx, |inner, cx| inner.select_audio_track(id, cx));
+        if let Err(error) = result {
+            tracing::warn!(
+                operation = "viewer_audio_track",
+                kind = error_kind(&error),
+                "Saved audio track could not be restored"
+            );
+        }
+    }
+
+    pub(super) fn file_key(&self) -> u64 {
+        self.file_key
+    }
+
+    pub(super) fn audio_tracks(&self, cx: &App) -> Vec<AudioTrack> {
+        self.inner.read(cx).audio_tracks().to_vec()
+    }
+
+    pub(super) fn audio_track(&self, cx: &App) -> Option<usize> {
+        self.inner.read(cx).audio_track()
+    }
+
+    /// Plays another audio track from the current position without a restart.
+    pub(super) fn select_audio_track(
+        &mut self,
+        id: usize,
+        cx: &mut Context<Self>,
+    ) -> Result<(), PlayerError> {
+        self.inner
+            .update(cx, |inner, cx| inner.select_audio_track(id, cx))
+    }
+
+    pub(super) fn subtitle_tracks(&self, cx: &App) -> Vec<SubtitleTrack> {
+        self.inner.read(cx).subtitle_tracks().to_vec()
+    }
+
+    pub(super) fn subtitle_track(&self, cx: &App) -> Option<TrackId> {
+        self.inner.read(cx).subtitle_track()
+    }
+
+    /// Shows the subtitles of a track, or none; `false` for an unknown track.
+    pub(super) fn select_subtitle_track(
+        &mut self,
+        track: Option<TrackId>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.inner
+            .update(cx, |inner, cx| inner.select_subtitle_track(track, cx))
+    }
+
+    /// Loads a subtitle file as a new track and shows it.
+    pub(super) fn add_subtitle_file(
+        &mut self,
+        path: PathBuf,
+        cx: &mut Context<Self>,
+    ) -> Result<TrackId, PlayerError> {
+        self.inner
+            .update(cx, |inner, cx| inner.add_subtitle_file(path, cx))
+    }
+
+    pub(super) fn set_subtitle_look(&self, look: SubtitleLook, cx: &mut Context<Self>) {
+        let style = tracks::style_for(look);
+
+        self.inner
+            .update(cx, |inner, cx| inner.set_subtitle_style(style, cx));
     }
 
     pub(crate) fn play(&self, cx: &mut Context<Self>) {

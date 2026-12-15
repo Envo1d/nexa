@@ -43,6 +43,7 @@ impl Gallery {
             })
             .on_click(cx.listener(|this, _, _, cx| {
                 this.viewer_state.speed_open = !this.viewer_state.speed_open;
+                this.viewer_state.track_menu = None;
                 this.show_video_controls(cx);
             }));
 

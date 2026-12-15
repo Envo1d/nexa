@@ -9,10 +9,12 @@ use cadence_gpui::VideoPlayerEvent;
 pub(crate) use player::{Player, open_compare, prewarm};
 pub(crate) use video::time;
 
+mod menus;
 mod panels;
 mod player;
 mod presentation;
 mod speed;
+mod tracks;
 mod video;
 
 const UNSUPPORTED: &str = "Этот формат или кодек не поддерживается просмотрщиком Nexa. Откройте файл во внешней программе.";
@@ -65,6 +67,10 @@ pub(super) struct Viewer {
     volume_drag: bool,
     speed_open: bool,
     speed_bounds: gpui::Bounds<gpui::Pixels>,
+    /// The audio or subtitle popup above the control bar, if one is open.
+    track_menu: Option<menus::TrackMenu>,
+    subtitle_bounds: gpui::Bounds<gpui::Pixels>,
+    audio_bounds: gpui::Bounds<gpui::Pixels>,
     subscriptions: Vec<Subscription>,
     tag_focused: bool,
     tag_active: Option<usize>,
@@ -123,6 +129,9 @@ impl Viewer {
             volume_drag: false,
             speed_open: false,
             speed_bounds: Default::default(),
+            track_menu: None,
+            subtitle_bounds: Default::default(),
+            audio_bounds: Default::default(),
             subscriptions: Vec::new(),
             tag_focused: false,
             tag_active: None,
@@ -266,6 +275,7 @@ impl Gallery {
         self.viewer_state.resume_after_seek = false;
         self.viewer_state.diagnostics = false;
         self.viewer_state.speed_open = false;
+        self.viewer_state.track_menu = None;
         self.viewer_state.controls_until = Instant::now() + Duration::from_secs(2);
         self.viewer_state
             .tag_input
@@ -408,6 +418,7 @@ impl Gallery {
         self.viewer_state.generation += 1;
         self.viewer_state.panel = None;
         self.viewer_state.speed_open = false;
+        self.viewer_state.track_menu = None;
         if self.viewer_state.fullscreen && window.is_fullscreen() {
             window.toggle_fullscreen();
         }

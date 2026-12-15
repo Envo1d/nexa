@@ -43,6 +43,8 @@ pub(super) fn sized_icon_button(
         "volume-x" => nexa_util::i18n::text("Включить звук"),
         "player-fullscreen" => nexa_util::i18n::text("Полный экран"),
         "player-fullscreen-exit" => nexa_util::i18n::text("Выйти из полного экрана"),
+        "captions" => nexa_util::i18n::text("Субтитры (J)"),
+        "audio-lines" => nexa_util::i18n::text("Звуковая дорожка"),
         "minus" => nexa_util::i18n::text("Уменьшить"),
         "plus" => nexa_util::i18n::text("Увеличить"),
         _ => "",
@@ -684,6 +686,8 @@ impl Gallery {
         if key == "escape" {
             if self.viewer_state.speed_open {
                 self.close_video_speed_menu(window, cx);
+            } else if self.viewer_state.track_menu.is_some() {
+                self.close_track_menu(window, cx);
             } else if self.viewer_state.panel.take().is_some() {
                 self.viewer_state.focus.focus(window);
             } else if self.viewer_state.fullscreen {

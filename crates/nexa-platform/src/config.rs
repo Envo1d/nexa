@@ -19,6 +19,7 @@ const CONFIG_FILE: &str = "settings.json";
 const WINDOW_STATE_FILE: &str = "window-state.json";
 const PLAYER_PREFS_FILE: &str = "player.json";
 const FFMPEG_PREFS_FILE: &str = "ffmpeg.json";
+const TRACK_MEMORY_FILE: &str = "player-tracks.json";
 const PROJECT_QUALIFIER: &str = "com";
 const PROJECT_ORGANIZATION: &str = "Envo1d";
 const PROJECT_APPLICATION: &str = "NexaNew";
@@ -178,6 +179,7 @@ pub struct PlayerPrefs {
     pub volume: f32,
     pub repeat: bool,
     pub speed: f64,
+    pub subtitles: SubtitleLook,
 }
 
 impl Default for PlayerPrefs {
@@ -186,6 +188,86 @@ impl Default for PlayerPrefs {
             volume: 1.0,
             repeat: false,
             speed: 1.0,
+            subtitles: SubtitleLook::default(),
+        }
+    }
+}
+
+/// How text subtitles are drawn; one choice for every video.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SubtitleLook {
+    pub backdrop: SubtitleBackdrop,
+    pub size: SubtitleSize,
+    pub position: SubtitlePosition,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SubtitleBackdrop {
+    /// A dark box behind the text.
+    #[default]
+    Plate,
+    /// A dark outline around the glyphs.
+    Outline,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SubtitleSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SubtitlePosition {
+    /// Lifted so the control bar does not cover the text.
+    #[default]
+    AbovePanel,
+    BottomOfPicture,
+}
+
+/// The audio track chosen for each file, kept across sessions.
+///
+/// Files are identified by a hash of their path, so the file holds no paths.
+/// Only the most recent [`TrackMemory::LIMIT`] files are kept.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct TrackMemory {
+    audio: Vec<(u64, usize)>,
+}
+
+impl TrackMemory {
+    pub const LIMIT: usize = 200;
+
+    /// A stable identity of `path` that ignores letter case, as Windows does.
+    pub fn file_key(path: &Path) -> u64 {
+        let text = path.to_string_lossy().to_lowercase();
+
+        text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        })
+    }
+
+    /// The stream index chosen earlier for the file, if any.
+    pub fn audio_track(&self, key: u64) -> Option<usize> {
+        self.audio
+            .iter()
+            .find(|(known, _)| *known == key)
+            .map(|(_, track)| *track)
+    }
+
+    /// Records the choice and makes it the most recent one.
+    pub fn remember_audio_track(&mut self, key: u64, track: usize) {
+        self.audio.retain(|(known, _)| *known != key);
+        self.audio.push((key, track));
+
+        if self.audio.len() > Self::LIMIT {
+            let surplus = self.audio.len() - Self::LIMIT;
+            self.audio.drain(..surplus);
         }
     }
 }
@@ -211,6 +293,7 @@ impl PlayerPrefs {
             volume,
             repeat: self.repeat,
             speed,
+            subtitles: self.subtitles,
         }
     }
 }
@@ -260,6 +343,11 @@ impl Paths {
         self.config.with_file_name(PLAYER_PREFS_FILE)
     }
 
+    /// Per-file audio track choices live beside the mode-scoped settings file.
+    pub fn track_memory(&self) -> PathBuf {
+        self.config.with_file_name(TRACK_MEMORY_FILE)
+    }
+
     /// The FFmpeg offer state lives beside the mode-scoped settings file.
     pub fn ffmpeg_prefs(&self) -> PathBuf {
         self.config.with_file_name(FFMPEG_PREFS_FILE)
@@ -289,6 +377,7 @@ pub struct Store {
     config: Config,
     player: PlayerPrefs,
     ffmpeg: FfmpegPrefs,
+    tracks: TrackMemory,
     persistent: bool,
 }
 
@@ -315,6 +404,7 @@ impl Store {
             config: Config::default(),
             player: PlayerPrefs::default(),
             ffmpeg: FfmpegPrefs::default(),
+            tracks: TrackMemory::default(),
             persistent: false,
         }
     }
@@ -349,12 +439,14 @@ impl Store {
 
         let player = Self::read_player_prefs(&paths.player_prefs());
         let ffmpeg = Self::read_ffmpeg_prefs(&paths.ffmpeg_prefs());
+        let tracks = Self::read_track_memory(&paths.track_memory());
 
         Self {
             paths,
             config,
             player,
             ffmpeg,
+            tracks,
             persistent: true,
         }
     }
@@ -377,6 +469,21 @@ impl Store {
             Err(error) => {
                 tracing::warn!(reason = %error, "Invalid player preferences ignored; defaults used");
                 PlayerPrefs::default()
+            }
+        }
+    }
+
+    /// A missing or invalid file means no track was chosen yet.
+    fn read_track_memory(path: &Path) -> TrackMemory {
+        match fs::read(path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
+                tracing::warn!(reason = %error, "Invalid track memory ignored; defaults used");
+                TrackMemory::default()
+            }),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => TrackMemory::default(),
+            Err(error) => {
+                tracing::warn!(reason = %error, "Track memory could not be read; defaults used");
+                TrackMemory::default()
             }
         }
     }
@@ -469,6 +576,38 @@ impl Store {
         self.player = prefs;
 
         tracing::debug!(persistent = self.persistent, "Player preferences saved");
+
+        Ok(())
+    }
+
+    pub fn track_memory(&self) -> &TrackMemory {
+        &self.tracks
+    }
+
+    /// Remembers per-file track choices; a `--demo` session keeps them in memory only.
+    #[tracing::instrument(skip_all, err)]
+    pub fn save_track_memory(&mut self, tracks: TrackMemory) -> ConfigResult<()> {
+        if tracks == self.tracks {
+            return Ok(());
+        }
+
+        if self.persistent {
+            let path = self.paths.track_memory();
+            let parent = path.parent().ok_or("Invalid track memory path")?;
+            fs::create_dir_all(parent)
+                .map_err(|error| format!("Cannot create config directory: {error}"))?;
+
+            let mut file = tempfile::NamedTempFile::new_in(parent)
+                .map_err(|error| format!("Cannot create temporary track memory: {error}"))?;
+            let json = serde_json::to_vec(&tracks).map_err(|error| error.to_string())?;
+            file.write_all(&json)
+                .map_err(|error| format!("Cannot write track memory: {error}"))?;
+            file.persist(&path)
+                .map_err(|error| format!("Cannot commit track memory: {error}"))?;
+        }
+        self.tracks = tracks;
+
+        tracing::debug!(persistent = self.persistent, "Track memory saved");
 
         Ok(())
     }
@@ -574,11 +713,14 @@ pub fn open_directory(path: &Path) -> ConfigResult<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use directories::ProjectDirs;
 
     use super::{
         Config, FfmpegPrefs, Locale, Mode, PROJECT_APPLICATION, PROJECT_ORGANIZATION,
-        PROJECT_QUALIFIER, Paths, PlayerPrefs, Store, Theme,
+        PROJECT_QUALIFIER, Paths, PlayerPrefs, Store, SubtitleBackdrop, SubtitleLook,
+        SubtitlePosition, SubtitleSize, Theme, TrackMemory,
     };
 
     fn paths(directory: &std::path::Path) -> Paths {
@@ -736,6 +878,11 @@ mod tests {
             volume: 0.3,
             repeat: true,
             speed: 1.5,
+            subtitles: SubtitleLook {
+                backdrop: SubtitleBackdrop::Outline,
+                size: SubtitleSize::Large,
+                position: SubtitlePosition::BottomOfPicture,
+            },
         };
 
         let mut store = Store::load_at(paths.clone());
@@ -792,6 +939,68 @@ mod tests {
 
         std::fs::write(paths.player_prefs(), b"not json").unwrap();
         assert_eq!(Store::load_at(paths).player_prefs(), PlayerPrefs::default());
+    }
+
+    #[test]
+    fn prefs_files_without_subtitle_choices_keep_the_defaults() {
+        let directory = tempfile::tempdir().unwrap();
+        let paths = paths(directory.path());
+        std::fs::write(
+            paths.player_prefs(),
+            br#"{"volume":0.5,"repeat":false,"speed":1.0}"#,
+        )
+        .unwrap();
+
+        assert_eq!(
+            Store::load_at(paths).player_prefs().subtitles,
+            SubtitleLook::default()
+        );
+    }
+
+    #[test]
+    fn track_memory_keeps_the_latest_choice_per_file_and_is_bounded() {
+        let mut memory = TrackMemory::default();
+        let first = TrackMemory::file_key(Path::new(r"C:MediaOne.mp4"));
+
+        memory.remember_audio_track(first, 1);
+        memory.remember_audio_track(first, 3);
+        assert_eq!(memory.audio_track(first), Some(3));
+        assert_eq!(
+            first,
+            TrackMemory::file_key(Path::new(r"c:mediaONE.mp4")),
+            "keys ignore letter case"
+        );
+
+        for number in 0..TrackMemory::LIMIT as u64 + 5 {
+            memory.remember_audio_track(number + 1_000, 0);
+        }
+        assert_eq!(memory.audio_track(first), None);
+        assert_eq!(memory.audio.len(), TrackMemory::LIMIT);
+    }
+
+    #[test]
+    fn track_memory_persists_across_loads_and_stays_in_memory_for_demo() {
+        let directory = tempfile::tempdir().unwrap();
+        let paths = paths(directory.path());
+        let mut memory = TrackMemory::default();
+        memory.remember_audio_track(7, 2);
+
+        let mut store = Store::load_at(paths.clone());
+        store.save_track_memory(memory.clone()).unwrap();
+        assert_eq!(Store::load_at(paths.clone()).track_memory(), &memory);
+
+        std::fs::write(paths.track_memory(), b"not json").unwrap();
+        assert_eq!(
+            Store::load_at(paths.clone()).track_memory(),
+            &TrackMemory::default()
+        );
+
+        let demo_directory = tempfile::tempdir().unwrap();
+        let demo_paths = self::paths(demo_directory.path());
+        Store::in_memory(demo_paths.clone())
+            .save_track_memory(memory)
+            .unwrap();
+        assert!(!demo_paths.track_memory().exists());
     }
 
     #[test]
