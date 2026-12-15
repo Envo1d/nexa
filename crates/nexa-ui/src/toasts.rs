@@ -391,6 +391,9 @@ impl Gallery {
                             .rounded_full()
                             .bg(paint(Role::Shell))
                             .opacity(0.0)
+                            // The disc reaches 5 px outside the card, where the card's
+                            // group is not hovered; the disc must stay visible there.
+                            .hover(|style| style.opacity(1.0))
                             .group_hover(group, |style| style.opacity(1.0))
                             .child(
                                 div()
