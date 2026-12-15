@@ -36,6 +36,9 @@ try {
     }
 
     if (-not $SkipBuild) {
+        # Every release is built with cadence's FFmpeg decoder, which needs the pinned headers
+        # (FFMPEG_DIR from .cargo/config.toml) and libclang; the setup is skipped once present.
+        & (Join-Path $PSScriptRoot "setup-ffmpeg-dev.ps1")
         cargo build --release --locked --manifest-path $manifestPath
         if ($LASTEXITCODE -ne 0) { throw "Windows application build failed" }
     }

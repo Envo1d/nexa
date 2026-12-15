@@ -119,6 +119,14 @@ jobs:
       - name: Prepare FFmpeg headers
         shell: pwsh
         run: ./scripts/setup-ffmpeg-dev.ps1
+      # Every release ships the build with cadence's FFmpeg decoder; fail early if the
+      # feature were ever dropped from the workspace manifest.
+      - name: Require the FFmpeg feature
+        shell: pwsh
+        run: |
+          if (-not (Select-String -Path Cargo.toml -Pattern '^cadence-gpui\s*=.*features\s*=\s*\[[^\]]*"ffmpeg"' -Quiet)) {
+            throw "cadence-gpui must be built with the ffmpeg feature."
+          }
       - name: Build the Windows application and feed signer
         run: cargo build --release --locked
       - name: Package Velopack setup and signed update feed
