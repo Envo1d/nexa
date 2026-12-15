@@ -17,7 +17,7 @@ use gpui::{
 };
 use nexa_platform::config::{PlayerPrefs, SubtitleLook, TrackMemory};
 
-use super::tracks;
+use super::{disk, tracks};
 use crate::Gallery;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +28,8 @@ pub(super) struct FrameStats {
 
 pub(crate) struct Player {
     inner: Entity<VideoPlayer>,
+    /// The file being played; probed before the player is released.
+    source: PathBuf,
     volume: f32,
     muted: bool,
     /// Identifies the file in the saved per-file track choices.
@@ -39,6 +41,7 @@ pub(super) fn open(gallery: &mut Gallery, path: PathBuf, cx: &mut Context<Galler
     let generation = gallery.viewer_state.generation;
     let file_key = TrackMemory::file_key(&path);
     let started = Instant::now();
+    let source = path.clone();
     let (sender, receiver) = async_channel::bounded(1);
 
     // Not a GPUI worker: the audio backend initializes COM on this thread.
@@ -57,6 +60,26 @@ pub(super) fn open(gallery: &mut Gallery, path: PathBuf, cx: &mut Context<Galler
         return;
     }
 
+    // A stalled disk keeps the open call waiting; say so instead of loading silently.
+    cx.spawn(async move |this, cx| {
+        cx.background_executor().timer(disk::SLOW_OPEN).await;
+        let _ = this.update(cx, |this, cx| {
+            let waiting = generation == this.viewer_state.generation
+                && this.viewer
+                && this.viewer_state.loading
+                && this.player.is_none();
+            if waiting {
+                tracing::warn!(
+                    operation = "media_viewer",
+                    "Video is slow to open; the disk may not be answering"
+                );
+                this.viewer_state.slow_open = true;
+                cx.notify();
+            }
+        });
+    })
+    .detach();
+
     cx.spawn(async move |this, cx| {
         let opened = receiver.recv().await;
 
@@ -67,9 +90,14 @@ pub(super) fn open(gallery: &mut Gallery, path: PathBuf, cx: &mut Context<Galler
                     operation = "media_viewer",
                     "Discarding a video opened for a closed view"
                 );
+                // Releasing the engine waits for its threads; keep that off the UI thread.
+                if let Ok(Ok(engine)) = opened {
+                    disk::discard(engine);
+                }
                 return;
             }
 
+            this.viewer_state.slow_open = false;
             match opened {
                 // A skipped video stream would leave the viewer loading forever.
                 Ok(Ok(engine)) if engine.video_stream().is_some() => {
@@ -80,11 +108,13 @@ pub(super) fn open(gallery: &mut Gallery, path: PathBuf, cx: &mut Context<Galler
                     );
                     let prefs = this.settings.store.player_prefs();
                     let remembered = this.settings.store.track_memory().audio_track(file_key);
-                    let player =
-                        cx.new(|cx| Player::new(engine, prefs, true, (file_key, remembered), cx));
+                    let player = cx.new(|cx| {
+                        Player::new(engine, source, prefs, true, (file_key, remembered), cx)
+                    });
                     this.attach_video_player(player, cx);
                 }
-                Ok(Ok(_)) => {
+                Ok(Ok(engine)) => {
+                    disk::discard(engine);
                     tracing::error!(operation = "media_viewer", "No playable video stream");
                     this.fail_video(cx);
                 }
@@ -120,6 +150,7 @@ pub(crate) fn open_compare(
     cx: &mut Context<Gallery>,
 ) {
     let prefs = gallery.settings.store.player_prefs();
+    let source = path.clone();
     let (sender, receiver) = async_channel::bounded(1);
 
     // Not a GPUI worker: the audio backend initializes COM on this thread.
@@ -145,7 +176,8 @@ pub(crate) fn open_compare(
             let player = match opened {
                 Ok(Ok(engine)) if engine.video_stream().is_some() => {
                     // Both files play together, so only the first is audible.
-                    let player = cx.new(|cx| Player::new(engine, prefs, false, (0, None), cx));
+                    let player =
+                        cx.new(|cx| Player::new(engine, source, prefs, false, (0, None), cx));
                     if side != 0 {
                         player.update(cx, |player, cx| player.change_muted(true, cx));
                     }
@@ -159,8 +191,13 @@ pub(crate) fn open_compare(
                     );
                     None
                 }
-                _ => {
+                Ok(Ok(engine)) => {
+                    disk::discard(engine);
                     tracing::error!(operation = "file_compare", "No playable video stream");
+                    None
+                }
+                _ => {
+                    tracing::error!(operation = "file_compare", "Video open thread stopped");
                     None
                 }
             };
@@ -193,6 +230,7 @@ impl Player {
     /// chosen for it earlier.
     fn new(
         engine: Engine,
+        source: PathBuf,
         prefs: PlayerPrefs,
         autoplay: bool,
         file: (u64, Option<usize>),
@@ -208,6 +246,7 @@ impl Player {
 
         let player = Self {
             inner,
+            source,
             volume: prefs.volume,
             muted: false,
             file_key: file.0,
@@ -241,6 +280,10 @@ impl Player {
                 "Saved audio track could not be restored"
             );
         }
+    }
+
+    pub(super) fn source(&self) -> &std::path::Path {
+        &self.source
     }
 
     pub(super) fn file_key(&self) -> u64 {

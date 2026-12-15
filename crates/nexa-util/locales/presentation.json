@@ -895,6 +895,8 @@
   "Избранное и теги": "Favorites and tags",
   "В избранное": "Add to favorites",
   "Загрузка файла…": "Loading media…",
+  "Диск не отвечает. Ожидание файла…": "The disk is not responding. Waiting for the file…",
+  "Диск не отвечает.": "The disk is not responding.",
   "Не удалось открыть файл. Пересканируйте его папку и повторите попытку.": "Could not access this file. Rescan its source and retry.",
   "Этот формат или кодек не поддерживается просмотрщиком Nexa. Откройте файл во внешней программе.": "This format or codec cannot be displayed in Nexa. Try opening it externally.",
   "Не удалось сохранить изменения.": "Could not save changes.",

@@ -13,7 +13,7 @@ use nexa_appearance::{Role, paint, tint};
 use nexa_platform::config::{SubtitleBackdrop, SubtitleLook, SubtitlePosition, SubtitleSize};
 
 use super::{
-    Gallery,
+    Gallery, disk,
     player::error_kind,
     presentation::icon_button,
     tracks::{self, Entry},
@@ -454,7 +454,29 @@ impl Gallery {
         self.show_video_controls(cx);
     }
 
+    /// Switching a track reads the file on the UI thread, so a stalled disk
+    /// is ruled out first.
     fn choose_audio_track(&mut self, id: usize, cx: &mut Context<Self>) {
+        let Some(player) = self.player.clone() else {
+            return;
+        };
+
+        let source = player.read(cx).source().to_path_buf();
+        cx.spawn(async move |this, cx| {
+            let answering = disk::responds(source, disk::ACTION_TIMEOUT, cx).await;
+            let _ = this.update(cx, |this, cx| {
+                if !answering {
+                    this.toast_error(nexa_util::i18n::text("Диск не отвечает."));
+                    return;
+                }
+
+                this.apply_audio_track(id, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn apply_audio_track(&mut self, id: usize, cx: &mut Context<Self>) {
         let Some(player) = self.player.clone() else {
             return;
         };
@@ -535,8 +557,20 @@ impl Gallery {
                 Err(_) => None,
             };
 
+            let answering = match selected.clone() {
+                Some(path) => disk::responds(path, disk::ACTION_TIMEOUT, cx).await,
+                None => true,
+            };
+
             let _ = this.update(cx, |this, cx| {
                 this.dialog_open = false;
+                if !answering {
+                    this.toast_error(nexa_util::i18n::text("Диск не отвечает."));
+                    this.show_video_controls(cx);
+                    cx.notify();
+                    return;
+                }
+
                 if let (Some(path), Some(player)) = (selected, this.player.clone()) {
                     let result = player.update(cx, |player, cx| player.add_subtitle_file(path, cx));
                     match result {

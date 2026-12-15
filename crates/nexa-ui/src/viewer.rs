@@ -6,9 +6,11 @@ use gpui_component::input::{InputEvent, InputState};
 use super::{Gallery, file_operations::Action};
 use cadence_gpui::VideoPlayerEvent;
 
+pub(crate) use disk::retire as retire_players;
 pub(crate) use player::{Player, open_compare, prewarm};
 pub(crate) use video::time;
 
+mod disk;
 mod menus;
 mod panels;
 mod player;
@@ -50,6 +52,8 @@ pub(super) struct Viewer {
     save_error: Option<String>,
     saving: bool,
     loading: bool,
+    /// The file is taking long to open, which points at a stalled disk.
+    slow_open: bool,
     generation: u64,
     repeat: bool,
     diagnostics: bool,
@@ -115,6 +119,7 @@ impl Viewer {
             save_error: None,
             saving: false,
             loading: false,
+            slow_open: false,
             generation: 0,
             repeat: false,
             diagnostics: false,
@@ -206,21 +211,45 @@ impl Gallery {
             .unwrap_or_else(|| nexa_util::i18n::text("Видео").into())
     }
 
+    /// Opens local files read-only; the disk is read off the UI thread.
     pub fn preview_local_files(
         &mut self,
         paths: Vec<std::path::PathBuf>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let entries: Vec<_> = paths
-            .into_iter()
-            .filter(|path| path.is_absolute() && path.is_file())
-            .filter_map(nexa_catalog::catalog::entry)
-            .collect();
-        if entries.is_empty() {
+        if paths.is_empty() {
             return;
         }
 
+        cx.spawn_in(window, async move |this, cx| {
+            let entries: Vec<_> = cx
+                .background_executor()
+                .spawn(async move {
+                    paths
+                        .into_iter()
+                        .filter(|path| path.is_absolute() && path.is_file())
+                        .filter_map(nexa_catalog::catalog::entry)
+                        .collect()
+                })
+                .await;
+            if entries.is_empty() {
+                return;
+            }
+
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.show_preview_entries(entries, window, cx)
+            });
+        })
+        .detach();
+    }
+
+    fn show_preview_entries(
+        &mut self,
+        entries: Vec<nexa_catalog::catalog::Entry>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.entries = entries;
         self.visible = (0..self.entries.len()).collect();
         self.native_catalog = false;
@@ -238,26 +267,18 @@ impl Gallery {
         self.open_viewer(window, cx);
     }
 
-    /// Drops the viewer's video player after silencing it.
+    /// Silences the viewer's video player and hands it over for release.
     ///
-    /// Dropping an engine player joins its decoder threads, which takes
-    /// long enough for the old sound to be heard while the next file opens;
-    /// pausing first stops the audio output before that starts. The
-    /// `Gallery` holds the only strong handle (subscriptions and tasks
-    /// capture none), so the engine is released when this returns.
+    /// Dropping an engine player joins its decoder threads. That takes long
+    /// enough for the old sound to be heard while the next file opens, so the
+    /// player is silenced first; and with a stalled disk it never finishes,
+    /// so the release waits (off the UI thread) until the file answers.
     pub(crate) fn release_player(&mut self, cx: &mut Context<Self>) {
         let Some(player) = self.player.take() else {
             return;
         };
 
-        let started = Instant::now();
-        player.update(cx, |player, cx| player.silence(cx));
-        drop(player);
-        tracing::debug!(
-            operation = "media_viewer",
-            elapsed_ms = started.elapsed().as_millis() as u64,
-            "Video player silenced and released"
-        );
+        retire_players(vec![player], cx);
     }
 
     pub(super) fn open_viewer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -270,6 +291,7 @@ impl Gallery {
         self.viewer_state.save_error = None;
         self.viewer_state.natural = None;
         self.viewer_state.loading = true;
+        self.viewer_state.slow_open = false;
         self.viewer_state.repeat = self.settings.store.player_prefs().repeat;
         self.viewer_state.seeking = false;
         self.viewer_state.resume_after_seek = false;

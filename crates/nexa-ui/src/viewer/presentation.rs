@@ -245,7 +245,12 @@ impl Gallery {
         }
 
         if self.viewer_state.loading && video {
-            body = body.child(status(nexa_util::i18n::text("Загрузка файла…")));
+            let message = if self.viewer_state.slow_open {
+                nexa_util::i18n::text("Диск не отвечает. Ожидание файла…")
+            } else {
+                nexa_util::i18n::text("Загрузка файла…")
+            };
+            body = body.child(status(message));
         }
         // No "Buffering…" label: a pending seek only means its
         // target frame is still decoding (tens of milliseconds for local files).

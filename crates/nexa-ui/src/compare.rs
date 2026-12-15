@@ -299,6 +299,10 @@ impl Gallery {
             .as_mut()
             .filter(|compare| compare.generation == generation)
         else {
+            // The dialog closed while the video opened.
+            if let Some(player) = player {
+                super::viewer::retire_players(vec![player], cx);
+            }
             return;
         };
 
@@ -325,10 +329,10 @@ impl Gallery {
 
     pub(super) fn close_compare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(compare) = self.compare.take() {
-            // Dropping a player joins its decoder threads; silence them first.
-            for player in compare.players.iter().flatten() {
-                player.update(cx, |player, cx| player.silence(cx));
-            }
+            // Dropping a player joins its decoder threads, which a stalled
+            // disk never lets finish; they are released once it answers.
+            let players: Vec<_> = compare.players.iter().flatten().cloned().collect();
+            super::viewer::retire_players(players, cx);
             compare
                 .return_focus
                 .as_ref()
