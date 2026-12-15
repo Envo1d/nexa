@@ -6,8 +6,8 @@ use std::path::PathBuf;
 
 use cadence_gpui::cadence::TrackId;
 use gpui::{
-    BoxShadow, Context, Div, MouseButton, PathPromptOptions, Window, deferred, div, point,
-    prelude::*, px,
+    BoxShadow, Context, Deferred, Div, MouseButton, PathPromptOptions, Window, deferred, div,
+    linear_color_stop, linear_gradient, point, prelude::*, px,
 };
 use nexa_appearance::{Role, paint, tint};
 use nexa_platform::config::{SubtitleBackdrop, SubtitleLook, SubtitlePosition, SubtitleSize};
@@ -20,7 +20,7 @@ use super::{
 };
 use crate::{ACCENT, MUTED, TEXT, controls, motion, shell::icon};
 
-const MENU_WIDTH: f32 = 272.0;
+const POPUP_WIDTH: f32 = 360.0;
 
 /// Which popup above the control bar is open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,6 +52,7 @@ impl Gallery {
         let gallery = cx.weak_entity();
         let audio_gallery = gallery.clone();
         let open = self.viewer_state.track_menu;
+        let subtitles_menu_open = open.is_some_and(|menu| menu.trigger() == TrackMenu::Subtitles);
 
         div()
             .flex()
@@ -62,15 +63,11 @@ impl Gallery {
                     .relative()
                     .flex_shrink_0()
                     .child(
-                        icon_button(
-                            "video-subtitles",
-                            "captions",
-                            subtitles_on
-                                || open.is_some_and(|menu| menu.trigger() == TrackMenu::Subtitles),
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.toggle_track_menu(TrackMenu::Subtitles, cx);
-                        })),
+                        icon_button("video-subtitles", "captions", subtitles_on)
+                            .when(subtitles_menu_open, accent_fill)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.toggle_track_menu(TrackMenu::Subtitles, cx);
+                            })),
                     )
                     .child(
                         gpui::canvas(
@@ -83,10 +80,6 @@ impl Gallery {
                         )
                         .absolute()
                         .inset_0(),
-                    )
-                    .when(
-                        matches!(open, Some(TrackMenu::Subtitles | TrackMenu::Style)),
-                        |view| view.child(deferred(self.subtitle_menu_panel(cx))),
                     ),
             )
             .when(several_audio, |view| {
@@ -95,14 +88,11 @@ impl Gallery {
                         .relative()
                         .flex_shrink_0()
                         .child(
-                            icon_button(
-                                "video-audio-track",
-                                "audio-lines",
-                                open == Some(TrackMenu::Audio),
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.toggle_track_menu(TrackMenu::Audio, cx);
-                            })),
+                            icon_button("video-audio-track", "audio-lines", false)
+                                .when(open == Some(TrackMenu::Audio), accent_fill)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.toggle_track_menu(TrackMenu::Audio, cx);
+                                })),
                         )
                         .child(
                             gpui::canvas(
@@ -115,10 +105,7 @@ impl Gallery {
                             )
                             .absolute()
                             .inset_0(),
-                        )
-                        .when(open == Some(TrackMenu::Audio), |view| {
-                            view.child(deferred(self.audio_menu_panel(cx)))
-                        }),
+                        ),
                 )
             })
     }
@@ -136,26 +123,68 @@ impl Gallery {
         self.show_video_controls(cx);
     }
 
-    /// The popup frame above the control bar. Clicks outside close it, except
-    /// on the control that opened it, which toggles the popup itself.
-    fn track_popup(&self, menu: TrackMenu, cx: &mut Context<Self>) -> Div {
+    /// The audio, subtitle or subtitle look popup, placed over the video:
+    /// the menus end at the right edge of the control bar, the look panel
+    /// sits at the top right.
+    pub(super) fn video_track_popup(&self, width: f32, cx: &mut Context<Self>) -> Option<Deferred> {
+        let menu = self.viewer_state.track_menu?;
+        let fullscreen = self.viewer_state.fullscreen;
+        let panel = match menu {
+            TrackMenu::Style => self
+                .subtitle_style_panel(width, cx)
+                .right(px(20.0))
+                .top(px(if fullscreen { 20.0 } else { 68.0 })),
+            TrackMenu::Subtitles | TrackMenu::Audio => {
+                let toolbar_width = if fullscreen {
+                    width
+                } else {
+                    820.0_f32.min(width - 144.0)
+                };
+                let padding = if width <= 1000.0 { 10.0 } else { 16.0 };
+                // Padding, seek row, gap, control row and the border.
+                let toolbar_height = padding * 2.0 + 12.0 + 12.0 + 36.0 + 2.0;
+                let inset = if fullscreen {
+                    0.0
+                } else {
+                    (width - toolbar_width) / 2.0
+                };
+                let lift = if fullscreen { 0.0 } else { 24.0 } + toolbar_height + 10.0;
+                let panel = if menu == TrackMenu::Audio {
+                    self.audio_menu_panel(width, cx)
+                } else {
+                    self.subtitle_menu_panel(width, cx)
+                };
+
+                panel.right(px(inset)).bottom(px(lift))
+            }
+        };
+
+        Some(deferred(panel))
+    }
+
+    /// The popup frame. Clicks outside close it, except on the control that
+    /// opened it, which toggles the popup itself.
+    fn track_popup(
+        &self,
+        menu: TrackMenu,
+        width: f32,
+        padding: f32,
+        cx: &mut Context<Self>,
+    ) -> Div {
         div()
             .absolute()
-            .bottom(px(42.0))
-            .right_0()
-            .w(px(MENU_WIDTH))
-            .p(px(6.0))
+            .w(px(POPUP_WIDTH.min(width - 40.0)))
+            .p(px(padding))
             .flex()
             .flex_col()
-            .gap(px(2.0))
-            .rounded(px(9.0))
+            .rounded(px(nexa_appearance::radius::LG))
             .border_1()
-            .border_color(paint(Role::AccentLine))
-            .bg(paint(Role::SurfaceRaised))
+            .border_color(paint(Role::LineStrong))
+            .bg(paint(Role::Surface))
             .shadow(vec![BoxShadow {
-                color: tint(Role::Shadow, 0x80).into(),
-                offset: point(px(0.0), px(10.0)),
-                blur_radius: px(28.0),
+                color: tint(Role::Shadow, 0x8c).into(),
+                offset: point(px(0.0), px(20.0)),
+                blur_radius: px(56.0),
                 spread_radius: px(0.0),
             }])
             .occlude()
@@ -176,7 +205,7 @@ impl Gallery {
             )
     }
 
-    fn audio_menu_panel(&self, cx: &mut Context<Self>) -> Div {
+    fn audio_menu_panel(&self, width: f32, cx: &mut Context<Self>) -> Div {
         let (entries, current) = match &self.player {
             Some(player) => {
                 let player = player.read(cx);
@@ -199,7 +228,7 @@ impl Gallery {
             None => (Vec::new(), None),
         };
 
-        self.track_popup(TrackMenu::Audio, cx)
+        self.track_popup(TrackMenu::Audio, width, 8.0, cx)
             .child(menu_heading("Звуковая дорожка"))
             .children(entries.into_iter().map(|(id, entry, supported)| {
                 track_row(
@@ -215,16 +244,13 @@ impl Gallery {
                     }
                 }))
             }))
+            .child(menu_rule())
             .child(menu_note(
                 "Дорожка запоминается отдельно для каждого файла.",
             ))
     }
 
-    fn subtitle_menu_panel(&self, cx: &mut Context<Self>) -> Div {
-        if self.viewer_state.track_menu == Some(TrackMenu::Style) {
-            return self.subtitle_style_panel(cx);
-        }
-
+    fn subtitle_menu_panel(&self, width: f32, cx: &mut Context<Self>) -> Div {
         let (entries, current) = match &self.player {
             Some(player) => {
                 let player = player.read(cx);
@@ -245,7 +271,7 @@ impl Gallery {
             detail: String::new(),
         };
 
-        self.track_popup(TrackMenu::Subtitles, cx)
+        self.track_popup(TrackMenu::Subtitles, width, 8.0, cx)
             .child(menu_heading("Субтитры"))
             .child(
                 track_row(
@@ -278,7 +304,7 @@ impl Gallery {
                 ),
             )
             .child(
-                action_row("video-subtitle-style", "palette", "Вид субтитров…").on_click(
+                action_row("video-subtitle-style", "chevron-right", "Вид субтитров…").on_click(
                     cx.listener(|this, _, _, cx| {
                         this.viewer_state.track_menu = Some(TrackMenu::Style);
                         this.show_video_controls(cx);
@@ -287,11 +313,16 @@ impl Gallery {
             )
     }
 
-    fn subtitle_style_panel(&self, cx: &mut Context<Self>) -> Div {
+    fn subtitle_style_panel(&self, width: f32, cx: &mut Context<Self>) -> Div {
         let look = self.settings.store.player_prefs().subtitles;
+        let delay = self
+            .player
+            .as_ref()
+            .map_or(0, |player| player.read(cx).subtitle_delay_ms(cx));
         let backdrops = [
             (SubtitleBackdrop::Plate, "Плашка"),
             (SubtitleBackdrop::Outline, "Контур"),
+            (SubtitleBackdrop::Shadow, "Тень"),
         ];
         let sizes = [
             (SubtitleSize::Small, "Мелкий"),
@@ -303,14 +334,28 @@ impl Gallery {
             (SubtitlePosition::BottomOfPicture, "Внизу кадра"),
         ];
 
-        self.track_popup(TrackMenu::Style, cx)
-            .child(menu_heading("Вид субтитров"))
-            .child(section_label("Оформление"))
+        self.track_popup(TrackMenu::Style, width, 18.0, cx)
             .child(
                 div()
                     .flex()
-                    .gap(px(8.0))
-                    .children(backdrops.into_iter().map(|(backdrop, name)| {
+                    .items_center()
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(px(14.0))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(paint(TEXT))
+                            .child(nexa_util::i18n::text("Вид субтитров").to_owned()),
+                    )
+                    .child(
+                        icon_button("video-subtitle-style-close", "close", false).on_click(
+                            cx.listener(|this, _, window, cx| this.close_track_menu(window, cx)),
+                        ),
+                    ),
+            )
+            .child(
+                style_section("Оформление").child(div().flex().gap(px(8.0)).children(
+                    backdrops.into_iter().map(|(backdrop, name)| {
                         let selected = look.backdrop == backdrop;
 
                         div().flex_1().child(
@@ -319,44 +364,94 @@ impl Gallery {
                                 .child(
                                     div()
                                         .text_size(px(nexa_appearance::text::CAPTION))
+                                        .text_color(paint(TEXT))
                                         .child(nexa_util::i18n::text(name)),
                                 )
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.change_subtitle_look(|look| look.backdrop = backdrop, cx);
                                 })),
                         )
-                    })),
+                    }),
+                )),
             )
-            .child(section_label("Размер"))
             .child(
-                div()
-                    .flex()
-                    .gap(px(6.0))
-                    .children(sizes.into_iter().map(|(size, name)| {
-                        controls::chip(("video-subtitle-size", size as usize), look.size == size)
-                            .child(nexa_util::i18n::text(name))
+                style_section("Размер").child(segmented(sizes.into_iter().map(
+                    |(size, name)| {
+                        segment(("video-subtitle-size", size as usize), name, look.size == size)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.change_subtitle_look(|look| look.size = size, cx);
                             }))
-                    })),
+                    },
+                ))),
             )
-            .child(section_label("Положение"))
             .child(
-                div()
-                    .flex()
-                    .gap(px(6.0))
-                    .children(positions.into_iter().map(|(position, name)| {
-                        controls::chip(
+                style_section("Положение").child(segmented(positions.into_iter().map(
+                    |(position, name)| {
+                        segment(
                             ("video-subtitle-position", position as usize),
+                            name,
                             look.position == position,
                         )
-                        .child(nexa_util::i18n::text(name))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.change_subtitle_look(|look| look.position = position, cx);
                         }))
-                    })),
+                    },
+                ))),
             )
-            .child(menu_note("Настройки действуют для всех видео."))
+            .child(
+                style_section("Задержка").child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_size(px(nexa_appearance::text::SMALL))
+                                .text_color(paint(TEXT))
+                                .child(tracks::delay_label(delay)),
+                        )
+                        .child(
+                            delay_button("video-subtitle-delay-down", "minus", "Раньше").on_click(
+                                cx.listener(|this, _, _, cx| this.step_subtitle_delay(-1, cx)),
+                            ),
+                        )
+                        .child(
+                            delay_button("video-subtitle-delay-up", "plus", "Позже").on_click(
+                                cx.listener(|this, _, _, cx| this.step_subtitle_delay(1, cx)),
+                            ),
+                        ),
+                ),
+            )
+            .child(
+                div()
+                    .pt(px(14.0))
+                    .text_size(px(nexa_appearance::text::CAPTION))
+                    .line_height(px(19.0))
+                    .text_color(paint(MUTED))
+                    .child(
+                        nexa_util::i18n::text(
+                            "Настройки действуют для всех видео. Задержка только для текущего файла.",
+                        )
+                        .to_owned(),
+                    ),
+            )
+    }
+
+    /// Moves the subtitles of this file one step later or earlier.
+    fn step_subtitle_delay(&mut self, direction: i64, cx: &mut Context<Self>) {
+        let Some(player) = self.player.clone() else {
+            return;
+        };
+        let delay = tracks::step_delay(player.read(cx).subtitle_delay_ms(cx), direction);
+
+        player.update(cx, |player, cx| player.set_subtitle_delay_ms(delay, cx));
+        tracing::debug!(
+            operation = "viewer_subtitles",
+            delay_ms = delay,
+            "Subtitle delay changed"
+        );
+        self.show_video_controls(cx);
     }
 
     fn choose_audio_track(&mut self, id: usize, cx: &mut Context<Self>) {
@@ -500,38 +595,41 @@ pub(super) fn next_subtitle(tracks: &[TrackId], current: Option<TrackId>) -> Opt
 
 fn menu_heading(text: &str) -> Div {
     div()
-        .px(px(8.0))
-        .py(px(6.0))
-        .text_size(px(nexa_appearance::text::SMALL))
-        .font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(paint(TEXT))
-        .child(nexa_util::i18n::text(text).to_owned())
-}
-
-fn section_label(text: &str) -> Div {
-    div()
-        .px(px(8.0))
-        .pt(px(6.0))
+        .px(px(12.0))
+        .pt(px(8.0))
+        .pb(px(6.0))
         .text_size(px(nexa_appearance::text::CAPTION))
+        .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(paint(MUTED))
         .child(nexa_util::i18n::text(text).to_owned())
 }
 
+/// A labelled block of the look panel; the control is added as a child.
+fn style_section(label: &str) -> Div {
+    div().pt(px(14.0)).child(
+        div()
+            .pb(px(6.0))
+            .text_size(px(nexa_appearance::text::CAPTION))
+            .text_color(paint(MUTED))
+            .child(nexa_util::i18n::text(label).to_owned()),
+    )
+}
+
 fn menu_note(text: &str) -> Div {
     div()
-        .px(px(8.0))
-        .py(px(6.0))
+        .px(px(12.0))
+        .pt(px(6.0))
+        .pb(px(8.0))
         .text_size(px(nexa_appearance::text::CAPTION))
-        .line_height(px(16.0))
         .text_color(paint(MUTED))
         .child(nexa_util::i18n::text(text).to_owned())
 }
 
 fn menu_rule() -> Div {
-    div().my(px(4.0)).h(px(1.0)).bg(paint(Role::Line))
+    div().my(px(6.0)).h(px(1.0)).bg(paint(Role::Line))
 }
 
-/// A track row: the name, the technical line and a check for the current one.
+/// A track row: a check for the current one, the name and the technical line.
 fn track_row(
     id: impl Into<gpui::ElementId>,
     entry: &Entry,
@@ -542,11 +640,11 @@ fn track_row(
         .keyboard_focus(true)
         .flex()
         .items_center()
-        .gap(px(8.0))
-        .px(px(8.0))
-        .py(px(6.0))
-        .rounded(px(5.0))
-        .text_color(paint(if selected { ACCENT } else { TEXT }))
+        .gap(px(10.0))
+        .px(px(12.0))
+        .py(px(9.0))
+        .rounded(px(nexa_appearance::radius::MD))
+        .text_color(paint(TEXT))
         .when(selected, |view| view.bg(paint(Role::AccentSoft)))
         .when(!enabled, |view| view.opacity(0.4).cursor_default())
         .when(enabled, |view| {
@@ -555,45 +653,52 @@ fn track_row(
         })
         .child(
             div()
+                .w(px(18.0))
+                .flex()
+                .flex_shrink_0()
+                .text_color(paint(ACCENT))
+                .when(selected, |view| view.child(icon("check").size(px(16.0)))),
+        )
+        .child(
+            div()
                 .flex_1()
                 .min_w_0()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .text_size(px(nexa_appearance::text::SMALL))
-                        .line_height(px(18.0))
-                        .truncate()
-                        .child(entry.title.clone()),
-                )
-                .when(!entry.detail.is_empty(), |view| {
-                    view.child(
-                        div()
-                            .text_size(px(nexa_appearance::text::CAPTION))
-                            .line_height(px(16.0))
-                            .text_color(paint(MUTED))
-                            .child(entry.detail.clone()),
-                    )
-                }),
+                .truncate()
+                .text_size(px(nexa_appearance::text::SMALL))
+                .child(entry.title.clone()),
         )
-        .when(selected, |view| view.child(icon("check").size(px(14.0))))
+        .when(!entry.detail.is_empty(), |view| {
+            view.child(
+                div()
+                    .flex_shrink_0()
+                    .text_size(px(nexa_appearance::text::CAPTION))
+                    .text_color(paint(MUTED))
+                    .child(entry.detail.clone()),
+            )
+        })
 }
 
+/// An action row: an empty check slot, the label and a trailing glyph.
 fn action_row(id: &'static str, glyph: &'static str, label: &str) -> motion::MotionDiv {
     motion::button(id)
         .keyboard_focus(true)
         .flex()
         .items_center()
-        .gap(px(8.0))
-        .px(px(8.0))
-        .py(px(8.0))
-        .rounded(px(5.0))
-        .text_size(px(nexa_appearance::text::SMALL))
+        .gap(px(10.0))
+        .px(px(12.0))
+        .py(px(9.0))
+        .rounded(px(nexa_appearance::radius::MD))
         .text_color(paint(TEXT))
         .cursor_pointer()
         .hover_colors(Some(paint(Role::SurfaceHover).into()), None, None)
+        .child(div().w(px(18.0)).flex_shrink_0())
+        .child(
+            div()
+                .flex_1()
+                .text_size(px(nexa_appearance::text::SMALL))
+                .child(nexa_util::i18n::text(label).to_owned()),
+        )
         .child(icon(glyph).size(px(16.0)).text_color(paint(MUTED)))
-        .child(nexa_util::i18n::text(label).to_owned())
 }
 
 fn option_card(id: impl Into<gpui::ElementId>, selected: bool) -> motion::MotionDiv {
@@ -601,44 +706,121 @@ fn option_card(id: impl Into<gpui::ElementId>, selected: bool) -> motion::Motion
         .keyboard_focus(true)
         .flex()
         .flex_col()
-        .items_center()
         .gap(px(6.0))
-        .p(px(8.0))
-        .rounded(px(7.0))
+        .p(px(10.0))
+        .rounded(px(nexa_appearance::radius::MD))
         .border_1()
-        .border_color(paint(if selected {
-            Role::AccentLine
+        .border_color(paint(if selected { ACCENT } else { Role::Line }))
+        .bg(paint(if selected {
+            Role::AccentSoft
         } else {
-            Role::Line
+            Role::SurfaceRaised
         }))
-        .text_color(paint(if selected { ACCENT } else { TEXT }))
-        .when(selected, |view| view.bg(paint(Role::AccentSoft)))
         .cursor_pointer()
 }
 
-/// A word drawn the way the backdrop choice will draw subtitles.
+/// A word drawn the way the backdrop choice will draw subtitles, on the
+/// gradient the mockup uses for pictures.
 fn sample(backdrop: SubtitleBackdrop) -> Div {
     let frame = div()
         .w_full()
-        .h(px(40.0))
+        .h(px(56.0))
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(5.0))
-        .bg(paint(Role::MediaHover))
-        .text_size(px(nexa_appearance::text::SMALL))
+        .rounded(px(6.0))
+        .bg(linear_gradient(
+            160.0,
+            linear_color_stop(paint(Role::Placeholder2From), 0.0),
+            linear_color_stop(paint(Role::Placeholder2To), 1.0),
+        ))
+        .text_size(px(15.0))
+        .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(paint(Role::OnMedia));
     let word = nexa_util::i18n::text("Пример").to_owned();
 
     match backdrop {
         SubtitleBackdrop::Plate => frame.child(
             div()
-                .px(px(6.0))
+                .px(px(8.0))
                 .py(px(2.0))
-                .rounded(px(3.0))
-                .bg(tint(Role::MediaScrim, 0xb3))
+                .rounded(px(4.0))
+                .bg(tint(Role::MediaScrim, 0x9e))
                 .child(word),
         ),
-        SubtitleBackdrop::Outline => frame.font_weight(gpui::FontWeight::BOLD).child(word),
+        SubtitleBackdrop::Outline => frame.child(layered_word(
+            &word,
+            &[(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)],
+        )),
+        SubtitleBackdrop::Shadow => frame.child(layered_word(&word, &[(0.0, 2.0)])),
     }
+}
+
+/// `word` over dark copies of itself moved by `offsets`, as text shadows.
+fn layered_word(word: &str, offsets: &[(f32, f32)]) -> Div {
+    div()
+        .relative()
+        .children(offsets.iter().map(|(x, y)| {
+            div()
+                .absolute()
+                .left(px(*x))
+                .top(px(*y))
+                .text_color(paint(Role::MediaBackdrop))
+                .child(word.to_owned())
+        }))
+        .child(word.to_owned())
+}
+
+/// The track of a segmented choice.
+fn segmented(items: impl IntoIterator<Item = motion::MotionDiv>) -> Div {
+    div()
+        .flex()
+        .p(px(3.0))
+        .rounded(px(nexa_appearance::radius::MD))
+        .bg(paint(Role::SurfaceRaised))
+        .children(items)
+}
+
+fn segment(id: impl Into<gpui::ElementId>, label: &str, selected: bool) -> motion::MotionDiv {
+    motion::button(id)
+        .keyboard_focus(true)
+        .flex_1()
+        .flex()
+        .justify_center()
+        .py(px(6.0))
+        .rounded(px(6.0))
+        .text_size(px(nexa_appearance::text::CAPTION))
+        .cursor_pointer()
+        .when(selected, |view| {
+            view.bg(paint(Role::AccentSoft))
+                .text_color(paint(Role::TextAccent))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+        })
+        .when(!selected, |view| {
+            view.text_color(paint(MUTED)).hover_colors(
+                Some(paint(Role::SurfaceHover).into()),
+                None,
+                None,
+            )
+        })
+        .child(nexa_util::i18n::text(label).to_owned())
+}
+
+/// The accent gradient of an open popup's button, like the play button.
+fn accent_fill(button: motion::MotionDiv) -> motion::MotionDiv {
+    button
+        .bg(motion::Surface::gradient(
+            140.0,
+            paint(Role::AccentFill),
+            paint(Role::AccentEnd),
+        ))
+        .text_color(paint(Role::OnAccent))
+}
+
+/// A bordered square button of the delay row.
+fn delay_button(id: &'static str, glyph: &'static str, label: &str) -> motion::MotionDiv {
+    controls::icon_button(id, glyph, label)
+        .size(px(36.0))
+        .border_color(paint(Role::Line))
+        .text_color(paint(TEXT))
 }

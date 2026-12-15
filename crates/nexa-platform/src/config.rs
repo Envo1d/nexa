@@ -210,6 +210,8 @@ pub enum SubtitleBackdrop {
     Plate,
     /// A dark outline around the glyphs.
     Outline,
+    /// A soft dark shadow under the glyphs.
+    Shadow,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -955,6 +957,17 @@ mod tests {
             Store::load_at(paths).player_prefs().subtitles,
             SubtitleLook::default()
         );
+    }
+
+    #[test]
+    fn the_shadow_look_loads_and_unknown_subtitle_fields_are_tolerated() {
+        let prefs: PlayerPrefs =
+            serde_json::from_str(r#"{"subtitles":{"backdrop":"shadow","size":"large","later":1}}"#)
+                .unwrap();
+
+        assert_eq!(prefs.subtitles.backdrop, SubtitleBackdrop::Shadow);
+        assert_eq!(prefs.subtitles.size, SubtitleSize::Large);
+        assert_eq!(prefs.subtitles.position, SubtitlePosition::AbovePanel);
     }
 
     #[test]

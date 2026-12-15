@@ -293,6 +293,18 @@ impl Player {
             .update(cx, |inner, cx| inner.add_subtitle_file(path, cx))
     }
 
+    /// The subtitle delay of this file in milliseconds.
+    pub(super) fn subtitle_delay_ms(&self, cx: &App) -> i64 {
+        self.inner.read(cx).subtitle_delay_ms()
+    }
+
+    /// Shows subtitles later (or, negative, earlier) than the picture; it
+    /// applies to the current file only.
+    pub(super) fn set_subtitle_delay_ms(&self, delay_ms: i64, cx: &mut Context<Self>) {
+        self.inner
+            .update(cx, |inner, cx| inner.set_subtitle_delay_ms(delay_ms, cx));
+    }
+
     pub(super) fn set_subtitle_look(&self, look: SubtitleLook, cx: &mut Context<Self>) {
         let style = tracks::style_for(look);
 

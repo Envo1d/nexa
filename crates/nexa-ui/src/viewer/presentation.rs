@@ -303,6 +303,7 @@ impl Gallery {
         }
         if video && self.player.is_some() {
             body = body.child(self.video_toolbar(width, window, cx));
+            body = body.children(self.video_track_popup(width, cx));
         }
         if self.viewer_state.diagnostics && self.player.is_some() {
             body = body.child(self.video_diagnostics(cx));

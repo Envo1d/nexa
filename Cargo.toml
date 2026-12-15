@@ -9,7 +9,7 @@ resolver = "3"
 # The application release version: only `crates/nexa` inherits it; every other
 # crate declares its own version (ADR-179). The release
 # scripts read it from here.
-version = "3.9.0"
+version = "3.10.0"
 edition = "2024"
 publish = false
 
@@ -41,7 +41,7 @@ caseless = "=0.2.2"
 unicode-normalization = "=0.1.26"
 raw-window-handle = "0.6.2"
 windows-collections = "0.3.2"
-cadence-gpui = { git = "https://github.com/Envo1d/cadence-engine", rev = "9218c906f47d19e37efc2b4acc24dfb572c9cdd5", default-features = false, features = ["ffmpeg"] }
+cadence-gpui = { git = "https://github.com/Envo1d/cadence-engine", rev = "4f606cd16d0584f8ac6da880786a5c1b6f629110", default-features = false, features = ["ffmpeg"] }
 directories = "6.0.0"
 ureq = { version = "3.5.2", default-features = false, features = ["rustls", "gzip"] }
 zip = { version = "8.6.0", default-features = false, features = ["deflate"] }

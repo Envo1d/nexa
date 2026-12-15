@@ -1,4 +1,8 @@
 {
+  "Тень": "Shadow",
+  "Задержка": "Delay",
+  "Раньше": "Earlier",
+  "Настройки действуют для всех видео. Задержка только для текущего файла.": "These settings apply to all videos. The delay applies to the current file only.",
   "Субтитры": "Subtitles",
   "Субтитры (J)": "Subtitles (J)",
   "Субтитры по кругу": "Cycle subtitles",

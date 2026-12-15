@@ -5,7 +5,7 @@
 //! how they are named and which one to restore.
 
 use cadence_gpui::{
-    SubtitleStyle,
+    SubtitleShadow, SubtitleStyle,
     cadence::{AudioTrack, SubtitleSource, SubtitleTrack},
 };
 use nexa_appearance::{Role, paint, tint};
@@ -131,9 +131,17 @@ pub(super) fn restorable_audio(tracks: &[AudioTrack], remembered: Option<usize>)
 /// The cadence style for a saved look. Colors come from the shared palette:
 /// white text on the dark media colors, in every theme.
 pub(super) fn style_for(look: SubtitleLook) -> SubtitleStyle {
-    let (background, outline_width) = match look.backdrop {
-        SubtitleBackdrop::Plate => (Some(tint(Role::MediaScrim, 0xb3).into()), 0.0),
-        SubtitleBackdrop::Outline => (None, 0.07),
+    let (background, outline_width, shadow) = match look.backdrop {
+        SubtitleBackdrop::Plate => (Some(tint(Role::MediaScrim, 0xb3).into()), 0.0, None),
+        SubtitleBackdrop::Outline => (None, 0.07, None),
+        SubtitleBackdrop::Shadow => (
+            None,
+            0.0,
+            Some(SubtitleShadow {
+                color: tint(Role::MediaBackdrop, 0xe6).into(),
+                ..SubtitleShadow::default()
+            }),
+        ),
     };
 
     SubtitleStyle {
@@ -141,6 +149,7 @@ pub(super) fn style_for(look: SubtitleLook) -> SubtitleStyle {
         outline_color: paint(Role::MediaBackdrop).into(),
         background,
         outline_width,
+        shadow,
         scale: match look.size {
             SubtitleSize::Small => 0.8,
             SubtitleSize::Medium => 1.0,
@@ -151,5 +160,33 @@ pub(super) fn style_for(look: SubtitleLook) -> SubtitleStyle {
             SubtitlePosition::BottomOfPicture => 0.05,
         },
         ..SubtitleStyle::default()
+    }
+}
+
+/// One press of the delay stepper, in milliseconds.
+pub(super) const DELAY_STEP_MS: i64 = 100;
+/// The delay never goes beyond this, either way.
+const DELAY_LIMIT_MS: i64 = 60_000;
+
+/// The delay after one step; `direction` is `1` or `-1`, and it stays within the limit.
+pub(super) fn step_delay(current_ms: i64, direction: i64) -> i64 {
+    (current_ms + direction * DELAY_STEP_MS).clamp(-DELAY_LIMIT_MS, DELAY_LIMIT_MS)
+}
+
+/// The delay in seconds with one decimal and a sign for non-zero values:
+/// "+0,5 с" in Russian, "+0.5 s" in English.
+pub(super) fn delay_label(delay_ms: i64) -> String {
+    let tenths = (delay_ms as f64 / 100.0).round() as i64;
+    let sign = match tenths.signum() {
+        1 => "+",
+        -1 => "−",
+        _ => "",
+    };
+    let value = format!("{sign}{}.{}", tenths.abs() / 10, tenths.abs() % 10);
+
+    if nexa_util::i18n::english() {
+        format!("{value} s")
+    } else {
+        format!("{} с", value.replace('.', ","))
     }
 }

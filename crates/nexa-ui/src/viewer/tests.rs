@@ -59,7 +59,9 @@ mod tracks {
     use cadence_gpui::cadence::{AudioTrack, CodecId, SubtitleSource, SubtitleTrack, TrackId};
     use nexa_platform::config::{SubtitleBackdrop, SubtitleLook, SubtitlePosition, SubtitleSize};
 
-    use super::super::tracks::{audio_entry, restorable_audio, style_for, subtitle_entry};
+    use super::super::tracks::{
+        audio_entry, delay_label, restorable_audio, step_delay, style_for, subtitle_entry,
+    };
 
     fn audio(id: usize, language: Option<&str>, title: Option<&str>, channels: u16) -> AudioTrack {
         AudioTrack {
@@ -160,6 +162,35 @@ mod tracks {
         assert!(outline.outline_width > 0.0);
         assert!(outline.scale > plate.scale);
         assert!(outline.margin_vertical < plate.margin_vertical);
+    }
+
+    #[test]
+    fn shadow_look_draws_a_shadow_without_plate_or_outline() {
+        let style = style_for(SubtitleLook {
+            backdrop: SubtitleBackdrop::Shadow,
+            ..SubtitleLook::default()
+        });
+
+        assert!(style.shadow.is_some());
+        assert!(style.background.is_none());
+        assert_eq!(style.outline_width, 0.0);
+        assert!(style_for(SubtitleLook::default()).shadow.is_none());
+    }
+
+    #[test]
+    fn the_delay_steps_by_a_tenth_of_a_second_within_limits() {
+        assert_eq!(step_delay(0, 1), 100);
+        assert_eq!(step_delay(100, -1), 0);
+        assert_eq!(step_delay(0, -1), -100);
+        assert_eq!(step_delay(60_000, 1), 60_000);
+        assert_eq!(step_delay(-60_000, -1), -60_000);
+    }
+
+    #[test]
+    fn the_delay_label_has_one_decimal_and_a_sign() {
+        assert_eq!(delay_label(0), "0,0 с");
+        assert_eq!(delay_label(500), "+0,5 с");
+        assert_eq!(delay_label(-1_250), "−1,3 с");
     }
 }
 
