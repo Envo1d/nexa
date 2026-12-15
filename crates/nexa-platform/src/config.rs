@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 const CONFIG_FILE: &str = "settings.json";
 const WINDOW_STATE_FILE: &str = "window-state.json";
 const PLAYER_PREFS_FILE: &str = "player.json";
+const FFMPEG_PREFS_FILE: &str = "ffmpeg.json";
 const PROJECT_QUALIFIER: &str = "com";
 const PROJECT_ORGANIZATION: &str = "Envo1d";
 const PROJECT_APPLICATION: &str = "NexaNew";
@@ -214,6 +215,16 @@ impl PlayerPrefs {
     }
 }
 
+/// Whether Nexa has already offered to install the optional FFmpeg decoder.
+///
+/// Kept beside the settings for the same reason as [`PlayerPrefs`]. The offer
+/// is made once; the option stays available in Settings afterwards.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct FfmpegPrefs {
+    pub offered: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct Paths {
     pub config: PathBuf,
@@ -249,6 +260,20 @@ impl Paths {
         self.config.with_file_name(PLAYER_PREFS_FILE)
     }
 
+    /// The FFmpeg offer state lives beside the mode-scoped settings file.
+    pub fn ffmpeg_prefs(&self) -> PathBuf {
+        self.config.with_file_name(FFMPEG_PREFS_FILE)
+    }
+
+    /// The mode-scoped folder that holds the database, logs and optional
+    /// downloaded components such as the FFmpeg decoder.
+    pub fn data_root(&self) -> PathBuf {
+        self.database
+            .parent()
+            .and_then(Path::parent)
+            .map_or_else(|| self.logs.clone(), Path::to_path_buf)
+    }
+
     /// Safety backups live beside the database, matching the reference restore flow.
     pub fn backups(&self) -> PathBuf {
         self.database
@@ -263,6 +288,7 @@ pub struct Store {
     paths: Paths,
     config: Config,
     player: PlayerPrefs,
+    ffmpeg: FfmpegPrefs,
     persistent: bool,
 }
 
@@ -288,6 +314,7 @@ impl Store {
             paths,
             config: Config::default(),
             player: PlayerPrefs::default(),
+            ffmpeg: FfmpegPrefs::default(),
             persistent: false,
         }
     }
@@ -321,11 +348,13 @@ impl Store {
         };
 
         let player = Self::read_player_prefs(&paths.player_prefs());
+        let ffmpeg = Self::read_ffmpeg_prefs(&paths.ffmpeg_prefs());
 
         Self {
             paths,
             config,
             player,
+            ffmpeg,
             persistent: true,
         }
     }
@@ -348,6 +377,21 @@ impl Store {
             Err(error) => {
                 tracing::warn!(reason = %error, "Invalid player preferences ignored; defaults used");
                 PlayerPrefs::default()
+            }
+        }
+    }
+
+    /// A missing or invalid file means the offer has not been made yet.
+    fn read_ffmpeg_prefs(path: &Path) -> FfmpegPrefs {
+        match fs::read(path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
+                tracing::warn!(reason = %error, "Invalid FFmpeg preferences ignored; defaults used");
+                FfmpegPrefs::default()
+            }),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => FfmpegPrefs::default(),
+            Err(error) => {
+                tracing::warn!(reason = %error, "FFmpeg preferences could not be read; defaults used");
+                FfmpegPrefs::default()
             }
         }
     }
@@ -429,6 +473,38 @@ impl Store {
         Ok(())
     }
 
+    pub fn ffmpeg_prefs(&self) -> FfmpegPrefs {
+        self.ffmpeg
+    }
+
+    /// Remembers the FFmpeg offer state; a `--demo` session keeps it in memory only.
+    #[tracing::instrument(skip_all, fields(config_path = %self.paths.ffmpeg_prefs().display()), err)]
+    pub fn save_ffmpeg_prefs(&mut self, prefs: FfmpegPrefs) -> ConfigResult<()> {
+        if prefs == self.ffmpeg {
+            return Ok(());
+        }
+
+        if self.persistent {
+            let path = self.paths.ffmpeg_prefs();
+            let parent = path.parent().ok_or("Invalid FFmpeg preferences path")?;
+            fs::create_dir_all(parent)
+                .map_err(|error| format!("Cannot create config directory: {error}"))?;
+
+            let mut file = tempfile::NamedTempFile::new_in(parent)
+                .map_err(|error| format!("Cannot create temporary FFmpeg preferences: {error}"))?;
+            let json = serde_json::to_vec_pretty(&prefs).map_err(|error| error.to_string())?;
+            file.write_all(&json)
+                .map_err(|error| format!("Cannot write FFmpeg preferences: {error}"))?;
+            file.persist(&path)
+                .map_err(|error| format!("Cannot commit FFmpeg preferences: {error}"))?;
+        }
+        self.ffmpeg = prefs;
+
+        tracing::debug!(persistent = self.persistent, "FFmpeg preferences saved");
+
+        Ok(())
+    }
+
     pub fn paths(&self) -> &Paths {
         &self.paths
     }
@@ -501,8 +577,8 @@ mod tests {
     use directories::ProjectDirs;
 
     use super::{
-        Config, Locale, Mode, PROJECT_APPLICATION, PROJECT_ORGANIZATION, PROJECT_QUALIFIER, Paths,
-        PlayerPrefs, Store, Theme,
+        Config, FfmpegPrefs, Locale, Mode, PROJECT_APPLICATION, PROJECT_ORGANIZATION,
+        PROJECT_QUALIFIER, Paths, PlayerPrefs, Store, Theme,
     };
 
     fn paths(directory: &std::path::Path) -> Paths {
@@ -667,6 +743,36 @@ mod tests {
         store.save_player_prefs(prefs).unwrap();
 
         assert_eq!(Store::load_at(paths).player_prefs(), prefs);
+    }
+
+    #[test]
+    fn ffmpeg_offer_is_remembered_across_loads() {
+        let directory = tempfile::tempdir().unwrap();
+        let paths = paths(directory.path());
+
+        let mut store = Store::load_at(paths.clone());
+        assert!(!store.ffmpeg_prefs().offered);
+        store
+            .save_ffmpeg_prefs(FfmpegPrefs { offered: true })
+            .unwrap();
+
+        assert!(Store::load_at(paths).ffmpeg_prefs().offered);
+    }
+
+    #[test]
+    fn invalid_ffmpeg_prefs_mean_not_offered_yet() {
+        let directory = tempfile::tempdir().unwrap();
+        let paths = paths(directory.path());
+        std::fs::write(paths.ffmpeg_prefs(), b"not json").unwrap();
+
+        assert_eq!(Store::load_at(paths).ffmpeg_prefs(), FfmpegPrefs::default());
+    }
+
+    #[test]
+    fn data_root_is_the_folder_above_the_database_folder() {
+        let directory = tempfile::tempdir().unwrap();
+
+        assert_eq!(paths(directory.path()).data_root(), directory.path());
     }
 
     #[test]

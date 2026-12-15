@@ -12,3 +12,7 @@ vp9-mt is a modified version of rusty_vp9 0.1.1
 (https://www.mata.network), licensed under the Apache License, Version 2.0.
 The modifications are listed in CHANGES.md and are also licensed under the
 Apache License, Version 2.0.
+
+FFmpeg (https://ffmpeg.org) is optional and not distributed with Nexa. On request,
+Nexa downloads the LGPL-2.1+ shared build published by BtbN
+(https://github.com/BtbN/FFmpeg-Builds) and uses it for H.264 and HEVC decoding.

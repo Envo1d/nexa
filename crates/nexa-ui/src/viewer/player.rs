@@ -325,11 +325,18 @@ impl Render for Player {
 }
 
 /// Pays the one-time costs of the first open in the background.
-pub(crate) fn prewarm() {
+///
+/// With `ffmpeg`, the available FFmpeg libraries are loaded first so the
+/// first video can already use them.
+pub(crate) fn prewarm(ffmpeg: Option<crate::ffmpeg::Source>) {
     // Not a GPUI worker: the audio backend initializes COM on this thread.
     let spawned = std::thread::Builder::new()
         .name("nexa-video-prewarm".into())
-        .spawn(|| {
+        .spawn(move || {
+            if let Some(source) = ffmpeg {
+                // A failure is logged there; the platform decoders still work.
+                let _ = crate::ffmpeg::load(&source);
+            }
             let started = Instant::now();
             match cadence_gpui::cadence::prewarm(&Default::default()) {
                 Ok(()) => tracing::debug!(

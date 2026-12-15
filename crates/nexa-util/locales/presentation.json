@@ -1189,5 +1189,19 @@
   "Пуск и пауза": "Play and pause",
   "Во весь экран": "Fullscreen",
   "Звук": "Sound",
-  "Закрыть панель или просмотр": "Close the panel or the viewer"
+  "Закрыть панель или просмотр": "Close the panel or the viewer",
+  "Установить декодер FFmpeg?": "Install the FFmpeg decoder?",
+  "Он улучшает воспроизведение видео H.264 и HEVC. Позже его можно установить в настройках.": "It improves H.264 and HEVC video playback. You can also install it later in Settings.",
+  "Установить": "Install",
+  "Декодер FFmpeg установлен.": "The FFmpeg decoder is installed.",
+  "Не удалось установить FFmpeg: {error}": "Could not install FFmpeg: {error}",
+  "Только в настольном приложении": "Desktop app only",
+  "Загрузка… {percent}%": "Downloading… {percent}%",
+  "Проверка файла…": "Verifying the file…",
+  "Распаковка…": "Extracting…",
+  "Установлен": "Installed",
+  "Не установлен": "Not installed",
+  "Найден в системе": "Found on the system",
+  "Декодер FFmpeg": "FFmpeg decoder",
+  "Программный декодер H.264 и HEVC.": "Software H.264 and HEVC decoder."
 }

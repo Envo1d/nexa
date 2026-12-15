@@ -24,6 +24,7 @@ mod dialogs;
 mod disk_sync;
 mod distribution;
 mod duplicates;
+mod ffmpeg;
 mod file_operations;
 mod filters;
 mod health;
@@ -202,6 +203,7 @@ pub struct Gallery {
     viewer_state: viewer::Viewer,
     player: Option<Entity<viewer::Player>>,
     toasts: toasts::Toasts,
+    ffmpeg: ffmpeg::State,
     toast_timer_pending: bool,
     collection_focus: FocusHandle,
     _search_subscription: Subscription,
@@ -216,8 +218,9 @@ impl Gallery {
         store: nexa_platform::config::Store,
         catalog_seed: Option<nexa_catalog::catalog_db::Snapshot>,
     ) -> Self {
+        let ffmpeg = ffmpeg::State::new(&store);
         if store.persistent() {
-            viewer::prewarm();
+            viewer::prewarm(ffmpeg.source());
         }
 
         let search = cx.new(|cx| {
@@ -480,6 +483,7 @@ impl Gallery {
             viewer_state: viewer::Viewer::new(window, cx),
             player: None,
             toasts,
+            ffmpeg,
             toast_timer_pending: false,
             collection_focus: cx.focus_handle(),
             _search_subscription: subscription,

@@ -56,6 +56,8 @@ jobs:
     runs-on: windows-latest
     env:
       CARGO_INCREMENTAL: "0"
+      # The preinstalled LLVM provides libclang for the FFmpeg bindings.
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
     steps:
       - uses: actions/checkout@v5
         with:
@@ -68,6 +70,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       # The native AV1 decoder (rav1d) needs NASM on PATH.
       - uses: ilammy/setup-nasm@v1
+      # The video engine's optional FFmpeg decoder is built against FFmpeg's
+      # headers (FFMPEG_DIR comes from .cargo/config.toml) and needs libclang,
+      # which the runner's LLVM provides.
+      - name: Prepare FFmpeg headers
+        shell: pwsh
+        run: ./scripts/setup-ffmpeg-dev.ps1
       - name: Test the release scripts
         run: node --test scripts/github-release.test.mjs scripts/verify-update-signature.test.mjs
       - name: Test the workspace
@@ -80,6 +88,8 @@ jobs:
     runs-on: windows-latest
     env:
       CARGO_INCREMENTAL: "0"
+      # The preinstalled LLVM provides libclang for the FFmpeg bindings.
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
     steps:
       - uses: actions/checkout@v5
         with:
@@ -103,6 +113,12 @@ jobs:
           dotnet-version: "8.0.x"
       # The native AV1 decoder (rav1d) needs NASM on PATH.
       - uses: ilammy/setup-nasm@v1
+      # The video engine's optional FFmpeg decoder is built against FFmpeg's
+      # headers (FFMPEG_DIR comes from .cargo/config.toml) and needs libclang,
+      # which the runner's LLVM provides.
+      - name: Prepare FFmpeg headers
+        shell: pwsh
+        run: ./scripts/setup-ffmpeg-dev.ps1
       - name: Build the Windows application and feed signer
         run: cargo build --release --locked
       - name: Package Velopack setup and signed update feed

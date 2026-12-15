@@ -23,6 +23,7 @@ Version 3 replaces the earlier 2.x implementation and keeps its settings, catalo
 - **Stage inbox:** scan an incoming folder and distribute files to Library through a metadata wizard.
 - **Optional disk synchronization:** reconcile filenames and directory structure with metadata, with recovery and retry.
 - **Viewer:** images (including GIF and animated WebP) and native video playback.
+- **Optional FFmpeg decoding:** Nexa can use FFmpeg for H.264 and HEVC video. It is not bundled: the app offers once, on first start, to download an LGPL shared FFmpeg build (it can also be installed later in Settings > Data > Video), or it uses a compatible FFmpeg 9.1 shared build already on `PATH`. FFmpeg is a separate project licensed under the LGPL (<https://ffmpeg.org/legal.html>). Without it the video engine falls back to the platform decoders.
 - **Duplicates and library health:** content duplicate search and catalog health checks.
 - **Native file actions:** open, reveal in Explorer, copy paths, recycle and share.
 - **Backups:** restorable catalog backups and readable metadata exports.
@@ -44,7 +45,7 @@ Download `Nexa-win-x64-Setup.exe` from **[GitHub Releases](https://github.com/En
 
 ## Development
 
-Windows development requires Rust stable with the MSVC toolchain (Microsoft C++ Build Tools) and **NASM** on `PATH` for the native AV1 decoder.
+Windows development requires Rust stable with the MSVC toolchain (Microsoft C++ Build Tools) and **NASM** on `PATH` for the native AV1 decoder. The video engine's optional FFmpeg decoder additionally needs **LLVM** (libclang; set `LIBCLANG_PATH` to its `bin` folder if the build cannot find it) and FFmpeg's headers: run `scripts/setup-ffmpeg-dev.ps1` once, it downloads the pinned ones to `target/build-tools/ffmpeg-dev`, which `.cargo/config.toml` passes to the build. FFmpeg itself is not shipped: Nexa offers to download it on first start.
 
 ```powershell
 git clone https://github.com/Envo1d/nexa.git

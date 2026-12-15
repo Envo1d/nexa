@@ -1,0 +1,6 @@
+# The video engine's optional FFmpeg decoder is compiled against FFmpeg's
+# headers and import libraries. `scripts/setup-ffmpeg-dev.ps1` downloads the
+# pinned ones here. libclang must also be installed (LLVM; set LIBCLANG_PATH
+# if it is not found).
+[env]
+FFMPEG_DIR = { value = "target/build-tools/ffmpeg-dev", relative = true }

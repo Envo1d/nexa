@@ -230,6 +230,7 @@ fn main() {
                             gallery.auto_scan(cx);
                             gallery.start_cache_monitor(cx);
                             gallery.check_updates_on_startup(cx);
+                            gallery.offer_ffmpeg_on_startup(cx);
                         }
                         gallery
                     });

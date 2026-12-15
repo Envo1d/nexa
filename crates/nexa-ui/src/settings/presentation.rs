@@ -233,6 +233,10 @@ impl Gallery {
                     self.settings_catalog_card(cx),
                 ))
                 .child(self.settings_group(
+                    nexa_util::i18n::text("Видео"),
+                    self.settings_ffmpeg_card(locked, cx),
+                ))
+                .child(self.settings_group(
                     nexa_util::i18n::text("Журналы"),
                     self.settings_logs_card(locked, cx),
                 )),

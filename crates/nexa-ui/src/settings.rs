@@ -11,6 +11,7 @@ use nexa_platform::config::{Config, Locale, Store, Theme};
 mod backup;
 mod cards;
 mod dialogs;
+mod ffmpeg;
 mod presentation;
 mod select;
 mod text;
