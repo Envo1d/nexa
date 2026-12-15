@@ -1,26 +1,29 @@
 ## Highlights
 
-Nexa can now use FFmpeg to play H.264 and HEVC videos, and the video engine was updated.
+The video player gets audio track and subtitle controls, and the Health and Dictionaries screens get faster cleanup tools.
 
-- **Optional FFmpeg decoder:** on first start Nexa offers to download it, and you can also install it later in Settings > Data > Video.
-- **Better video decoding:** the updated video engine handles more H.264 files and seeks more accurately.
+- **Audio and subtitles in the player:** pick the audio track and subtitle track from the control bar, add a subtitle file and change how subtitles look.
+- **Faster cleanup:** re-read metadata for many files at once on the Health screen and merge duplicate dictionary entries.
 
 ## Added
 
-- Settings > Data > Video shows the state of the FFmpeg decoder (not installed, installed, or found on the system) with download progress, Cancel and Retry.
-- A one-time offer to install the decoder appears on first start. If you ignore it, Nexa does not ask again.
-- If a compatible FFmpeg 9.1 shared build is already on your system `PATH`, Nexa uses it and shows "Found on the system". Nothing is downloaded in that case.
+- Audio track menu in the video player. It appears when a video has more than one audio track, and Nexa remembers your choice separately for each file.
+- Subtitle menu with the embedded and external subtitle tracks, "Выключены" (off) and "Add subtitle file…". Press J to cycle through the tracks.
+- Subtitle style panel: three looks (plate, outline, shadow), three sizes, two positions (above the control bar or at the bottom of the picture) and a delay stepper from −60 s to +60 s in 0.1 s steps. The look applies to all videos; the delay applies only to the current file and starts at 0 for each file.
+- Health: tick files, use "Select all" and press "Re-read metadata" to refresh the metadata of all of them at once.
+- Dictionaries: merge one entry into another with "Merge into another entry…". Its files move to the target entry, a strip of previews shows the affected files, and you confirm before anything changes. Only characters of one copyright can be merged, and a merge cannot be undone.
 
 ## Fixed
 
-- H.264 videos above level 5.2 can now be decoded in software instead of failing to play.
-- Seeking in MP4 videos lands more accurately: the engine now chooses the right keyframe and skips non-reference frames before the target position.
+- The close button on toasts could end up hidden behind the toast card, as it did on the update toast. It now stays visible while you hover it, even outside the card.
+- The close button on the "Files distributed" toast looked transparent. It now has a solid fill and highlights on hover.
 
 ## Changed
 
-- The video engine (cadence) was updated. Video frames are uploaded to the GPU once per frame instead of on every refresh, and Media Foundation buffers are reused.
+- The video engine (cadence) was updated. It supports subtitle shadow and delay for any track and reads MKV files from disk less often.
 
 ## Notes
 
-- The decoder is optional and is not bundled with Nexa. It is downloaded only after you agree, from a checksum-verified FFmpeg build licensed under the LGPL (https://ffmpeg.org/legal.html). Without it, videos play with the platform decoders as before.
-- Installed copies update through the usual feed. Your settings, catalog and data carry over unchanged.
+- Installed copies update through the usual feed. Your settings, catalog and data carry over unchanged. Saved themes load as before.
+- Subtitle look settings are stored next to your other player settings. An older Nexa that reads the new player settings file falls back to the default player settings.
+- FFmpeg libraries are still downloaded only with your consent, from a checksum-verified LGPL build. Without them videos play with the platform decoders as before.
