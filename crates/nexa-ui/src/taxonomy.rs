@@ -20,6 +20,12 @@ pub(super) struct Editor {
     links: Option<usize>,
     repeated: bool,
     deleting: bool,
+    merging: bool,
+    merge_target: Option<i64>,
+    merge_search: Entity<InputState>,
+    /// Linked files of the selected entry, shown as a preview strip.
+    linked: Vec<std::path::PathBuf>,
+    linked_generation: u64,
     loading: bool,
     busy: bool,
     error: Option<String>,
@@ -38,6 +44,13 @@ impl Editor {
         });
         let name =
             cx.new(|cx| InputState::new(window, cx).placeholder(nexa_util::i18n::text("Имя")));
+        let merge_search = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(nexa_util::i18n::text("Поиск имён…"))
+        });
+        let merge_subscription =
+            cx.subscribe_in(&merge_search, window, |_, _, _: &InputEvent, _, cx| {
+                cx.notify();
+            });
         let search_subscription = cx.subscribe_in(&search, window, |this, _, event, window, cx| {
             if matches!(event, InputEvent::Change) {
                 this.taxonomy
@@ -64,6 +77,11 @@ impl Editor {
             links: None,
             repeated: false,
             deleting: false,
+            merging: false,
+            merge_target: None,
+            merge_search,
+            linked: Vec::new(),
+            linked_generation: 0,
             loading: false,
             busy: false,
             error: None,
@@ -72,7 +90,7 @@ impl Editor {
             select_open: false,
             select_active: 0,
             select_focus: cx.focus_handle(),
-            _subscriptions: vec![search_subscription, name_subscription],
+            _subscriptions: vec![search_subscription, name_subscription, merge_subscription],
         }
     }
 
@@ -134,6 +152,9 @@ impl Gallery {
         });
         self.taxonomy.name.update(cx, |state, cx| {
             state.set_placeholder(nexa_util::i18n::text("Имя"), window, cx);
+        });
+        self.taxonomy.merge_search.update(cx, |state, cx| {
+            state.set_placeholder(nexa_util::i18n::text("Поиск имён…"), window, cx);
         });
         self.taxonomy.error = None;
     }
@@ -250,12 +271,257 @@ impl Gallery {
             .name
             .update(cx, |state, cx| state.set_value(name, window, cx));
         self.taxonomy.deleting = false;
+        self.taxonomy.merging = false;
+        self.taxonomy.merge_target = None;
+        self.taxonomy
+            .merge_search
+            .update(cx, |state, cx| state.set_value("", window, cx));
+        self.load_linked_files(cx);
         self.taxonomy.select_open = false;
         self.taxonomy.error = None;
         self.taxonomy
             .detail_scroll
             .set_offset(gpui::point(px(0.0), px(0.0)));
         cx.notify();
+    }
+
+    /// Loads a few files linked to the selected entry for the preview strip.
+    fn load_linked_files(&mut self, cx: &mut Context<Self>) {
+        self.taxonomy.linked.clear();
+        self.taxonomy.linked_generation = self.taxonomy.linked_generation.wrapping_add(1);
+        let generation = self.taxonomy.linked_generation;
+        let category = self.taxonomy.category;
+        let Some(id) = self.taxonomy.selected.filter(|_| self.native_catalog) else {
+            return;
+        };
+        let paths = self.settings.store.paths().clone();
+        let task = cx.background_executor().spawn(async move {
+            nexa_library::taxonomy::native::linked_files(&paths, category, id, LINKED_PREVIEWS)
+        });
+
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.taxonomy.linked_generation != generation {
+                    return;
+                }
+
+                match result {
+                    Ok(files) => {
+                        for file in &files {
+                            this.thumbnails.request(file.clone());
+                        }
+                        this.taxonomy.linked = files;
+                    }
+                    Err(reason) => tracing::warn!(
+                        operation = "dictionary_previews",
+                        reason = %reason,
+                        "Linked files could not be listed"
+                    ),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Merges the selected entry into the chosen one in a single catalog transaction.
+    fn merge_taxonomy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let category = self.taxonomy.category;
+        let (Some(source), Some(target)) = (self.taxonomy.selected, self.taxonomy.merge_target)
+        else {
+            return;
+        };
+        if self.taxonomy.busy || self.taxonomy.loading || !self.taxonomy.merging {
+            return;
+        }
+
+        self.taxonomy.busy = true;
+        self.taxonomy.error = None;
+        let paths = self.settings.store.paths().clone();
+        let task = cx.background_executor().spawn(async move {
+            let _guard = nexa_util::operations::lock()?;
+            nexa_library::taxonomy::native::merge(&paths, category, source, target)?;
+
+            nexa_library::taxonomy::native::load(&paths)
+        });
+        tracing::info!(
+            operation = "dictionary_change",
+            action = "merge",
+            category = category.label(),
+            "Dictionary change started"
+        );
+
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.taxonomy.busy = false;
+
+                match result {
+                    Ok(catalog) => {
+                        this.taxonomy.catalog = catalog;
+                        this.taxonomy.selected = Some(target);
+                        this.reset_taxonomy(window, cx);
+                        this.reload_catalog(cx);
+                        if category != Category::Tag {
+                            this.request_disk_sync(cx);
+                        }
+                        this.toast_notice(nexa_util::i18n::text("Записи объединены."));
+                        tracing::info!(
+                            operation = "dictionary_change",
+                            action = "merge",
+                            "Dictionary change completed"
+                        );
+                    }
+                    Err(message) => {
+                        tracing::warn!(
+                            operation = "dictionary_change",
+                            action = "merge",
+                            reason = %message,
+                            "Dictionary merge rejected"
+                        );
+                        this.taxonomy.error = Some(message);
+                    }
+                }
+
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Row of previews of the files that would move; empty until they load.
+    fn taxonomy_linked_strip(&self) -> Div {
+        let tiles = self.taxonomy.linked.iter().map(|path| {
+            div()
+                .w(px(LINKED_TILE_WIDTH))
+                .h(px(LINKED_TILE_HEIGHT))
+                .rounded(px(nexa_appearance::radius::SM))
+                .overflow_hidden()
+                .bg(paint(Role::SurfaceRaised))
+                .when_some(self.thumbnails.image(path), |view, image| {
+                    view.child(
+                        gpui::img(gpui::ImageSource::Render(image))
+                            .size_full()
+                            .object_fit(gpui::ObjectFit::Cover),
+                    )
+                })
+        });
+
+        div()
+            .flex()
+            .flex_wrap()
+            .flex_shrink_0()
+            .gap(px(8.0))
+            .children(tiles)
+    }
+
+    /// The merge picker, then the confirmation for the chosen entry.
+    fn taxonomy_merge_panel(&self, record_id: i64, cx: &mut Context<Self>) -> Div {
+        let editor = &self.taxonomy;
+        let category = editor.category;
+        let Some(source) = editor.catalog.record(category, record_id) else {
+            return div();
+        };
+        let cancel = controls::button("dictionary-merge-cancel", "")
+            .child(nexa_util::i18n::text("Отмена"))
+            .when(editor.busy, |view| view.opacity(0.35).cursor_default())
+            .on_click(cx.listener(|this, _, window, cx| {
+                if !this.taxonomy.busy {
+                    this.reset_taxonomy(window, cx);
+                }
+            }));
+        let panel = div().flex().flex_col().gap(px(10.0));
+
+        if let Some(target) = editor
+            .merge_target
+            .and_then(|id| editor.catalog.record(category, id))
+        {
+            let question = nexa_util::i18n::text(
+                "Объединить «{source}» с «{target}»? Файлы ({count}) перейдут к «{target}», а «{source}» будет удалена. Отменить это нельзя.",
+            )
+            .replace("{source}", &source.name)
+            .replace("{target}", &target.name)
+            .replace("{count}", &source.count.to_string());
+
+            return panel
+                .child(
+                    div()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(question),
+                )
+                .child(
+                    div()
+                        .text_size(px(nexa_appearance::text::CAPTION))
+                        .text_color(paint(MUTED))
+                        .child(nexa_util::i18n::text("Файлы, которые будут перенесены")),
+                )
+                .child(self.taxonomy_linked_strip())
+                .child(
+                    div().flex().justify_end().gap_2().child(cancel).child(
+                        controls::primary(controls::button("dictionary-merge-confirm", ""))
+                            .bg(paint(Role::DangerFill))
+                            .child(icon("copy").size(px(16.0)))
+                            .child(nexa_util::i18n::text("Объединить"))
+                            .when(editor.busy, |view| view.opacity(0.35).cursor_default())
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.merge_taxonomy(window, cx);
+                            })),
+                    ),
+                );
+        }
+
+        let query = nexa_util::naming::name_key(editor.merge_search.read(cx).value().trim());
+        let candidates = editor
+            .catalog
+            .records
+            .iter()
+            .filter(|record| {
+                record.category == category
+                    && record.id != record_id
+                    && merge_allowed(source, record)
+                    && nexa_util::naming::name_key(&record.name).contains(&query)
+            })
+            .take(MERGE_CANDIDATES)
+            .map(|record| {
+                let id = record.id;
+
+                controls::button(("dictionary-merge-target", id as u64), "")
+                    .w_full()
+                    .justify_start()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(record.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(nexa_appearance::text::CAPTION))
+                            .text_color(paint(MUTED))
+                            .child(record.count.to_string()),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.taxonomy.merge_target = Some(id);
+                        cx.notify();
+                    }))
+            });
+
+        panel
+            .child(
+                div()
+                    .text_size(px(nexa_appearance::text::CAPTION))
+                    .text_color(paint(MUTED))
+                    .child(nexa_util::i18n::text("С какой записью объединить?")),
+            )
+            .child(
+                field_surface("dictionary-merge-field", &editor.merge_search, cx)
+                    .child(field_input(&editor.merge_search)),
+            )
+            .children(candidates)
+            .child(div().flex().justify_end().child(cancel))
     }
 
     fn apply_taxonomy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -723,6 +989,9 @@ impl Gallery {
                     )
                 });
             detail = detail.child(heading);
+            if editor.merging {
+                return detail.child(self.taxonomy_merge_panel(record.id, cx));
+            }
             if editor.deleting {
                 detail = detail
                     .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(
@@ -837,6 +1106,29 @@ impl Gallery {
                             format!("Связанные файлы: {}", record.count)
                         }),
                 );
+            if !editor.deleting && !editor.linked.is_empty() {
+                detail = detail.child(self.taxonomy_linked_strip());
+            }
+            if !editor.deleting && self.native_catalog {
+                detail = detail.child(
+                    div().flex().child(
+                        controls::button("dictionary-merge", "")
+                            .child(icon("copy").size(px(16.0)))
+                            .child(nexa_util::i18n::text("Объединить с другой записью…"))
+                            .when(editor.busy || editor.loading, |view| {
+                                view.opacity(0.35).cursor_default()
+                            })
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                if this.taxonomy.busy || this.taxonomy.loading {
+                                    return;
+                                }
+                                this.reset_taxonomy(window, cx);
+                                this.taxonomy.merging = true;
+                                cx.notify();
+                            })),
+                    ),
+                );
+            }
             if category == Category::Copyright {
                 let related: Vec<_> = editor
                     .catalog
@@ -1074,6 +1366,21 @@ impl Gallery {
 
 /// Deletion copy from TagsPanel.vue, followed by "Files on disk stay unchanged."
 /// Icon color of a dictionary category.
+const LINKED_PREVIEWS: usize = 6;
+const LINKED_TILE_WIDTH: f32 = 88.0;
+const LINKED_TILE_HEIGHT: f32 = 64.0;
+const MERGE_CANDIDATES: usize = 30;
+
+/// Whether `source` may be merged into `candidate`: characters only inside one copyright.
+fn merge_allowed(
+    source: &nexa_library::taxonomy::Record,
+    candidate: &nexa_library::taxonomy::Record,
+) -> bool {
+    source.category == candidate.category
+        && source.id != candidate.id
+        && (source.category != Category::Character || source.copyright == candidate.copyright)
+}
+
 fn category_color(category: Category) -> Role {
     match category {
         Category::Copyright => Role::CopyrightText,
@@ -1119,3 +1426,6 @@ fn delete_notice(category: Category, count: usize) -> String {
         nexa_util::i18n::text("Файлы на диске остаются без изменений.")
     )
 }
+
+#[cfg(test)]
+mod tests;

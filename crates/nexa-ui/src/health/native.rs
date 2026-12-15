@@ -22,6 +22,29 @@ fn reason_key(reason: &str) -> &str {
     }
 }
 
+/// A square tick box in the style of the collection rows.
+fn check_box(id: impl Into<gpui::ElementId>, checked: bool) -> crate::motion::MotionDiv {
+    crate::motion::button(id)
+        .size(px(18.0))
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(nexa_appearance::radius::SM))
+        .cursor_pointer()
+        .border_1()
+        .border_color(paint(if checked {
+            Role::AccentFill
+        } else {
+            Role::LineStrong
+        }))
+        .when(checked, |view| {
+            view.bg(paint(Role::AccentFill))
+                .text_color(paint(Role::OnAccent))
+                .child(icon("check").size(px(12.0)))
+        })
+}
+
 fn filename(path: &str) -> &str {
     path.rsplit(['\\', '/'])
         .next()
@@ -62,6 +85,9 @@ impl Gallery {
                 )
             });
         let mut list = panel().flex().flex_col().flex_1().overflow_hidden();
+        if category == 3 && native.rereadable_rows().next().is_some() {
+            list = list.child(self.native_health_batch_bar(disabled, cx));
+        }
         let mut rows = div()
             .id("health-rows")
             .flex_1()
@@ -129,6 +155,60 @@ impl Gallery {
         )
     }
 
+    /// Select-all toggle, the tick count and the batch re-read button.
+    fn native_health_batch_bar(&self, disabled: bool, cx: &mut Context<Self>) -> Div {
+        let native = &self.health.native;
+        let eligible = native.rereadable_rows().count();
+        let ticked = native.rereadable_checked().len();
+        let all = eligible > 0 && ticked == eligible;
+        let label = nexa_util::i18n::text("Выбрано: {count} из {total}")
+            .replace("{count}", &ticked.to_string())
+            .replace("{total}", &eligible.to_string());
+        let action = format!(
+            "{} ({ticked})",
+            nexa_util::i18n::text("Перечитать метаданные")
+        );
+        let ready = ticked > 0 && !disabled;
+
+        div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_3()
+            .px_4()
+            .py_3()
+            .border_b_1()
+            .border_color(paint(LINE))
+            .child(
+                check_box("health-check-all", all).on_click(cx.listener(|this, _, _, cx| {
+                    if !this.health.native.busy && !this.health.native.loading {
+                        this.health.native.toggle_all_checked();
+                        cx.notify();
+                    }
+                })),
+            )
+            .child(
+                muted(if all {
+                    nexa_util::i18n::text("Снять выбор")
+                } else {
+                    nexa_util::i18n::text("Выбрать все")
+                })
+                .text_size(px(nexa_appearance::text::SMALL)),
+            )
+            .child(
+                muted(label)
+                    .flex_1()
+                    .text_size(px(nexa_appearance::text::SMALL)),
+            )
+            .child(
+                primary("health-reread-checked", "")
+                    .when(!ready, |view| view.opacity(0.35).cursor_default())
+                    .child(icon("scan").size(px(16.0)))
+                    .child(action)
+                    .on_click(cx.listener(|this, _, _, cx| this.reread_health_checked(cx))),
+            )
+    }
+
     fn native_health_row(
         &self,
         index: usize,
@@ -152,6 +232,9 @@ impl Gallery {
             _ => "git-branch",
         };
 
+        let checkable = self.health.category == 3 && issue.technical && issue.media_id.is_some();
+        let ticked = self.health.native.checked.contains(&issue.key);
+
         crate::button(("health-issue", index), "")
             .w_full()
             .flex()
@@ -159,6 +242,23 @@ impl Gallery {
             .gap_3()
             .h(px(64.0))
             .px(px(16.0))
+            .when(checkable, |view| {
+                view.child(
+                    check_box(("health-row-check", index), ticked).on_click(cx.listener(
+                        move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            if this.health.native.busy || this.health.native.loading {
+                                return;
+                            }
+                            if let Some(issue) = this.health.native.page.issues.get(index) {
+                                let key = issue.key.clone();
+                                this.health.native.toggle_checked(&key);
+                            }
+                            cx.notify();
+                        },
+                    )),
+                )
+            })
             .rounded(px(0.0))
             // GPUI clips to a rectangle, so the first row follows the list frame's corners itself.
             .when(index == 0, |view| {

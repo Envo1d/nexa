@@ -31,3 +31,58 @@ fn offers_file_details_for_a_single_file_only() {
     assert!(has_details(1));
     assert!(!has_details(2));
 }
+
+#[test]
+fn collection_shortcuts_cover_delete_edit_favorite_and_compare() {
+    assert!(matches!(
+        key_command("delete"),
+        Some(Command::File(super::Action::Delete))
+    ));
+    assert!(matches!(key_command("e"), Some(Command::Metadata)));
+    assert!(matches!(key_command("у"), Some(Command::Metadata)));
+    assert!(matches!(key_command("f"), Some(Command::Favorite)));
+    assert!(matches!(key_command("c"), Some(Command::Compare)));
+}
+
+#[test]
+fn menu_items_show_the_hint_of_their_shortcut() {
+    let hint = |command: fn(&Command) -> bool| {
+        items(false, true, 1, CompareChoice::Pin, false)
+            .into_iter()
+            .find(|item| command(&item.command))
+            .and_then(|item| item.shortcut())
+    };
+
+    assert_eq!(hint(|c| matches!(c, Command::Metadata)), Some("E"));
+    assert_eq!(hint(|c| matches!(c, Command::Favorite)), Some("F"));
+    assert_eq!(hint(|c| matches!(c, Command::Compare)), Some("C"));
+    assert_eq!(
+        hint(|c| matches!(c, Command::File(super::Action::Delete))),
+        Some("Del")
+    );
+}
+
+#[test]
+fn edit_item_shows_the_selected_file_count_only_for_several_files() {
+    let edit_label = |count| {
+        items(false, true, count, CompareChoice::Hidden, false)
+            .into_iter()
+            .find(|item| matches!(item.command, Command::Metadata))
+            .map(|item| item.label)
+            .unwrap()
+    };
+
+    assert!(!edit_label(1).contains('('));
+    assert!(edit_label(4).ends_with("(4)"));
+}
+
+#[test]
+fn incoming_menu_has_no_edit_or_favorite_items() {
+    let commands: Vec<_> = items(true, true, 1, CompareChoice::Pin, false)
+        .into_iter()
+        .map(|item| item.command)
+        .collect();
+
+    assert!(!commands.iter().any(|c| matches!(c, Command::Metadata)));
+    assert!(!commands.iter().any(|c| matches!(c, Command::Favorite)));
+}

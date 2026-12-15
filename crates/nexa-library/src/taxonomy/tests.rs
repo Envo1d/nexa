@@ -563,3 +563,103 @@ fn character_filter_matches_the_copyright_qualified_label() {
         2
     );
 }
+
+fn linked_names(database: &std::path::Path, sql: &str) -> Vec<i64> {
+    let connection = rusqlite::Connection::open(database).unwrap();
+    let mut statement = connection.prepare(sql).unwrap();
+
+    statement
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+#[test]
+fn native_merge_keeps_every_file_link_once() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("vault.db");
+    native_fixture(&database);
+    let paths = native_paths(database.clone());
+
+    super::native::merge(&paths, Category::Tag, 1, 2).unwrap();
+    super::native::merge(&paths, Category::Copyright, 1, 2).unwrap();
+
+    assert_eq!(
+        linked_names(&database, "SELECT media_id FROM media_tags WHERE tag_id=2"),
+        [1]
+    );
+    assert_eq!(
+        linked_names(
+            &database,
+            "SELECT media_id FROM media_copyrights WHERE copyright_id=2 ORDER BY 1"
+        ),
+        [1, 2]
+    );
+    // Both "Alice" rows became one, and "Bob" moved with the copyright.
+    assert_eq!(
+        linked_names(
+            &database,
+            "SELECT media_id FROM media_characters WHERE character_id=3 ORDER BY 1"
+        ),
+        [1, 2]
+    );
+    assert_eq!(
+        linked_names(&database, "SELECT id FROM characters ORDER BY 1"),
+        [2, 3]
+    );
+    assert_eq!(
+        super::native::linked_files(&paths, Category::Copyright, 2, 6)
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[test]
+fn native_merge_rejects_invalid_targets_without_changes() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("vault.db");
+    native_fixture(&database);
+    let paths = native_paths(database.clone());
+
+    assert!(super::native::merge(&paths, Category::Tag, 1, 1).is_err());
+    assert!(super::native::merge(&paths, Category::Tag, 1, 99).is_err());
+    assert!(super::native::merge(&paths, Category::Character, 1, 3).is_err());
+    assert_eq!(
+        linked_names(&database, "SELECT id FROM characters ORDER BY 1"),
+        [1, 2, 3]
+    );
+}
+
+#[test]
+fn native_merge_rolls_back_as_a_whole_when_the_source_cannot_be_removed() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("vault.db");
+    native_fixture(&database);
+    rusqlite::Connection::open(&database)
+        .unwrap()
+        .execute_batch(concat!(
+            "CREATE TRIGGER block_tag_delete BEFORE DELETE ON tags ",
+            "BEGIN SELECT RAISE(ABORT, 'blocked'); END;",
+        ))
+        .unwrap();
+    let paths = native_paths(database.clone());
+    let before_target = linked_names(&database, "SELECT media_id FROM media_tags WHERE tag_id=2");
+    let before_source = linked_names(&database, "SELECT media_id FROM media_tags WHERE tag_id=1");
+
+    assert!(super::native::merge(&paths, Category::Tag, 1, 2).is_err());
+
+    assert_eq!(
+        linked_names(&database, "SELECT media_id FROM media_tags WHERE tag_id=2"),
+        before_target
+    );
+    assert_eq!(
+        linked_names(&database, "SELECT media_id FROM media_tags WHERE tag_id=1"),
+        before_source
+    );
+    assert_eq!(
+        linked_names(&database, "SELECT id FROM tags ORDER BY 1"),
+        [1, 2]
+    );
+}

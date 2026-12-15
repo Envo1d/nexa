@@ -17,7 +17,7 @@ use std::{
 
 use nexa_platform::config::Paths;
 
-pub use queries::HealthPage;
+pub use queries::{HealthPage, Issue};
 pub use relinking::Proposal;
 pub use verification::verify;
 
@@ -121,6 +121,32 @@ pub fn confirm(
     token: &str,
 ) -> Result<(), String> {
     relinking::confirm(paths, config, id, path, token)
+}
+
+/// Re-reads technical properties for several rows. One unreadable or removed
+/// file does not stop the others; returns how many could not be processed.
+pub fn refresh_metadata_batch(paths: &Paths, ids: &[i64]) -> usize {
+    let mut failed = 0;
+
+    for &id in ids {
+        if let Err(error) = refresh_metadata(paths, id) {
+            tracing::warn!(
+                operation = "health_metadata_batch",
+                reason = %error,
+                "Technical metadata could not be read again"
+            );
+            failed += 1;
+        }
+    }
+
+    tracing::info!(
+        operation = "health_metadata_batch",
+        files = ids.len(),
+        failed,
+        "Technical metadata batch finished"
+    );
+
+    failed
 }
 
 /// Reads technical properties again for one catalog row.

@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::{collections::BTreeSet, path::PathBuf};
 
 use gpui::{Context, Div, PathPromptOptions, Window, div, prelude::*, px};
 use nexa_appearance::{Role, paint};
@@ -39,6 +39,8 @@ pub(super) struct Native {
     page: nexa_library::health::HealthPage,
     offset: usize,
     selected: String,
+    /// Keys of the rows ticked for the batch re-read; always rows of the shown page.
+    checked: BTreeSet<String>,
     details: Option<Entry>,
     proposal: Option<nexa_library::health::Proposal>,
     confirmed: bool,
@@ -54,6 +56,43 @@ pub(super) struct Native {
 }
 
 impl Native {
+    /// Catalog rows of the ticked issues whose technical properties can be read again.
+    fn rereadable_checked(&self) -> Vec<i64> {
+        self.page
+            .issues
+            .iter()
+            .filter(|issue| issue.technical && self.checked.contains(&issue.key))
+            .filter_map(|issue| issue.media_id)
+            .collect()
+    }
+
+    /// Rows of the shown page that the batch re-read can process.
+    fn rereadable_rows(&self) -> impl Iterator<Item = &str> {
+        self.page
+            .issues
+            .iter()
+            .filter(|issue| issue.technical && issue.media_id.is_some())
+            .map(|issue| issue.key.as_str())
+    }
+
+    /// Ticks every eligible row of the page, or clears the ticks when all are set.
+    fn toggle_all_checked(&mut self) {
+        let rows: Vec<String> = self.rereadable_rows().map(str::to_owned).collect();
+        let all = !rows.is_empty() && rows.iter().all(|key| self.checked.contains(key));
+
+        if all {
+            self.checked.clear();
+        } else {
+            self.checked = rows.into_iter().collect();
+        }
+    }
+
+    fn toggle_checked(&mut self, key: &str) {
+        if !self.checked.remove(key) {
+            self.checked.insert(key.to_owned());
+        }
+    }
+
     fn reset_view(&mut self) {
         let diagnostics = std::mem::take(&mut self.diagnostics);
         *self = Self::default();
@@ -487,6 +526,9 @@ impl Gallery {
 
                         this.health_count = page.counts.iter().sum();
                         native.page = page;
+                        let rows: BTreeSet<String> =
+                            native.rereadable_rows().map(str::to_owned).collect();
+                        native.checked.retain(|key| rows.contains(key));
                         let keep = native
                             .page
                             .issues
@@ -568,6 +610,7 @@ impl Gallery {
         self.health.category = index.min(3);
         let native = &mut self.health.native;
         native.offset = 0;
+        native.checked.clear();
         native.selected.clear();
         native.details = None;
         native.proposal = None;
@@ -584,6 +627,7 @@ impl Gallery {
 
         let offset = self.health.native.offset as isize + delta * 100;
         self.health.native.offset = offset.max(0) as usize;
+        self.health.native.checked.clear();
         self.load_health(cx);
     }
 
@@ -899,6 +943,57 @@ impl Gallery {
                                 "Повторная попытка завершена. Оставшиеся проблемы показаны в списке.",
                             )
                             .into(),
+                        );
+                        this.reload_catalog(cx);
+                        this.load_health(cx);
+                    }
+                    Err(error) => native.error = Some(error),
+                }
+
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Re-reads technical metadata of the ticked files in one bounded worker.
+    fn reread_health_checked(&mut self, cx: &mut Context<Self>) {
+        let ids = self.health.native.rereadable_checked();
+        if ids.is_empty() || self.health.native.busy || self.health.native.loading {
+            return;
+        }
+
+        let native = &mut self.health.native;
+        native.busy = true;
+        native.message = None;
+        native.error = None;
+        let paths = self.settings.store.paths().clone();
+        let count = ids.len();
+        tracing::info!(
+            operation = "health_metadata_batch",
+            files = count,
+            "Technical metadata batch requested"
+        );
+        let task = cx.background_executor().spawn(async move {
+            let _guard = nexa_util::operations::lock()?;
+
+            Ok::<usize, String>(nexa_library::health::refresh_metadata_batch(&paths, &ids))
+        });
+
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                let native = &mut this.health.native;
+                native.busy = false;
+
+                match result {
+                    Ok(failed) => {
+                        native.checked.clear();
+                        native.message = Some(
+                            nexa_util::i18n::text("Обработано файлов: {count}; ошибок: {failed}.")
+                                .replace("{count}", &count.to_string())
+                                .replace("{failed}", &failed.to_string()),
                         );
                         this.reload_catalog(cx);
                         this.load_health(cx);

@@ -403,3 +403,45 @@ fn preview_diagnostics_are_bounded_per_media_record() {
     let page = diagnostics.browse(&paths(database), "previews", 0).unwrap();
     assert!(page.counts[2] <= 1_024);
 }
+
+#[test]
+fn metadata_batch_reads_every_row_and_counts_only_the_failures() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("vault.db");
+    let library = directory.path().join("library");
+    std::fs::create_dir_all(&library).unwrap();
+    image::RgbImage::new(2, 2)
+        .save(library.join("readable.png"))
+        .unwrap();
+    schema(&database);
+    let connection = Connection::open(&database).unwrap();
+    point_source(&connection, &library);
+    insert_media(&connection, 1, "readable.png", "present", false);
+    insert_media(&connection, 2, "gone.png", "present", false);
+    drop(connection);
+    let paths = paths(database.clone());
+
+    // The unreadable row comes first and an unknown id last; neither stops the batch.
+    let failed = super::refresh_metadata_batch(&paths, &[2, 1, 99]);
+
+    assert_eq!(failed, 2);
+    let connection = Connection::open(&database).unwrap();
+    let (width, state): (Option<i64>, String) = connection
+        .query_row(
+            "SELECT width, metadata_state FROM media WHERE id = 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(width, Some(2));
+    assert_eq!(state, "ready");
+}
+
+#[test]
+fn metadata_batch_without_rows_changes_nothing() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("vault.db");
+    schema(&database);
+
+    assert_eq!(super::refresh_metadata_batch(&paths(database), &[]), 0);
+}
