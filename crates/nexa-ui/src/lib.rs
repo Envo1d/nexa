@@ -679,6 +679,10 @@ impl Gallery {
             .overflow_hidden()
             .bg(paint(BACKGROUND))
             .when(card_list.is_none() && cover, |view| view.rounded(px(5.0)))
+            // The backing fill must follow the card corners too, or it shows
+            // square behind the rounded picture.
+            .when(card_list == Some(false), |view| view.rounded_t(px(7.0)))
+            .when(card_list == Some(true), |view| view.rounded_l(px(7.0)))
             .when(entry.demo, |this| {
                 this.child(
                     img(entry.path.clone())

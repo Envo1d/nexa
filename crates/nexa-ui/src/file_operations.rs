@@ -65,6 +65,9 @@ pub(super) struct Draft {
     order: Vec<usize>,
     source: Option<Choice>,
     main: Option<Choice>,
+    /// Main file already chosen by the caller (the comparison), so the dialog
+    /// opens on the confirmation step without searching for it.
+    preferred_main: Option<Entry>,
     /// Candidate highlighted in the search step, before confirmation.
     picked: Option<Choice>,
     candidates: Vec<Choice>,
@@ -135,6 +138,19 @@ impl Gallery {
         &mut self,
         index: usize,
         action: Action,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_file_action_with(index, action, None, window, cx);
+    }
+
+    /// Like [`Self::run_file_action`]; `preferred_main` pre-selects the Main
+    /// file of a replacement.
+    pub(super) fn run_file_action_with(
+        &mut self,
+        index: usize,
+        action: Action,
+        preferred_main: Option<Entry>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -265,7 +281,11 @@ impl Gallery {
                 indices,
                 stage: self.stage,
                 source,
-                main: None,
+                main: preferred_main
+                    .clone()
+                    .filter(|entry| entry.native_id.is_none() || !self.native_catalog)
+                    .map(Choice::demo),
+                preferred_main: preferred_main.filter(|_| action == Action::Replace),
                 picked: None,
                 candidates: Vec::new(),
                 cursor: None,
@@ -397,6 +417,10 @@ impl Gallery {
         let paths = self.settings.store.paths().clone();
         let config = self.settings.store.config().clone();
         let draft = self.file_operation.as_mut().unwrap();
+        let preferred_id = draft
+            .preferred_main
+            .as_ref()
+            .and_then(|entry| entry.native_id);
         draft.generation = draft.generation.wrapping_add(1);
         let generation = draft.generation;
         draft.loading = true;
@@ -408,7 +432,7 @@ impl Gallery {
         draft.cursor = None;
         draft.more = false;
         let task = cx.background_executor().spawn(async move {
-            nexa_library::replacement::source(&paths, &config, stage_id, None)
+            nexa_library::replacement::source(&paths, &config, stage_id, preferred_id)
         });
         cx.spawn(async move |this, cx| {
             let result = task.await;

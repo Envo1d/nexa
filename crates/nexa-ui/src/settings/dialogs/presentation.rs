@@ -1,4 +1,4 @@
-use gpui::{Context, Div, FontWeight, Window, div, prelude::*, px};
+use gpui::{Context, Div, FontWeight, Window, div, img, prelude::*, px};
 use nexa_appearance::{Role, paint, tint};
 
 use super::super::super::{Gallery, LINE, TEXT, motion, shell::icon};
@@ -13,35 +13,28 @@ impl Gallery {
     ) -> impl IntoElement {
         let workflow = &self.settings.workflow;
         let version = workflow.update_confirmation.as_deref().unwrap_or_default();
-        let heading =
-            div()
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .child(div().size(px(40.)).flex_shrink_0().rounded(px(10.)).bg(
-                    gpui::linear_gradient(
-                        140.,
-                        gpui::linear_color_stop(paint(Role::AccentFill), 0.),
-                        gpui::linear_color_stop(paint(Role::AccentEnd), 1.),
-                    ),
-                ))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(
-                            div()
-                                .text_size(px(nexa_appearance::text::TITLE))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(nexa_util::i18n::text("Обновить Nexa?")),
-                        )
-                        .child(small(format!("{} → {version}", self.app_version))),
-                )
-                .child(
-                    controls::icon_button("update-confirm-close", "close", "Закрыть").on_click(
-                        cx.listener(|this, _, window, cx| this.settings_close_modal(window, cx)),
-                    ),
-                );
+        let heading = div()
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .child(img(crate::app_icon()).size(px(40.)).flex_shrink_0())
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .text_size(px(nexa_appearance::text::TITLE))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(nexa_util::i18n::text("Обновить Nexa?")),
+                    )
+                    .child(small(format!("{} → {version}", self.app_version))),
+            )
+            .child(
+                controls::icon_button("update-confirm-close", "close", "Закрыть").on_click(
+                    cx.listener(|this, _, window, cx| this.settings_close_modal(window, cx)),
+                ),
+            );
         let warning = div()
             .flex()
             .items_center()

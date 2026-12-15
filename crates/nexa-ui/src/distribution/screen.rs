@@ -445,7 +445,51 @@ impl Gallery {
         let w = self.distribution.as_ref().unwrap();
         let remaining = w.queue.len() - w.position;
         let persisted = self.native_catalog && !w.health_target;
-        let mut summary = div()
+        let mut rows = vec![
+            row(
+                nexa_util::i18n::text("Действие"),
+                if w.editing {
+                    nexa_util::i18n::text("Метаданные обновлены")
+                } else {
+                    nexa_util::i18n::text("Распределение завершено")
+                }
+                .into(),
+            ),
+            row(nexa_util::i18n::text("Файлы"), w.completed.to_string()),
+            row(
+                nexa_util::i18n::text("Очередь"),
+                if nexa_util::i18n::english() {
+                    format!("{} remaining", remaining - w.completed)
+                } else {
+                    format!("{} осталось", remaining - w.completed)
+                },
+            ),
+        ];
+        if remaining > w.completed {
+            rows.push(row(
+                nexa_util::i18n::text("Следующий файл"),
+                self.entries[w.queue[w.position + w.completed]]
+                    .details
+                    .filename
+                    .clone(),
+            ));
+            rows.push(row(
+                nexa_util::i18n::text("Введённые сведения"),
+                if w.editing {
+                    nexa_util::i18n::text("Загрузить метаданные следующего файла")
+                } else if w.retain {
+                    nexa_util::i18n::text("Сохранить для следующего файла")
+                } else {
+                    nexa_util::i18n::text("Очистить для следующего файла")
+                }
+                .into(),
+            ));
+        }
+        // The panel border closes the table; the last row needs no divider.
+        if let Some(last) = rows.pop() {
+            rows.push(last.border_b_0());
+        }
+        let summary = div()
             .w_full()
             .max_w(px(620.))
             .mt(px(24.))
@@ -455,45 +499,7 @@ impl Gallery {
             .border_1()
             .border_color(paint(LINE))
             .bg(paint(SURFACE))
-            .child(row(
-                nexa_util::i18n::text("Действие"),
-                if w.editing {
-                    nexa_util::i18n::text("Метаданные обновлены")
-                } else {
-                    nexa_util::i18n::text("Распределение завершено")
-                }
-                .into(),
-            ))
-            .child(row(nexa_util::i18n::text("Файлы"), w.completed.to_string()))
-            .child(row(
-                nexa_util::i18n::text("Очередь"),
-                if nexa_util::i18n::english() {
-                    format!("{} remaining", remaining - w.completed)
-                } else {
-                    format!("{} осталось", remaining - w.completed)
-                },
-            ));
-        if remaining > w.completed {
-            summary = summary
-                .child(row(
-                    nexa_util::i18n::text("Следующий файл"),
-                    self.entries[w.queue[w.position + w.completed]]
-                        .details
-                        .filename
-                        .clone(),
-                ))
-                .child(row(
-                    nexa_util::i18n::text("Введённые сведения"),
-                    if w.editing {
-                        nexa_util::i18n::text("Загрузить метаданные следующего файла")
-                    } else if w.retain {
-                        nexa_util::i18n::text("Сохранить для следующего файла")
-                    } else {
-                        nexa_util::i18n::text("Очистить для следующего файла")
-                    }
-                    .into(),
-                ));
-        }
+            .children(rows);
 
         div()
             .w_full()

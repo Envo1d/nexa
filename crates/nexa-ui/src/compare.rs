@@ -494,6 +494,11 @@ impl Gallery {
         else {
             return;
         };
+        let main = self
+            .compare
+            .as_ref()
+            .and_then(|compare| compare.sides.iter().find(|side| !side.stage))
+            .map(|side| side.entry.clone());
 
         self.close_compare(window, cx);
         let Some(index) = self.locate_compared(&target, window, cx) else {
@@ -507,7 +512,13 @@ impl Gallery {
         self.selection = [index].into_iter().collect();
         self.selected = Some(index);
         self.selection_anchor = Some(index);
-        self.run_file_action(index, super::file_operations::Action::Replace, window, cx);
+        self.run_file_action_with(
+            index,
+            super::file_operations::Action::Replace,
+            main,
+            window,
+            cx,
+        );
     }
 
     /// Opens both files in their default applications.

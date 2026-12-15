@@ -56,6 +56,7 @@ impl Gallery {
         let preview = div()
             .relative()
             .overflow_hidden()
+            .rounded_t(px(radius::MD - 1.0))
             .flex_shrink_0()
             .w_full()
             .h(px(preview_height))
