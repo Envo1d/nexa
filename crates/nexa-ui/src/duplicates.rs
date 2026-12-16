@@ -637,6 +637,10 @@ impl Gallery {
         self.open_viewer(window, cx);
     }
 
+    pub(super) fn previewing_duplicate(&self) -> bool {
+        self.duplicates.viewer_return.is_some()
+    }
+
     pub(super) fn restore_duplicate_viewer(&mut self) {
         let Some(saved) = self.duplicates.viewer_return.take() else {
             return;

@@ -147,6 +147,11 @@ impl Gallery {
         columns: usize,
         cx: &mut Context<Self>,
     ) {
+        if self.defer_page_for_preview() {
+            return;
+        }
+
+        let viewed = self.capture_viewed();
         self.release_previews(cx);
         self.entries = page.entries;
         self.visible = (0..self.entries.len()).collect();
@@ -158,6 +163,7 @@ impl Gallery {
         self.library_tags = page.tags.clone();
         self.tag_counts = page.tags;
         self.library_error = None;
+        self.follow_viewed(viewed, cx);
         super::selection::prune(
             &mut self.selection,
             &mut self.selected,
@@ -200,7 +206,7 @@ impl Gallery {
         let config = self.settings.store.config().clone();
         let paths = self.settings.store.paths().clone();
         let generation = self.library_generation;
-        let offset = self.entries.len();
+        let offset = self.loaded_page_rows();
         self.library_appending = true;
 
         let task = cx

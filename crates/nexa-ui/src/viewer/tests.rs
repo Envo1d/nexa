@@ -1,5 +1,10 @@
+use std::path::Path;
+
+use nexa_catalog::catalog::Entry;
+
 use super::{
     fit, neighbor,
+    reload::{Followed, follow},
     speed::{SPEEDS, label},
     video::{time, volume_icon},
 };
@@ -207,4 +212,40 @@ fn subtitle_cycle_walks_every_track_then_none_then_the_first_again() {
     assert_eq!(next_subtitle(&tracks, Some(TrackId(7))), None);
     assert_eq!(next_subtitle(&tracks, Some(TrackId(99))), None);
     assert_eq!(next_subtitle(&[], None), None);
+}
+
+fn page(files: &[(i64, &str)]) -> Vec<Entry> {
+    files
+        .iter()
+        .map(|&(id, path)| {
+            let mut entry = nexa_catalog::catalog::entry(path.into()).expect("supported file");
+            entry.native_id = Some(id);
+            entry
+        })
+        .collect()
+}
+
+#[test]
+fn reload_follows_the_open_file_to_its_new_position() {
+    let reordered = page(&[(2, "b.png"), (3, "c.png"), (1, "a.png")]);
+
+    assert_eq!(
+        follow(&reordered, 1, Path::new("a.png")),
+        Followed::SamePath(2)
+    );
+}
+
+#[test]
+fn reload_reports_an_open_file_that_was_moved() {
+    let moved = page(&[(1, "sorted/a.png")]);
+
+    assert_eq!(follow(&moved, 1, Path::new("a.png")), Followed::Moved(0));
+}
+
+#[test]
+fn reload_never_substitutes_another_file_for_a_missing_one() {
+    let without = page(&[(2, "a.png")]);
+
+    assert_eq!(follow(&without, 1, Path::new("a.png")), Followed::Missing);
+    assert_eq!(follow(&[], 1, Path::new("a.png")), Followed::Missing);
 }

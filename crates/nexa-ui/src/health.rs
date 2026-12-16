@@ -238,6 +238,10 @@ impl Gallery {
         self.open_viewer(window, cx);
     }
 
+    pub(super) fn previewing_health_file(&self) -> bool {
+        self.health.preview_return.is_some()
+    }
+
     pub(super) fn restore_health_preview(&mut self) {
         if let Some(saved) = self.health.preview_return.take() {
             self.health.metadata_entry = self.entries[0].clone();

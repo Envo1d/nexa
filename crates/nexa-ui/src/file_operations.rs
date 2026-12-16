@@ -632,6 +632,12 @@ impl Gallery {
         self.open_viewer(window, cx);
     }
 
+    pub(super) fn previewing_replacement(&self) -> bool {
+        self.file_operation
+            .as_ref()
+            .is_some_and(|draft| draft.preview_return.is_some())
+    }
+
     pub(super) fn restore_replacement_preview(
         &mut self,
         window: &mut Window,

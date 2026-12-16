@@ -1,25 +1,19 @@
 ## Highlights
 
-Nexa stays responsive when a media disk stops answering, and Ctrl+Tab now switches between Main, Favorites and Stage.
+This release keeps the media viewer open while your library updates in the background.
 
-- **Disk stalls no longer freeze the window:** a slow or sleeping drive no longer locks up the whole app.
-- **Faster navigation:** Ctrl+Tab cycles through the main sections.
-
-## Added
-
-- Ctrl+Tab switches to the next section in the order Main, Favorites, Stage, and Ctrl+Shift+Tab goes back. The order wraps around. From Dictionaries, Health or Duplicates, Ctrl+Tab opens Main and Ctrl+Shift+Tab opens Stage. The shortcut does nothing while the viewer, Settings, a dialog, a menu or the comparison is open.
-- A video that takes more than 4 seconds to open now shows "The disk is not responding. Waiting for the file…".
+- **No more sudden closing:** finishing disk synchronization no longer closes the file you are viewing.
 
 ## Fixed
 
-- The whole window could freeze when the disk holding a video stopped responding, for example a sleeping external drive. Closing the viewer or the comparison, switching the audio track and adding a subtitle file no longer wait on the disk.
-- A video that could not be read for 15 seconds used to hang. It now stops with "The disk is not responding", and the same message appears if reading fails during playback.
-- The update confirmation dialog showed no application icon. It now does.
-- In the comparison, "Replace in Main Library…" opened with nothing selected. It now preselects the compared Main file and goes straight to the confirmation step.
-- The "Done" summary after distributing files showed a stray divider under the last row. It is gone.
-- Card previews did not follow the rounded corners of the card. The top corners of the picture are now clipped to match.
+- The viewer closed when disk synchronization finished, even if it had not touched the open file. It now stays open, and a video that was not moved keeps playing.
+- If synchronization moves the open file, the viewer reopens it from its new location; a video starts again from the beginning. It closes if the file is no longer on disk.
+- The window could stay in fullscreen after the viewer closed during a library update.
+
+## Changed
+
+- A file that no longer matches the current view, for example one removed from Favorites while you are viewing it, stays on screen until you close the viewer.
 
 ## Notes
 
-- Installed copies update through the usual feed. Your settings, catalog and data carry over unchanged.
-- A drive that stays unresponsive can still make a video wait until the drive answers or the 15-second limit passes. The rest of Nexa stays usable in the meantime.
+- Installed copies update through the built-in updater. Settings, the catalog and your files carry over unchanged.

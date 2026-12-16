@@ -1,6 +1,8 @@
 use std::time::{Duration, Instant};
 
-use gpui::{AppContext, Context, Entity, FocusHandle, Point, Subscription, Window, point};
+use gpui::{
+    AnyWindowHandle, AppContext, Context, Entity, FocusHandle, Point, Subscription, Window, point,
+};
 use gpui_component::input::{InputEvent, InputState};
 
 use super::{Gallery, file_operations::Action};
@@ -15,6 +17,7 @@ mod menus;
 mod panels;
 mod player;
 mod presentation;
+mod reload;
 mod speed;
 mod tracks;
 mod video;
@@ -55,6 +58,12 @@ pub(super) struct Viewer {
     /// The file is taking long to open, which points at a stalled disk.
     slow_open: bool,
     generation: u64,
+    /// The viewer's window, for reloads that reopen or close the viewer.
+    window: Option<AnyWindowHandle>,
+    /// The open file, kept in the collection after a reload dropped it.
+    retained: Option<i64>,
+    /// The collection must be loaded again when the viewer closes.
+    page_stale: bool,
     repeat: bool,
     diagnostics: bool,
     fullscreen: bool,
@@ -121,6 +130,9 @@ impl Viewer {
             loading: false,
             slow_open: false,
             generation: 0,
+            window: None,
+            retained: None,
+            page_stale: false,
             repeat: false,
             diagnostics: false,
             fullscreen: false,
@@ -286,6 +298,7 @@ impl Gallery {
         self.release_player(cx);
         self.viewer_state.subscriptions.clear();
         self.viewer_state.generation += 1;
+        self.viewer_state.window = Some(window.window_handle());
         self.viewer_state.reset_image();
         self.viewer_state.error = None;
         self.viewer_state.save_error = None;
@@ -489,6 +502,7 @@ impl Gallery {
                 },
             );
         }
+        self.reload_stale_page(cx);
         if let Some(draft) = self.file_operation.as_ref() {
             draft.focus.focus(window);
         } else {
@@ -507,6 +521,11 @@ impl Gallery {
         cx: &mut Context<Self>,
     ) {
         let Some(index) = self.selected else { return };
+        // The command works with positions in this collection and reloads it
+        // itself, so a postponed reload must not replace it underneath.
+        if !self.viewer_state.saving {
+            self.viewer_state.page_stale = false;
+        }
         self.close_viewer(window, cx);
         if self.viewer {
             return;
@@ -648,8 +667,12 @@ impl Gallery {
                 this.viewer_state.saving = false;
                 match result {
                     Ok(()) => {
-                        let current = this.entries.get(index).and_then(|entry| entry.native_id);
-                        if current == Some(id) {
+                        // A reload may have moved the file to another position.
+                        let current = this
+                            .entries
+                            .iter()
+                            .position(|entry| entry.native_id == Some(id));
+                        if let Some(index) = current {
                             this.apply_viewer_annotations(index, favorite, tags, window, cx);
                         }
                         this.refresh_library_after_write(cx);

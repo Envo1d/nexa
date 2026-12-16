@@ -328,15 +328,24 @@ impl Gallery {
             }
         }
 
+        // An open viewer stays; the page reload moves it to the same file.
+        let keep_viewer = keep_open_entries && self.viewer;
         self.selection.clear();
-        self.selected = None;
         self.selection_anchor = None;
         self.inactive_workspace.selection.clear();
         self.inactive_workspace.selected = None;
         self.inactive_workspace.selection_anchor = None;
         self.details_open = false;
-        self.viewer = false;
-        self.release_player(cx);
+        if keep_viewer {
+            tracing::debug!(
+                operation = "viewer_reload",
+                "Viewer stays open during the catalog reload"
+            );
+        } else {
+            self.selected = None;
+            self.viewer = false;
+            self.release_player(cx);
+        }
         if keep_open_entries {
             // `visible` still indexes the kept entries; the page reload swaps
             // both together and keeps the first visible record in place.
@@ -520,6 +529,11 @@ impl Gallery {
         columns: usize,
         cx: &mut Context<Self>,
     ) {
+        if self.defer_page_for_preview() {
+            return;
+        }
+
+        let viewed = self.capture_viewed();
         self.release_previews(cx);
         self.entries = page.entries;
         self.visible = (0..self.entries.len()).collect();
@@ -529,6 +543,7 @@ impl Gallery {
         self.stage_browse.type_counts = page.type_counts;
         self.stage_browse.error = None;
         self.type_counts = page.type_counts;
+        self.follow_viewed(viewed, cx);
         self.tag_counts = catalog::tag_counts(&self.entries);
         super::selection::prune(
             &mut self.selection,
@@ -573,7 +588,7 @@ impl Gallery {
         let config = self.settings.store.config().clone();
         let paths = self.settings.store.paths().clone();
         let generation = self.stage_browse.generation;
-        let offset = self.entries.len();
+        let offset = self.loaded_page_rows();
         self.stage_browse.appending = true;
 
         let task = cx.background_executor().spawn(async move {
