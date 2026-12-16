@@ -1,29 +1,25 @@
 ## Highlights
 
-The video player gets audio track and subtitle controls, and the Health and Dictionaries screens get faster cleanup tools.
+Nexa stays responsive when a media disk stops answering, and Ctrl+Tab now switches between Main, Favorites and Stage.
 
-- **Audio and subtitles in the player:** pick the audio track and subtitle track from the control bar, add a subtitle file and change how subtitles look.
-- **Faster cleanup:** re-read metadata for many files at once on the Health screen and merge duplicate dictionary entries.
+- **Disk stalls no longer freeze the window:** a slow or sleeping drive no longer locks up the whole app.
+- **Faster navigation:** Ctrl+Tab cycles through the main sections.
 
 ## Added
 
-- Audio track menu in the video player. It appears when a video has more than one audio track, and Nexa remembers your choice separately for each file.
-- Subtitle menu with the embedded and external subtitle tracks, "Выключены" (off) and "Add subtitle file…". Press J to cycle through the tracks.
-- Subtitle style panel: three looks (plate, outline, shadow), three sizes, two positions (above the control bar or at the bottom of the picture) and a delay stepper from −60 s to +60 s in 0.1 s steps. The look applies to all videos; the delay applies only to the current file and starts at 0 for each file.
-- Health: tick files, use "Select all" and press "Re-read metadata" to refresh the metadata of all of them at once.
-- Dictionaries: merge one entry into another with "Merge into another entry…". Its files move to the target entry, a strip of previews shows the affected files, and you confirm before anything changes. Only characters of one copyright can be merged, and a merge cannot be undone.
+- Ctrl+Tab switches to the next section in the order Main, Favorites, Stage, and Ctrl+Shift+Tab goes back. The order wraps around. From Dictionaries, Health or Duplicates, Ctrl+Tab opens Main and Ctrl+Shift+Tab opens Stage. The shortcut does nothing while the viewer, Settings, a dialog, a menu or the comparison is open.
+- A video that takes more than 4 seconds to open now shows "The disk is not responding. Waiting for the file…".
 
 ## Fixed
 
-- The close button on toasts could end up hidden behind the toast card, as it did on the update toast. It now stays visible while you hover it, even outside the card.
-- The close button on the "Files distributed" toast looked transparent. It now has a solid fill and highlights on hover.
-
-## Changed
-
-- The video engine (cadence) was updated. It supports subtitle shadow and delay for any track and reads MKV files from disk less often.
+- The whole window could freeze when the disk holding a video stopped responding, for example a sleeping external drive. Closing the viewer or the comparison, switching the audio track and adding a subtitle file no longer wait on the disk.
+- A video that could not be read for 15 seconds used to hang. It now stops with "The disk is not responding", and the same message appears if reading fails during playback.
+- The update confirmation dialog showed no application icon. It now does.
+- In the comparison, "Replace in Main Library…" opened with nothing selected. It now preselects the compared Main file and goes straight to the confirmation step.
+- The "Done" summary after distributing files showed a stray divider under the last row. It is gone.
+- Card previews did not follow the rounded corners of the card. The top corners of the picture are now clipped to match.
 
 ## Notes
 
-- Installed copies update through the usual feed. Your settings, catalog and data carry over unchanged. Saved themes load as before.
-- Subtitle look settings are stored next to your other player settings. An older Nexa that reads the new player settings file falls back to the default player settings.
-- FFmpeg libraries are still downloaded only with your consent, from a checksum-verified LGPL build. Without them videos play with the platform decoders as before.
+- Installed copies update through the usual feed. Your settings, catalog and data carry over unchanged.
+- A drive that stays unresponsive can still make a video wait until the drive answers or the 15-second limit passes. The rest of Nexa stays usable in the meantime.
