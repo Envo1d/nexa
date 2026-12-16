@@ -85,7 +85,8 @@ impl Gallery {
                 )
             });
         let mut list = panel().flex().flex_col().flex_1().overflow_hidden();
-        if category == 3 && native.rereadable_rows().next().is_some() {
+        let has_batch_bar = category == 3 && native.rereadable_rows().next().is_some();
+        if has_batch_bar {
             list = list.child(self.native_health_batch_bar(disabled, cx));
         }
         let mut rows = div()
@@ -101,7 +102,9 @@ impl Gallery {
         } else {
             for (index, issue) in native.page.issues.iter().enumerate() {
                 let selected = issue.key == native.selected;
-                rows = rows.child(self.native_health_row(index, selected, cx));
+                // The first row only follows the list frame's corners when nothing sits above it.
+                let round_top = index == 0 && !has_batch_bar;
+                rows = rows.child(self.native_health_row(index, selected, round_top, cx));
             }
         }
         list = list
@@ -213,6 +216,7 @@ impl Gallery {
         &self,
         index: usize,
         selected: bool,
+        round_top: bool,
         cx: &mut Context<Self>,
     ) -> impl gpui::IntoElement {
         let issue = &self.health.native.page.issues[index];
@@ -260,8 +264,9 @@ impl Gallery {
                 )
             })
             .rounded(px(0.0))
-            // GPUI clips to a rectangle, so the first row follows the list frame's corners itself.
-            .when(index == 0, |view| {
+            // GPUI clips to a rectangle, so the first row follows the list frame's corners itself
+            // unless the batch bar above it already occupies the top edge.
+            .when(round_top, |view| {
                 view.rounded_tl(px(super::presentation::LIST_INNER_RADIUS))
                     .rounded_tr(px(super::presentation::LIST_INNER_RADIUS))
             })
