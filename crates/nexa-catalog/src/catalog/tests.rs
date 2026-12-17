@@ -13,7 +13,7 @@ fn incoming_search_matches_filename_and_relative_folder_before_kind_counts() {
     );
     assert_eq!(entries.len(), 96);
     assert_eq!(all.len(), 40);
-    assert_eq!(counts[0], counts[1] + counts[2]);
+    assert_eq!(counts[0], counts[1] + counts[2] + counts[3]);
     let (videos, video_counts) = browse_with_counts(
         &entries,
         "videos",
@@ -252,7 +252,7 @@ fn type_counts_remain_search_scoped_when_the_selected_kind_changes() {
         },
     );
     assert_eq!(videos, vec![1]);
-    assert_eq!(counts, [2, 1, 1]);
+    assert_eq!(counts, [2, 1, 1, 0]);
     let (images, image_counts) = browse_with_counts(
         &entries,
         "nature",
@@ -274,7 +274,7 @@ fn type_counts_remain_search_scoped_when_the_selected_kind_changes() {
             }
         )
         .1,
-        [0, 0, 0]
+        [0, 0, 0, 0]
     );
 }
 
@@ -361,4 +361,42 @@ fn qualified_character_term_matches_only_that_copyright() {
     assert_eq!(matching(&entries, "alice (test2)", false), [1, 2]);
     assert_eq!(matching(&entries, "Alice (TEST1)", false), [0]);
     assert!(matching(&entries, "alice (missing)", false).is_empty());
+}
+
+#[test]
+fn gif_files_have_their_own_filter_count_and_name_order_group() {
+    let entries = vec![
+        entry("test - 1.png".into()).unwrap(),
+        entry("test - 1.gif".into()).unwrap(),
+        entry("test - 2.png".into()).unwrap(),
+        entry("clip.mp4".into()).unwrap(),
+    ];
+    let sorted = |filter: BrowseFilter| browse_with_counts(&entries, "", filter);
+
+    let (all, counts) = sorted(BrowseFilter {
+        sort: SortMode::NameAscending,
+        ..Default::default()
+    });
+    assert_eq!(counts, [4, 1, 2, 1]);
+    assert_eq!(all, vec![3, 0, 2, 1]);
+
+    let (descending, _) = sorted(BrowseFilter {
+        sort: SortMode::NameDescending,
+        ..Default::default()
+    });
+    assert_eq!(descending.last(), Some(&1));
+
+    let (gifs, _) = sorted(BrowseFilter {
+        gifs_only: true,
+        ..Default::default()
+    });
+    assert_eq!(gifs, vec![1]);
+
+    let (images, image_counts) = sorted(BrowseFilter {
+        images_only: true,
+        sort: SortMode::NameAscending,
+        ..Default::default()
+    });
+    assert_eq!(images, vec![0, 2]);
+    assert_eq!(image_counts, counts);
 }

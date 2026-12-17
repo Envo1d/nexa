@@ -64,6 +64,7 @@ pub(super) struct Workspace {
     pub(super) selection_anchor: Option<usize>,
     videos_only: bool,
     images_only: bool,
+    gifs_only: bool,
     sort: SortMode,
     scroll: UniformListScrollHandle,
 }
@@ -79,6 +80,7 @@ impl Workspace {
             selection_anchor: None,
             videos_only: false,
             images_only: false,
+            gifs_only: false,
             sort: SortMode::Newest,
             scroll: UniformListScrollHandle::new(),
         }
@@ -91,7 +93,7 @@ impl Workspace {
 pub(super) struct Browse {
     pub(super) total: usize,
     pub(super) queue_total: usize,
-    pub(super) type_counts: [usize; 3],
+    pub(super) type_counts: [usize; 4],
     pub(super) has_more: bool,
     pub(super) loading: bool,
     pub(super) appending: bool,
@@ -214,6 +216,7 @@ impl Gallery {
         std::mem::swap(&mut self.selection_anchor, &mut saved.selection_anchor);
         std::mem::swap(&mut self.videos_only, &mut saved.videos_only);
         std::mem::swap(&mut self.images_only, &mut saved.images_only);
+        std::mem::swap(&mut self.gifs_only, &mut saved.gifs_only);
         std::mem::swap(&mut self.sort, &mut saved.sort);
         std::mem::swap(&mut self.scroll, &mut saved.scroll);
         // `visible` indexes `entries`; the swapped-in workspace must never be
@@ -402,6 +405,8 @@ impl Gallery {
                 Kind::Video
             } else if self.images_only {
                 Kind::Image
+            } else if self.gifs_only {
+                Kind::Gif
             } else {
                 Kind::All
             },

@@ -152,7 +152,7 @@ pub struct Gallery {
     /// Unfiltered Library and Favorites sizes of a native catalog.
     library_totals: [usize; 2],
     library_has_more: bool,
-    library_type_counts: [usize; 3],
+    library_type_counts: [usize; 4],
     library_loading: bool,
     /// The running page load was started by a workspace switch, so the cached
     /// collection stays on screen without any loading presentation.
@@ -186,6 +186,7 @@ pub struct Gallery {
     selected: Option<usize>,
     videos_only: bool,
     images_only: bool,
+    gifs_only: bool,
     favorites_only: bool,
     tagged_only: bool,
     hide_untagged: bool,
@@ -195,7 +196,7 @@ pub struct Gallery {
     sort_open: bool,
     sort_active: usize,
     sort_focus: FocusHandle,
-    type_counts: [usize; 3],
+    type_counts: [usize; 4],
     details_open: bool,
     drawer_transition: motion::Transition,
     sort_transition: motion::Transition,
@@ -335,17 +336,25 @@ impl Gallery {
                 let entries = catalog::demo_entries();
                 let total = entries.len();
                 let videos = entries.iter().filter(|entry| entry.video).count();
+                let gifs = entries
+                    .iter()
+                    .filter(|entry| catalog::is_gif(entry))
+                    .count();
                 let tags = catalog::tag_counts(&entries);
                 let incoming = catalog::incoming_demo_entries();
                 let incoming_total = incoming.len();
                 let incoming_videos = incoming.iter().filter(|entry| entry.video).count();
+                let incoming_gifs = incoming
+                    .iter()
+                    .filter(|entry| catalog::is_gif(entry))
+                    .count();
                 (
                     entries,
                     incoming,
                     None,
                     None,
                     total,
-                    [total, videos, total - videos],
+                    [total, videos, total - videos - gifs, gifs],
                     tags,
                     false,
                     incoming_total,
@@ -353,7 +362,8 @@ impl Gallery {
                     [
                         incoming_total,
                         incoming_videos,
-                        incoming_total - incoming_videos,
+                        incoming_total - incoming_videos - incoming_gifs,
+                        incoming_gifs,
                     ],
                     false,
                 )
@@ -467,6 +477,7 @@ impl Gallery {
             selected: None,
             videos_only: false,
             images_only: false,
+            gifs_only: false,
             favorites_only: false,
             tagged_only: false,
             hide_untagged: false,
@@ -561,6 +572,7 @@ impl Gallery {
                 path_search: self.stage,
                 videos_only: self.videos_only,
                 images_only: self.images_only,
+                gifs_only: self.gifs_only,
                 favorites_only: !self.stage && self.favorites_only,
                 tagged_only: !self.stage && self.untagged_filter_active(),
                 sort: self.sort,

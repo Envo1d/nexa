@@ -218,11 +218,12 @@ impl Gallery {
                     nexa_util::i18n::text("Все"),
                     "files",
                     self.type_counts[0],
-                    !self.videos_only && !self.images_only,
+                    !self.videos_only && !self.images_only && !self.gifs_only,
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.videos_only = false;
                     this.images_only = false;
+                    this.gifs_only = false;
                     this.refilter(true, cx);
                 })),
             )
@@ -237,6 +238,7 @@ impl Gallery {
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.videos_only = true;
                     this.images_only = false;
+                    this.gifs_only = false;
                     this.refilter(true, cx);
                 })),
             )
@@ -251,6 +253,22 @@ impl Gallery {
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.videos_only = false;
                     this.images_only = true;
+                    this.gifs_only = false;
+                    this.refilter(true, cx);
+                })),
+            )
+            .child(
+                type_chip(
+                    "gifs",
+                    nexa_util::i18n::text("GIF"),
+                    "film",
+                    self.type_counts[3],
+                    self.gifs_only,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.videos_only = false;
+                    this.images_only = false;
+                    this.gifs_only = true;
                     this.refilter(true, cx);
                 })),
             )

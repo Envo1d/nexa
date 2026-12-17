@@ -51,7 +51,9 @@ pub enum Kind {
     #[default]
     All,
     Video,
+    /// Still images; animated GIF files have their own kind.
     Image,
+    Gif,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -133,7 +135,7 @@ impl Dictionary {
 pub struct Page {
     pub entries: Vec<Entry>,
     pub total: usize,
-    pub type_counts: [usize; 3],
+    pub type_counts: [usize; 4],
     pub tags: Vec<(String, usize)>,
     /// Unfiltered Library and Favorites sizes.
     pub totals: [usize; 2],
@@ -144,7 +146,7 @@ pub struct StagePage {
     pub entries: Vec<Entry>,
     pub total: usize,
     pub queue_total: usize,
-    pub type_counts: [usize; 3],
+    pub type_counts: [usize; 4],
     pub has_more: bool,
 }
 
@@ -153,7 +155,7 @@ impl Page {
         Self {
             entries: Vec::new(),
             total: 0,
-            type_counts: [0; 3],
+            type_counts: [0; 4],
             tags: Vec::new(),
             totals: [0; 2],
             has_more: false,
@@ -165,12 +167,12 @@ pub struct Snapshot {
     pub library: Vec<Entry>,
     pub incoming: Vec<Entry>,
     pub library_total: usize,
-    pub library_type_counts: [usize; 3],
+    pub library_type_counts: [usize; 4],
     pub library_tags: Vec<(String, usize)>,
     pub library_totals: [usize; 2],
     pub incoming_total: usize,
     pub incoming_queue_total: usize,
-    pub incoming_type_counts: [usize; 3],
+    pub incoming_type_counts: [usize; 4],
     pub dictionary: Dictionary,
     pub error: Option<String>,
 }
@@ -181,12 +183,12 @@ impl Snapshot {
             library: Vec::new(),
             incoming: Vec::new(),
             library_total: 0,
-            library_type_counts: [0; 3],
+            library_type_counts: [0; 4],
             library_tags: Vec::new(),
             library_totals: [0; 2],
             incoming_total: 0,
             incoming_queue_total: 0,
-            incoming_type_counts: [0; 3],
+            incoming_type_counts: [0; 4],
             dictionary: Dictionary::default(),
             error,
         }
@@ -413,12 +415,21 @@ fn browse_with(
     })
 }
 
+/// Animated GIF files are images with a `.gif` extension.
+const GIF_PREDICATE: &str = "lower(m.relative_path) LIKE '%.gif'";
+
 fn order_by(sort: SortMode) -> &'static str {
     match sort {
         SortMode::Newest => "m.file_modified_at DESC,m.id ASC",
         SortMode::Oldest => "m.file_modified_at ASC,m.id ASC",
-        SortMode::NameAscending => "m.relative_path COLLATE NEXA_FILENAME ASC,m.id ASC",
-        SortMode::NameDescending => "m.relative_path COLLATE NEXA_FILENAME DESC,m.id ASC",
+        SortMode::NameAscending => concat!(
+            "(m.kind='image' AND lower(m.relative_path) LIKE '%.gif') ASC,",
+            "m.relative_path COLLATE NEXA_FILENAME ASC,m.id ASC",
+        ),
+        SortMode::NameDescending => concat!(
+            "(m.kind='image' AND lower(m.relative_path) LIKE '%.gif') ASC,",
+            "m.relative_path COLLATE NEXA_FILENAME DESC,m.id ASC",
+        ),
     }
 }
 
@@ -467,9 +478,19 @@ impl Base {
             }
             Kind::Image => {
                 filtered.values.push(Value::Text("image".into()));
-                filtered
-                    .sql
-                    .push_str(&format!(" AND m.kind=?{}", filtered.values.len()));
+                filtered.sql.push_str(&format!(
+                    " AND m.kind=?{} AND NOT {}",
+                    filtered.values.len(),
+                    GIF_PREDICATE,
+                ));
+            }
+            Kind::Gif => {
+                filtered.values.push(Value::Text("image".into()));
+                filtered.sql.push_str(&format!(
+                    " AND m.kind=?{} AND {}",
+                    filtered.values.len(),
+                    GIF_PREDICATE,
+                ));
             }
         }
 
@@ -531,11 +552,12 @@ pub fn push_search_term(sql: &mut String, values: &mut Vec<Value>, term: &str) {
     sql.push(')');
 }
 
-fn query_type_counts(connection: &Connection, base: &Base) -> Result<[usize; 3], String> {
+fn query_type_counts(connection: &Connection, base: &Base) -> Result<[usize; 4], String> {
     let sql = format!(
         concat!(
             "SELECT count(*),coalesce(sum(m.kind='video'),0),",
-            "coalesce(sum(m.kind='image'),0){} {}",
+            "coalesce(sum(m.kind='image' AND NOT lower(m.relative_path) LIKE '%.gif'),0),",
+            "coalesce(sum(m.kind='image' AND lower(m.relative_path) LIKE '%.gif'),0){} {}",
         ),
         MEDIA_FROM, base.sql
     );
@@ -545,6 +567,7 @@ fn query_type_counts(connection: &Connection, base: &Base) -> Result<[usize; 3],
                 usize::try_from(row.get::<_, i64>(0)?).unwrap_or(0),
                 usize::try_from(row.get::<_, i64>(1)?).unwrap_or(0),
                 usize::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
+                usize::try_from(row.get::<_, i64>(3)?).unwrap_or(0),
             ])
         })
         .map_err(|error| error.to_string())
@@ -721,12 +744,13 @@ fn stage_page_with(
     let search_index = base_values.len() + 1;
     let mut count_values = base_values.clone();
     count_values.push(Value::Text(search.clone()));
-    let (queue_total, all_count, video_count, image_count) =
+    let (queue_total, all_count, video_count, image_count, gif_count) =
         query_stage_counts(connection, &base_sql, search_index, &count_values)?;
-    let type_counts = [all_count, video_count, image_count];
+    let type_counts = [all_count, video_count, image_count, gif_count];
     let total = match query.kind {
         Kind::Video => video_count,
         Kind::Image => image_count,
+        Kind::Gif => gif_count,
         Kind::All => all_count,
     };
 
@@ -746,7 +770,19 @@ fn stage_page_with(
         }
         Kind::Image => {
             values.push(Value::Text("image".into()));
-            sql.push_str(&format!(" AND m.kind=?{}", values.len()));
+            sql.push_str(&format!(
+                " AND m.kind=?{} AND NOT {}",
+                values.len(),
+                GIF_PREDICATE
+            ));
+        }
+        Kind::Gif => {
+            values.push(Value::Text("image".into()));
+            sql.push_str(&format!(
+                " AND m.kind=?{} AND {}",
+                values.len(),
+                GIF_PREDICATE
+            ));
         }
     }
     let limit_index = values.len() + 1;
@@ -787,14 +823,16 @@ fn query_stage_counts(
     base_sql: &str,
     search_index: usize,
     values: &[Value],
-) -> Result<(usize, usize, usize, usize), String> {
+) -> Result<(usize, usize, usize, usize, usize), String> {
     let sql = format!(
         concat!(
             "SELECT count(*),coalesce(sum(?{0} = '' OR instr(m.stage_search_key,?{0})>0),0),",
             "coalesce(sum((?{0} = '' OR instr(m.stage_search_key,?{0})>0) ",
             "AND m.kind='video'),0),",
             "coalesce(sum((?{0} = '' OR instr(m.stage_search_key,?{0})>0) ",
-            "AND m.kind='image'),0){1}{2}",
+            "AND m.kind='image' AND NOT lower(m.relative_path) LIKE '%.gif'),0),",
+            "coalesce(sum((?{0} = '' OR instr(m.stage_search_key,?{0})>0) ",
+            "AND m.kind='image' AND lower(m.relative_path) LIKE '%.gif'),0){1}{2}",
         ),
         search_index, STAGE_FROM, base_sql
     );
@@ -805,6 +843,7 @@ fn query_stage_counts(
                 usize::try_from(row.get::<_, i64>(1)?).unwrap_or(0),
                 usize::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
                 usize::try_from(row.get::<_, i64>(3)?).unwrap_or(0),
+                usize::try_from(row.get::<_, i64>(4)?).unwrap_or(0),
             ))
         })
         .map_err(|error| error.to_string())
@@ -1425,7 +1464,7 @@ mod tests {
         let first = super::stage_browse(&paths, &config, &StageQuery::default(), 0, 3).unwrap();
         assert_eq!(first.total, 4);
         assert_eq!(first.queue_total, 4);
-        assert_eq!(first.type_counts, [4, 3, 1]);
+        assert_eq!(first.type_counts, [4, 3, 1, 0]);
         assert!(first.has_more);
         assert_eq!(
             first
@@ -1454,7 +1493,7 @@ mod tests {
         .unwrap();
         assert_eq!(searched.total, 2);
         assert_eq!(searched.queue_total, 4);
-        assert_eq!(searched.type_counts, [2, 1, 1]);
+        assert_eq!(searched.type_counts, [2, 1, 1, 0]);
         assert_eq!(searched.entries[0].details.filename, "alpha.mp4");
         assert_eq!(searched.entries[1].details.filename, "beta.jpg");
 
@@ -1485,7 +1524,7 @@ mod tests {
         .unwrap();
         assert_eq!(images.total, 1);
         assert_eq!(images.entries[0].details.filename, "beta.jpg");
-        assert_eq!(images.type_counts, [4, 3, 1]);
+        assert_eq!(images.type_counts, [4, 3, 1, 0]);
 
         let names = super::stage_browse(
             &paths,
@@ -1514,6 +1553,55 @@ mod tests {
                 .iter()
                 .all(|entry| entry.details.filename != "clip.mp4")
         );
+    }
+
+    #[test]
+    fn stage_gif_filter_counts_and_keeps_animations_out_of_name_order() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = directory.path().join("vault.db");
+        fixture(&database, &[("folder/clip.mp4", "video", Some(9))]);
+        stage_rows(
+            &database,
+            &[
+                ("test - 1.png", "image", Some(1), false),
+                ("test - 1.GIF", "image", Some(2), false),
+                ("test - 2.png", "image", Some(3), false),
+            ],
+        );
+        let config = Config {
+            staging_path: Some("C:/Stage".into()),
+            ..Default::default()
+        };
+        let paths = paths(database);
+        let page = |kind, sort| {
+            let query = StageQuery {
+                kind,
+                sort,
+                ..Default::default()
+            };
+
+            super::stage_browse(&paths, &config, &query, 0, 10).unwrap()
+        };
+        let names = |page: &super::StagePage| {
+            page.entries
+                .iter()
+                .map(|entry| entry.details.filename.clone())
+                .collect::<Vec<_>>()
+        };
+
+        let all = page(Kind::All, SortMode::NameAscending);
+        assert_eq!(all.type_counts, [3, 0, 2, 1]);
+        assert_eq!(
+            names(&all),
+            ["test - 1.png", "test - 2.png", "test - 1.GIF"]
+        );
+
+        let gifs = page(Kind::Gif, SortMode::NameAscending);
+        assert_eq!(gifs.total, 1);
+        assert_eq!(names(&gifs), ["test - 1.GIF"]);
+
+        let images = page(Kind::Image, SortMode::NameAscending);
+        assert_eq!(images.total, 2);
     }
 
     #[test]
@@ -1641,7 +1729,7 @@ mod tests {
 
         assert_eq!(snapshot.library.len(), 1);
         assert_eq!(snapshot.library_total, 1);
-        assert_eq!(snapshot.library_type_counts, [1, 1, 0]);
+        assert_eq!(snapshot.library_type_counts, [1, 1, 0, 0]);
         assert_eq!(snapshot.library_tags, [("Tagged".to_owned(), 1)]);
         assert_eq!(entry.native_id, Some(1));
         assert_eq!(entry.title, "Clip 1");
@@ -1680,7 +1768,7 @@ mod tests {
         assert_eq!(first.entries.len(), 2);
         assert_eq!(first.total, 3);
         assert!(first.has_more);
-        assert_eq!(first.type_counts, [3, 2, 1]);
+        assert_eq!(first.type_counts, [3, 2, 1, 0]);
         assert_eq!(first.entries[0].details.filename, "a.mp4");
 
         let second = super::browse(&paths, &config, &query, 2, 2).unwrap();
@@ -1700,7 +1788,7 @@ mod tests {
         .unwrap();
         assert_eq!(images.total, 1);
         assert_eq!(images.entries[0].details.filename, "b.jpg");
-        assert_eq!(images.type_counts, [3, 2, 1]);
+        assert_eq!(images.type_counts, [3, 2, 1, 0]);
 
         let names = super::browse(
             &paths,
@@ -1855,7 +1943,7 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(searched.total, 2);
-        assert_eq!(searched.type_counts, [2, 1, 1]);
+        assert_eq!(searched.type_counts, [2, 1, 1, 0]);
 
         // The type filter narrows the page, never its own counts.
         let videos = browse(BrowseQuery {
@@ -1864,13 +1952,13 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(videos.total, 1);
-        assert_eq!(videos.type_counts, [2, 1, 1]);
+        assert_eq!(videos.type_counts, [2, 1, 1, 0]);
 
         let unmatched = browse(BrowseQuery {
             search: "missing".into(),
             ..Default::default()
         });
-        assert_eq!(unmatched.type_counts, [0, 0, 0]);
+        assert_eq!(unmatched.type_counts, [0, 0, 0, 0]);
 
         super::set_favorite(&paths, 2, true).unwrap();
         let favorites = browse(BrowseQuery {
@@ -1878,7 +1966,7 @@ mod tests {
             search: "Sunset".into(),
             ..Default::default()
         });
-        assert_eq!(favorites.type_counts, [1, 0, 1]);
+        assert_eq!(favorites.type_counts, [1, 0, 1, 0]);
 
         // The sidebar totals ignore the search and the open scope.
         assert_eq!(favorites.totals, [3, 1]);

@@ -273,7 +273,17 @@ impl Gallery {
         self.library_total = self.entries.len();
         self.tag_counts = nexa_catalog::catalog::tag_counts(&self.entries);
         let videos = self.entries.iter().filter(|entry| entry.video).count();
-        self.type_counts = [self.entries.len(), videos, self.entries.len() - videos];
+        let gifs = self
+            .entries
+            .iter()
+            .filter(|entry| nexa_catalog::catalog::is_gif(entry))
+            .count();
+        self.type_counts = [
+            self.entries.len(),
+            videos,
+            self.entries.len() - videos - gifs,
+            gifs,
+        ];
         self.library_type_counts = self.type_counts;
         self.selected = Some(0);
         self.open_viewer(window, cx);
@@ -344,6 +354,11 @@ impl Gallery {
         } else {
             let path = entry.path.clone();
             let generation = self.viewer_state.generation;
+            // GPUI caches decoded images by path. Disk synchronization renames
+            // the remaining files of a numbered series into the path of a
+            // deleted one, so a cached decode under this path may belong to a
+            // file that no longer exists. Opening always reads the file again.
+            gpui::ImageSource::from(path.clone()).remove_asset(cx);
             cx.spawn(async move |this, cx| {
                 let dimensions = cx
                     .background_executor()
@@ -496,6 +511,7 @@ impl Gallery {
                     path_search: self.stage,
                     videos_only: self.videos_only,
                     images_only: self.images_only,
+                    gifs_only: self.gifs_only,
                     favorites_only: !self.stage && self.favorites_only,
                     tagged_only: !self.stage && self.untagged_filter_active(),
                     sort: self.sort,

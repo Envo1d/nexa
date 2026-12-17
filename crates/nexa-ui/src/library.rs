@@ -30,6 +30,8 @@ impl Gallery {
                 Kind::Video
             } else if self.images_only {
                 Kind::Image
+            } else if self.gifs_only {
+                Kind::Gif
             } else {
                 Kind::All
             },
@@ -374,6 +376,7 @@ impl Gallery {
     pub(super) fn reset_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.videos_only = false;
         self.images_only = false;
+        self.gifs_only = false;
         self.tagged_only = false;
         self.hide_untagged = false;
         if !self.stage {

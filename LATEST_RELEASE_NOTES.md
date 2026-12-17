@@ -1,19 +1,25 @@
 ## Highlights
 
-This release keeps the media viewer open while your library updates in the background.
+Animated GIFs now have their own filter and no longer mix in with still images.
 
-- **No more sudden closing:** finishing disk synchronization no longer closes the file you are viewing.
+- **GIF filter:** browse only your animations, or keep them out of the way.
+- **Cleaner name sorting:** GIFs are listed after all other files.
+
+## Added
+
+- A **GIF** filter next to All, Video and Images in Main, Favorites and Incoming, with its own file count.
 
 ## Fixed
 
-- The viewer closed when disk synchronization finished, even if it had not touched the open file. It now stays open, and a video that was not moved keeps playing.
-- If synchronization moves the open file, the viewer reopens it from its new location; a video starts again from the beginning. It closes if the file is no longer on disk.
-- The window could stay in fullscreen after the viewer closed during a library update.
+- The Viewer could show an old file after a GIF in a numbered series was deleted: the list showed the file that took its place, but opening it displayed the deleted one. The Viewer now always reads the file again when you open it.
+- The Viewer no longer closes when a disk sync reloads the library.
+- The first row in Verify now lines up with the batch bar.
 
 ## Changed
 
-- A file that no longer matches the current view, for example one removed from Favorites while you are viewing it, stays on screen until you close the viewer.
+- The Images filter no longer includes GIFs; use the GIF filter for them.
+- With All selected and name sorting, GIFs are grouped after other files instead of being mixed between images (for example `test - 1.png, test - 1.gif, test - 2.png`).
 
 ## Notes
 
-- Installed copies update through the built-in updater. Settings, the catalog and your files carry over unchanged.
+- Installed copies update through the usual signed update. Settings, the catalog and your data carry over unchanged.

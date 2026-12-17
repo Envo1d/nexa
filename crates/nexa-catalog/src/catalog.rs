@@ -35,6 +35,7 @@ pub struct BrowseFilter {
     pub path_search: bool,
     pub videos_only: bool,
     pub images_only: bool,
+    pub gifs_only: bool,
     pub favorites_only: bool,
     pub tagged_only: bool,
     pub sort: SortMode,
@@ -44,7 +45,7 @@ pub fn browse_with_counts(
     entries: &[Entry],
     query: &str,
     filter: BrowseFilter,
-) -> (Vec<usize>, [usize; 3]) {
+) -> (Vec<usize>, [usize; 4]) {
     let filename_prefixes = filter.path_search.then(|| {
         let query = normalized_path_query(query);
         entries
@@ -74,10 +75,18 @@ pub fn browse_with_counts(
         .iter()
         .filter(|&&index| entries[index].video)
         .count();
-    let counts = [visible.len(), videos, visible.len() - videos];
+    let gifs = visible
+        .iter()
+        .filter(|&&index| is_gif(&entries[index]))
+        .count();
+    let counts = [visible.len(), videos, visible.len() - videos - gifs, gifs];
     visible.retain(|&index| {
-        (!filter.images_only || !entries[index].video)
-            && (!filter.videos_only || entries[index].video)
+        let entry = &entries[index];
+        let gif = is_gif(entry);
+
+        (!filter.images_only || (!entry.video && !gif))
+            && (!filter.videos_only || entry.video)
+            && (!filter.gifs_only || gif)
     });
     visible.sort_by(|&left, &right| {
         let relevance = filename_prefixes
@@ -98,10 +107,30 @@ pub fn browse_with_counts(
             SortMode::Newest => entries[right].modified.cmp(&entries[left].modified),
         };
 
-        relevance.then_with(|| order).then_with(|| left.cmp(&right))
+        // Animations never interleave with still images in name order.
+        let grouping = match filter.sort {
+            SortMode::NameAscending | SortMode::NameDescending => {
+                is_gif(&entries[left]).cmp(&is_gif(&entries[right]))
+            }
+            SortMode::Oldest | SortMode::Newest => std::cmp::Ordering::Equal,
+        };
+
+        relevance
+            .then_with(|| grouping)
+            .then_with(|| order)
+            .then_with(|| left.cmp(&right))
     });
 
     (visible, counts)
+}
+
+/// Whether the entry is an animated-image file, which has its own type filter
+/// and its own place in name ordering.
+pub fn is_gif(entry: &Entry) -> bool {
+    !entry.video
+        && std::path::Path::new(&entry.details.filename)
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("gif"))
 }
 
 fn normalized_path_query(query: &str) -> String {
