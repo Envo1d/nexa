@@ -207,6 +207,11 @@ impl Gallery {
                 Some(source) => {
                     d.child(img(source).size_full().object_fit(gpui::ObjectFit::Contain))
                 }
+                None if !self.show_previews => d.child(crate::collection::placeholder::fill(
+                    &entry.path,
+                    entry.video,
+                    40.0,
+                )),
                 None => d.child(note(&entry.extension)),
             })
             .when_some(entry.duration.clone(), |d, duration| {

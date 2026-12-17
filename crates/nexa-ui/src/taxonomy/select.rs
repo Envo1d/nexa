@@ -21,6 +21,8 @@ impl Gallery {
             .map(|record| record.name.clone())
             .collect();
         let selected = self.taxonomy.copyright.clone();
+        let search = self.taxonomy.select_search.clone();
+        let open_search = search.clone();
 
         Popover::new("dictionary-copyright")
             .appearance(false)
@@ -36,7 +38,12 @@ impl Gallery {
                         .filter(|record| record.category == Category::Copyright)
                         .position(|record| record.name == this.taxonomy.copyright)
                         .unwrap_or(0);
-                    if !open {
+                    if *open {
+                        open_search.update(cx, |state, cx| {
+                            state.set_value("", window, cx);
+                            state.focus(window, cx);
+                        });
+                    } else {
                         this.taxonomy.select_focus.focus(window);
                     }
                     cx.notify();
@@ -48,76 +55,32 @@ impl Gallery {
                 open: self.taxonomy.select_open,
                 focus: self.taxonomy.select_focus.clone(),
             })
-            .pt(px(2.0))
+            .pt(px(7.0))
             .content(move |state, window, cx| {
-                state.focus_handle(cx).focus(window);
+                let _ = window;
                 let active = gallery
                     .upgrade()
                     .map(|view| view.read(cx).taxonomy.select_active)
                     .unwrap_or(0);
+                let query = nexa_util::naming::name_key(search.read(cx).value().trim());
+                let shown: Vec<String> = values
+                    .iter()
+                    .filter(|value| nexa_util::naming::name_key(value).contains(&query))
+                    .cloned()
+                    .collect();
                 let keys = gallery.clone();
-                let key_values = values.clone();
+                let key_values = shown.clone();
 
-                div()
-                    .id("copyright-options")
-                    .track_focus(&state.focus_handle(cx))
+                let rows = div()
+                    .id("copyright-options-list")
                     .flex()
                     .flex_col()
-                    .w(px(280.0))
-                    .max_h(px(240.0))
+                    .max_h(px(290.0))
                     .overflow_y_scroll()
-                    .p(px(5.0))
-                    .rounded(px(9.0))
+                    .rounded(px(8.0))
                     .border_1()
-                    .border_color(paint(Role::AccentLine))
-                    .bg(paint(Role::SurfaceRaised))
-                    .text_size(px(nexa_appearance::text::CAPTION))
-                    .line_height(px(13.75))
-                    .shadow(vec![BoxShadow {
-                        color: tint(Role::Shadow, 0x80).into(),
-                        offset: point(px(0.0), px(10.0)),
-                        blur_radius: px(28.0),
-                        spread_radius: px(0.0),
-                    }])
-                    .on_key_down(cx.listener(
-                        move |state, event: &gpui::KeyDownEvent, window, cx| {
-                            let key = event.keystroke.key.as_str();
-                            if key == "tab" {
-                                state.dismiss(window, cx);
-                                return;
-                            }
-                            if key_values.is_empty()
-                                || !matches!(
-                                    key,
-                                    "up" | "down" | "home" | "end" | "enter" | "space"
-                                )
-                            {
-                                return;
-                            }
-
-                            let choose = matches!(key, "enter" | "space");
-                            let _ = keys.update(cx, |this, cx| {
-                                let count = key_values.len();
-                                this.taxonomy.select_active = match key {
-                                    "up" => (this.taxonomy.select_active + count - 1) % count,
-                                    "down" => (this.taxonomy.select_active + 1) % count,
-                                    "home" => 0,
-                                    "end" => count - 1,
-                                    _ => this.taxonomy.select_active.min(count - 1),
-                                };
-                                if choose {
-                                    this.taxonomy.copyright =
-                                        key_values[this.taxonomy.select_active].clone();
-                                }
-                                cx.notify();
-                            });
-                            if choose {
-                                state.dismiss(window, cx);
-                            }
-                            cx.stop_propagation();
-                        },
-                    ))
-                    .children(values.iter().enumerate().map(|(index, value)| {
+                    .border_color(paint(LINE))
+                    .children(shown.iter().enumerate().map(|(index, value)| {
                         let click = gallery.clone();
                         let hover = gallery.clone();
                         let value = value.clone();
@@ -125,12 +88,13 @@ impl Gallery {
                         div()
                             .id(("copyright-option", index))
                             .flex()
+                            .flex_shrink_0()
                             .items_center()
                             .justify_between()
                             .gap(px(6.0))
-                            .px(px(7.0))
-                            .py(px(9.0))
-                            .rounded(px(5.0))
+                            .h(px(36.0))
+                            .px(px(12.0))
+                            .text_size(px(nexa_appearance::text::BODY))
                             .text_color(paint(if value == selected { ACCENT } else { TEXT }))
                             .when(index == active, |view| view.bg(paint(Role::AccentSoft)))
                             .cursor_pointer()
@@ -156,7 +120,68 @@ impl Gallery {
                                 });
                                 state.dismiss(window, cx);
                             }))
-                    }))
+                    }));
+
+                div()
+                    .id("copyright-options")
+                    .track_focus(&state.focus_handle(cx))
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.0))
+                    .w(px(328.0))
+                    .p(px(9.0))
+                    .rounded(px(8.0))
+                    .border_1()
+                    .border_color(paint(Role::AccentLine))
+                    .bg(paint(Role::SurfaceRaised))
+                    .shadow(vec![BoxShadow {
+                        color: tint(Role::Shadow, 0x80).into(),
+                        offset: point(px(0.0), px(20.0)),
+                        blur_radius: px(50.0),
+                        spread_radius: px(0.0),
+                    }])
+                    .on_key_down(cx.listener(
+                        move |state, event: &gpui::KeyDownEvent, window, cx| {
+                            let key = event.keystroke.key.as_str();
+                            if key == "tab" {
+                                state.dismiss(window, cx);
+                                return;
+                            }
+                            if key_values.is_empty()
+                                || !matches!(key, "up" | "down" | "home" | "end" | "enter")
+                            {
+                                return;
+                            }
+
+                            let choose = key == "enter";
+                            let _ = keys.update(cx, |this, cx| {
+                                let count = key_values.len();
+                                this.taxonomy.select_active = match key {
+                                    "up" => (this.taxonomy.select_active + count - 1) % count,
+                                    "down" => (this.taxonomy.select_active + 1) % count,
+                                    "home" => 0,
+                                    "end" => count - 1,
+                                    _ => this.taxonomy.select_active.min(count - 1),
+                                };
+                                if choose {
+                                    this.taxonomy.copyright =
+                                        key_values[this.taxonomy.select_active].clone();
+                                }
+                                cx.notify();
+                            });
+                            if choose {
+                                state.dismiss(window, cx);
+                            }
+                            cx.stop_propagation();
+                        },
+                    ))
+                    .child(
+                        super::field_surface("copyright-search-field", &search, cx).child(
+                            super::field_input(&search)
+                                .prefix(icon("search").size(px(16.0)).text_color(paint(MUTED))),
+                        ),
+                    )
+                    .child(rows)
                     .into_any_element()
             })
     }
@@ -190,7 +215,7 @@ impl RenderOnce for CopyrightTrigger {
             .items_center()
             .justify_between()
             .w_full()
-            .h(px(36.0))
+            .h(px(38.0))
             .px(px(10.0))
             .gap(px(10.0))
             .border_1()

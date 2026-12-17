@@ -1,24 +1,26 @@
 ## Highlights
 
-Animated GIFs now have their own filter and no longer mix in with still images.
+Dictionaries now match the new design, and turning Previews off now hides previews everywhere.
 
-- **GIF filter:** browse only your animations, or keep them out of the way.
-- **Cleaner name sorting:** GIFs are listed after all other files.
+- **Dictionaries redesign:** cleaner layout, a proper merge list and a grid of linked files.
+- **Previews off means off:** every screen shows the same colored placeholders as Main instead of loading thumbnails.
 
 ## Added
 
-- A **GIF** filter next to All, Video and Images in Main, Favorites and Incoming, with its own file count.
+- **Show** button in Dictionaries opens Main filtered by the selected entry.
+- Linked files in Dictionaries are shown as a grid of three previews per row, also when merging or deleting an entry.
+- The copyright picker for a character is now a popup with search, keyboard navigation and Enter to choose.
 
 ## Fixed
 
-- The Viewer could show an old file after a GIF in a numbered series was deleted: the list showed the file that took its place, but opening it displayed the deleted one. The Viewer now always reads the file again when you open it.
-- The Viewer no longer closes when a disk sync reloads the library.
-- The first row in Verify now lines up with the batch bar.
+- The delete button in Dictionaries could touch the bottom edge of the panel. The panel now scrolls when it does not fit.
 
 ## Changed
 
-- The Images filter no longer includes GIFs; use the GIF filter for them.
-- With All selected and name sorting, GIFs are grouped after other files instead of being mixed between images (for example `test - 1.png, test - 1.gif, test - 2.png`).
+- Dictionaries layout, spacing, field sizes, texts and the merge dialog follow the new design.
+- The list of characters under a copyright was removed from the entry panel.
+- With Previews off, the details panel, comparison, distribution, replacement dialog, Duplicates, Verify and Dictionaries show colored placeholders and no longer load thumbnails.
+- Pages such as Verify and Duplicates have slightly larger margins.
 
 ## Notes
 

@@ -311,6 +311,9 @@ impl Gallery {
                 view_button("previews", "eye", self.show_previews).on_click(cx.listener(
                     |this, _, _, cx| {
                         this.show_previews = !this.show_previews;
+                        if this.taxonomy_open && this.show_previews {
+                            this.load_linked_files(cx);
+                        }
                         cx.notify();
                     },
                 )),

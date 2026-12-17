@@ -433,6 +433,7 @@ impl Gallery {
                     .h(px(184.0))
                     .rounded(px(nexa_appearance::radius::MD))
                     .overflow_hidden()
+                    .relative()
                     .bg(paint(Role::SurfaceRaised))
                     .text_color(paint(MUTED))
                     .when(has_preview && self.show_previews, |view| {
@@ -442,7 +443,14 @@ impl Gallery {
                                 .object_fit(gpui::ObjectFit::Contain),
                         )
                     })
-                    .when(!(has_preview && self.show_previews), |view| {
+                    .when(has_preview && !self.show_previews, |view| {
+                        view.child(crate::collection::placeholder::fill(
+                            std::path::Path::new(&issue.path),
+                            false,
+                            32.0,
+                        ))
+                    })
+                    .when(!has_preview, |view| {
                         view.child(icon("image").size(px(32.0)))
                     }),
             )

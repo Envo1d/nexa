@@ -122,9 +122,17 @@ impl Gallery {
                     .flex_shrink_0()
                     .rounded(px(4.))
                     .overflow_hidden()
+                    .relative()
                     .bg(paint(Role::SurfaceAlt))
                     .when_some(preview, |d, source| {
                         d.child(img(source).size_full().object_fit(gpui::ObjectFit::Cover))
+                    })
+                    .when(!self.show_previews, |d| {
+                        d.child(crate::collection::placeholder::fill(
+                            &entry.path,
+                            entry.video,
+                            14.0,
+                        ))
                     });
                 let exclude = motion::button(("wizard-batch-exclude", index))
                     .keyboard_focus(true)

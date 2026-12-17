@@ -39,6 +39,7 @@ impl Gallery {
             .justify_center()
             .rounded(px(nexa_appearance::radius::MD))
             .overflow_hidden()
+            .relative()
             .bg(paint(Role::MediaBackdrop))
             .when(compare.has_video(), |view| view.cursor_pointer())
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -57,6 +58,14 @@ impl Gallery {
                 ),
                 None => frame.child(div().size_full().child(player.clone())),
             };
+        }
+
+        if !self.show_previews {
+            return frame.child(crate::collection::placeholder::fill(
+                &target.entry.path,
+                target.entry.video,
+                40.0,
+            ));
         }
 
         let natural = target.entry.details.resolution.filter(|_| !compare.fitted);

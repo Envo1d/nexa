@@ -156,6 +156,13 @@ impl Gallery {
             .when(self.show_previews, |view| {
                 view.child(self.picture_fitted(index, true))
             })
+            .when(!self.show_previews, |view| {
+                view.child(crate::collection::placeholder::fill(
+                    &entry.path,
+                    entry.video,
+                    40.0,
+                ))
+            })
             .child(arrow_slot().left(px(8.0)).child(previous))
             .child(arrow_slot().right(px(8.0)).child(next))
             .child(preview_badge(&entry.extension).top(px(8.0)).left(px(8.0)))

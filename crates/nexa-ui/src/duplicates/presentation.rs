@@ -306,6 +306,7 @@ impl Gallery {
             .flex_shrink_0()
             .rounded(px(nexa_appearance::radius::SM))
             .overflow_hidden()
+            .relative()
             .bg(paint(Role::SurfaceRaised))
             .text_color(paint(MUTED))
             .when(self.show_previews, |view| {
@@ -316,7 +317,11 @@ impl Gallery {
                 )
             })
             .when(!self.show_previews, |view| {
-                view.child(icon("image").size(px(16.0)))
+                view.child(crate::collection::placeholder::fill(
+                    &version.entry.path,
+                    version.entry.video,
+                    16.0,
+                ))
             })
     }
 
@@ -728,6 +733,7 @@ impl Gallery {
                             .justify_center()
                             .rounded(px(nexa_appearance::radius::MD))
                             .overflow_hidden()
+                            .relative()
                             .bg(paint(BACKGROUND))
                             .text_color(paint(MUTED))
                             .when(self.show_previews, |view| {
@@ -738,7 +744,11 @@ impl Gallery {
                                 )
                             })
                             .when(!self.show_previews, |view| {
-                                view.child(icon("image").size(px(32.0)))
+                                view.child(crate::collection::placeholder::fill(
+                                    &entry.path,
+                                    entry.video,
+                                    32.0,
+                                ))
                             }),
                     )
                     .child(

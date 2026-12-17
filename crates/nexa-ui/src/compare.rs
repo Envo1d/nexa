@@ -238,7 +238,7 @@ impl Gallery {
         };
 
         for side in [&left, &right] {
-            if !side.entry.demo {
+            if !side.entry.demo && self.show_previews {
                 self.thumbnails.request(side.entry.path.clone());
             }
         }

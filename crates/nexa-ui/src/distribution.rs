@@ -124,6 +124,10 @@ impl Gallery {
     /// The card thumbnail of a queue file. Source files are never decoded here;
     /// only the embedded demo previews are loaded by path.
     fn wizard_preview(&self, health: bool, index: usize) -> Option<gpui::ImageSource> {
+        if !self.show_previews {
+            return None;
+        }
+
         let entry = self.wizard_entry(health, index);
         let loaded = (!health)
             .then(|| self.previews.get(&index).cloned())
@@ -140,7 +144,7 @@ impl Gallery {
     /// Asks for the thumbnail of a queue file whose card was never rendered.
     fn request_wizard_preview(&mut self, health: bool, index: usize) {
         let entry = self.wizard_entry(health, index);
-        if entry.demo {
+        if entry.demo || !self.show_previews {
             return;
         }
 

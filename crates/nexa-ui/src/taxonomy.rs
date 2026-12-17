@@ -5,7 +5,7 @@ use gpui::{
 use gpui_component::input::{Input, InputEvent, InputState};
 use nexa_appearance::{Role, clear, paint, tint};
 
-use super::{ACCENT, Gallery, LINE, MUTED, SURFACE, TEXT, controls, shell::icon};
+use super::{ACCENT, Gallery, LINE, MUTED, TEXT, controls, shell::icon};
 use nexa_library::taxonomy::{Catalog, Category};
 
 mod select;
@@ -33,6 +33,7 @@ pub(super) struct Editor {
     detail_scroll: gpui::ScrollHandle,
     select_open: bool,
     select_active: usize,
+    select_search: Entity<InputState>,
     select_focus: gpui::FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
@@ -40,13 +41,25 @@ pub(super) struct Editor {
 impl Editor {
     pub(super) fn new(window: &mut Window, cx: &mut Context<Gallery>) -> Self {
         let search = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(nexa_util::i18n::text("Поиск имён…"))
+            InputState::new(window, cx).placeholder(nexa_util::i18n::text("Поиск по названию…"))
         });
         let name =
             cx.new(|cx| InputState::new(window, cx).placeholder(nexa_util::i18n::text("Имя")));
         let merge_search = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(nexa_util::i18n::text("Поиск имён…"))
+            InputState::new(window, cx).placeholder(nexa_util::i18n::text("Поиск записи…"))
         });
+        let select_search = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(nexa_util::i18n::text("Поиск произведения…"))
+        });
+        let select_subscription =
+            cx.subscribe_in(&select_search, window, |this, _, event, _, cx| {
+                if matches!(event, InputEvent::Change)
+                    && !this.taxonomy.select_search.read(cx).value().is_empty()
+                {
+                    this.taxonomy.select_active = 0;
+                }
+                cx.notify();
+            });
         let merge_subscription =
             cx.subscribe_in(&merge_search, window, |_, _, _: &InputEvent, _, cx| {
                 cx.notify();
@@ -89,8 +102,14 @@ impl Editor {
             detail_scroll: gpui::ScrollHandle::new(),
             select_open: false,
             select_active: 0,
+            select_search,
             select_focus: cx.focus_handle(),
-            _subscriptions: vec![search_subscription, name_subscription, merge_subscription],
+            _subscriptions: vec![
+                search_subscription,
+                name_subscription,
+                merge_subscription,
+                select_subscription,
+            ],
         }
     }
 
@@ -107,16 +126,16 @@ impl Editor {
 fn field_surface(
     id: &'static str,
     input: &Entity<InputState>,
-    cx: &Context<Gallery>,
+    cx: &gpui::App,
 ) -> gpui::Stateful<Div> {
     div()
         .id(id)
         .track_focus(&input.focus_handle(cx))
         .w_full()
-        .h(px(36.0))
+        .h(px(38.0))
         .flex()
         .items_center()
-        .rounded(px(6.0))
+        .rounded(px(8.0))
         .border_1()
         .border_color(paint(LINE))
         .bg(paint(Role::SurfaceRaised))
@@ -133,10 +152,10 @@ fn field_surface(
 fn field_input(input: &Entity<InputState>) -> Input {
     Input::new(input)
         .appearance(false)
-        .h(px(34.0))
+        .h(px(36.0))
         .line_height(px(15.0))
         .px(px(12.0))
-        .py(px(9.5))
+        .py(px(10.5))
         .gap(px(8.0))
         .text_size(px(12.0))
         .text_color(paint(TEXT))
@@ -148,13 +167,16 @@ fn field(input: &Entity<InputState>, disabled: bool, cx: &Context<Gallery>) -> g
 impl Gallery {
     pub(super) fn refresh_taxonomy_locale(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.taxonomy.search.update(cx, |state, cx| {
-            state.set_placeholder(nexa_util::i18n::text("Поиск имён…"), window, cx);
+            state.set_placeholder(nexa_util::i18n::text("Поиск по названию…"), window, cx);
         });
         self.taxonomy.name.update(cx, |state, cx| {
             state.set_placeholder(nexa_util::i18n::text("Имя"), window, cx);
         });
         self.taxonomy.merge_search.update(cx, |state, cx| {
-            state.set_placeholder(nexa_util::i18n::text("Поиск имён…"), window, cx);
+            state.set_placeholder(nexa_util::i18n::text("Поиск записи…"), window, cx);
+        });
+        self.taxonomy.select_search.update(cx, |state, cx| {
+            state.set_placeholder(nexa_util::i18n::text("Поиск произведения…"), window, cx);
         });
         self.taxonomy.error = None;
     }
@@ -286,7 +308,7 @@ impl Gallery {
     }
 
     /// Loads a few files linked to the selected entry for the preview strip.
-    fn load_linked_files(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn load_linked_files(&mut self, cx: &mut Context<Self>) {
         self.taxonomy.linked.clear();
         self.taxonomy.linked_generation = self.taxonomy.linked_generation.wrapping_add(1);
         let generation = self.taxonomy.linked_generation;
@@ -294,6 +316,7 @@ impl Gallery {
         let Some(id) = self.taxonomy.selected.filter(|_| self.native_catalog) else {
             return;
         };
+        let show_previews = self.show_previews;
         let paths = self.settings.store.paths().clone();
         let task = cx.background_executor().spawn(async move {
             nexa_library::taxonomy::native::linked_files(&paths, category, id, LINKED_PREVIEWS)
@@ -308,8 +331,10 @@ impl Gallery {
 
                 match result {
                     Ok(files) => {
-                        for file in &files {
-                            this.thumbnails.request(file.clone());
+                        if show_previews {
+                            for file in &files {
+                                this.thumbnails.request(file.clone());
+                            }
                         }
                         this.taxonomy.linked = files;
                     }
@@ -395,23 +420,33 @@ impl Gallery {
     fn taxonomy_linked_strip(&self) -> Div {
         let tiles = self.taxonomy.linked.iter().map(|path| {
             div()
-                .w(px(LINKED_TILE_WIDTH))
+                .relative()
+                .w_full()
                 .h(px(LINKED_TILE_HEIGHT))
-                .rounded(px(nexa_appearance::radius::SM))
+                .rounded(px(4.0))
                 .overflow_hidden()
                 .bg(paint(Role::SurfaceRaised))
-                .when_some(self.thumbnails.image(path), |view, image| {
-                    view.child(
-                        gpui::img(gpui::ImageSource::Render(image))
-                            .size_full()
-                            .object_fit(gpui::ObjectFit::Cover),
-                    )
+                .map(|view| {
+                    // The gradient also stands in while a thumbnail loads or
+                    // when it could not be produced.
+                    let image = self
+                        .show_previews
+                        .then(|| self.thumbnails.image(path))
+                        .flatten();
+                    match image {
+                        Some(image) => view.child(
+                            gpui::img(gpui::ImageSource::Render(image))
+                                .size_full()
+                                .object_fit(gpui::ObjectFit::Cover),
+                        ),
+                        None => view.child(super::collection::placeholder::gradient_fill(path)),
+                    }
                 })
         });
 
         div()
-            .flex()
-            .flex_wrap()
+            .grid()
+            .grid_cols(3)
             .flex_shrink_0()
             .gap(px(8.0))
             .children(tiles)
@@ -432,7 +467,7 @@ impl Gallery {
                     this.reset_taxonomy(window, cx);
                 }
             }));
-        let panel = div().flex().flex_col().gap(px(10.0));
+        let panel = div().flex().flex_col().gap(px(12.0));
 
         if let Some(target) = editor
             .merge_target
@@ -448,6 +483,7 @@ impl Gallery {
             return panel
                 .child(
                     div()
+                        .text_size(px(nexa_appearance::text::BODY))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .child(question),
                 )
@@ -473,7 +509,7 @@ impl Gallery {
         }
 
         let query = nexa_util::naming::name_key(editor.merge_search.read(cx).value().trim());
-        let candidates = editor
+        let matches: Vec<_> = editor
             .catalog
             .records
             .iter()
@@ -483,44 +519,85 @@ impl Gallery {
                     && merge_allowed(source, record)
                     && nexa_util::naming::name_key(&record.name).contains(&query)
             })
-            .take(MERGE_CANDIDATES)
-            .map(|record| {
-                let id = record.id;
+            .collect();
+        let found = matches.len();
+        let shown = found.min(MERGE_CANDIDATES);
+        let candidates =
+            matches
+                .into_iter()
+                .take(MERGE_CANDIDATES)
+                .enumerate()
+                .map(|(index, record)| {
+                    let id = record.id;
 
-                controls::button(("dictionary-merge-target", id as u64), "")
-                    .w_full()
-                    .justify_start()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(record.name.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(nexa_appearance::text::CAPTION))
-                            .text_color(paint(MUTED))
-                            .child(record.count.to_string()),
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.taxonomy.merge_target = Some(id);
-                        cx.notify();
-                    }))
-            });
+                    super::motion::button(("dictionary-merge-target", id as u64))
+                        .keyboard_focus(true)
+                        .flex()
+                        .items_center()
+                        .flex_shrink_0()
+                        .w_full()
+                        .h(px(41.0))
+                        .px(px(12.0))
+                        .gap(px(12.0))
+                        .when(index + 1 < shown, |row| {
+                            row.border_b_1().border_color(paint(LINE))
+                        })
+                        .cursor_pointer()
+                        .hover_colors(Some(paint(Role::SurfaceHover).into()), None, None)
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(nexa_appearance::text::BODY))
+                                .child(record.name.clone()),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(nexa_appearance::text::SMALL))
+                                .text_color(paint(MUTED))
+                                .child(record.count.to_string()),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.taxonomy.merge_target = Some(id);
+                            cx.notify();
+                        }))
+                });
+        let list = div()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .overflow_hidden()
+            .rounded(px(8.0))
+            .border_1()
+            .border_color(paint(LINE))
+            .children(candidates);
 
         panel
             .child(
                 div()
-                    .text_size(px(nexa_appearance::text::CAPTION))
+                    .text_size(px(nexa_appearance::text::SMALL))
+                    .line_height(px(19.0))
                     .text_color(paint(MUTED))
-                    .child(nexa_util::i18n::text("С какой записью объединить?")),
+                    .child(
+                        nexa_util::i18n::text("Выберите запись, в которую объединить «{source}».")
+                            .replace("{source}", &source.name),
+                    ),
             )
             .child(
                 field_surface("dictionary-merge-field", &editor.merge_search, cx)
                     .child(field_input(&editor.merge_search)),
             )
-            .children(candidates)
+            .when(found > 0, |view| view.child(list))
+            .child(
+                div()
+                    .text_size(px(nexa_appearance::text::CAPTION))
+                    .text_color(paint(MUTED))
+                    .child(
+                        nexa_util::i18n::text("Найдено: {count}")
+                            .replace("{count}", &found.to_string()),
+                    ),
+            )
             .child(div().flex().justify_end().child(cancel))
     }
 
@@ -741,6 +818,7 @@ impl Gallery {
                 .count();
             categories = categories.child(
                 controls::chip(("dictionary-category", index), category == editor.category)
+                    .h(px(26.0))
                     .child(icon(category.icon()).size(px(14.0)))
                     .child(format!("{} {count}", category.label()))
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -768,6 +846,7 @@ impl Gallery {
         {
             filters = filters.child(
                 controls::chip(("dictionary-links", index), editor.links == value)
+                    .h(px(26.0))
                     .child(label)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if this.taxonomy.busy || this.taxonomy.loading {
@@ -797,7 +876,7 @@ impl Gallery {
         let rows = div()
             .flex_1()
             .min_h_0()
-            .p(px(2.0))
+            .p(px(0.0))
             .when(editor.loading, |view| {
                 view.child(
                     div()
@@ -957,37 +1036,30 @@ impl Gallery {
             let heading = div()
                 .flex()
                 .flex_col()
-                .gap(px(8.0))
-                // `.taxonomy-detail-heading` margin-bottom 24px plus the
-                // `h2` line box the GPUI text height does not include.
-                .mb(px(12.0))
+                .gap(px(2.0))
                 .child(
                     div()
                         .flex()
                         .items_center()
-                        .gap_2()
+                        .gap(px(6.0))
+                        .h(px(17.0))
                         .text_size(px(nexa_appearance::text::CAPTION))
+                        .line_height(px(17.0))
                         .text_color(paint(MUTED))
                         .child(
                             icon(category.icon())
-                                .size(px(16.0))
-                                .text_color(paint(category_color(category))),
+                                .size(px(14.0))
+                                .text_color(paint(MUTED)),
                         )
                         .child(category.singular()),
                 )
                 .child(
                     div()
                         .text_size(px(20.0))
-                        .font_weight(gpui::FontWeight::BOLD)
+                        .line_height(px(28.0))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
                         .child(record.name.clone()),
-                )
-                .when(!record.copyright.is_empty(), |view| {
-                    view.child(
-                        div()
-                            .text_color(paint(MUTED))
-                            .child(record.copyright.clone()),
-                    )
-                });
+                );
             detail = detail.child(heading);
             if editor.merging {
                 return detail.child(self.taxonomy_merge_panel(record.id, cx));
@@ -1011,10 +1083,11 @@ impl Gallery {
                     div()
                         .flex()
                         .flex_col()
-                        .gap(px(8.0))
+                        .gap(px(6.0))
                         .child(
                             div()
-                                .text_size(px(12.0))
+                                .text_size(px(nexa_appearance::text::SMALL))
+                                .line_height(px(18.0))
                                 .text_color(paint(MUTED))
                                 .child(nexa_util::i18n::text("Имя")),
                         )
@@ -1025,20 +1098,20 @@ impl Gallery {
                         div()
                             .flex()
                             .flex_col()
-                            .gap(px(8.0))
+                            .gap(px(6.0))
                             .child(
                                 div()
-                                    .text_size(px(12.0))
+                                    .text_size(px(nexa_appearance::text::SMALL))
+                                    .line_height(px(18.0))
                                     .text_color(paint(MUTED))
                                     .child(nexa_util::i18n::text("Произведение")),
                             )
                             .child(self.copyright_select(cx)),
                     );
                 }
-                detail = detail.child(div().text_size(px(12.0)).text_color(paint(MUTED)).child(if category == Category::Character {
-                    nexa_util::i18n::text("Смена произведения обновляет все связанные файлы. Предыдущее произведение удаляется, если его больше не использует ни один персонаж файла.")
-                } else { nexa_util::i18n::text("Изменение применится ко всем связанным файлам.") }))
-                    .when(dirty, |view| view.child(div().text_size(px(nexa_appearance::text::CAPTION)).text_color(paint(ACCENT)).child(nexa_util::i18n::text("Несохранённые изменения"))));
+                detail = detail.child(div().text_size(px(nexa_appearance::text::SMALL)).line_height(px(19.0)).text_color(paint(MUTED)).child(if category == Category::Character {
+                    nexa_util::i18n::text("Смена произведения обновит все связанные файлы. Прежнее произведение уберётся из файла, если другим персонажам оно не нужно.")
+                } else { nexa_util::i18n::text("Изменение применится ко всем связанным файлам.") }));
             }
             let can_save = !editor.busy
                 && !editor.loading
@@ -1054,7 +1127,7 @@ impl Gallery {
                                 "dictionary-cancel",
                                 nexa_util::i18n::text("Отмена"),
                             )
-                            .when(!dirty && !editor.deleting, |v| {
+                            .when(editor.busy || editor.loading, |v| {
                                 v.opacity(0.35).cursor_default()
                             })
                             .on_click(cx.listener(
@@ -1080,7 +1153,9 @@ impl Gallery {
                                     nexa_util::i18n::text("Сохранить")
                                 })
                                 .when(editor.deleting, |view| view.bg(paint(Role::DangerFill)))
-                                .when(!can_save, |v| v.opacity(0.35).cursor_default())
+                                .when(editor.busy || editor.loading, |v| {
+                                    v.opacity(0.35).cursor_default()
+                                })
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     if can_save {
                                         this.apply_taxonomy(window, cx);
@@ -1094,25 +1169,47 @@ impl Gallery {
                         .flex()
                         .items_center()
                         .gap(px(8.0))
-                        .mt(px(4.0))
                         .pt(px(12.0))
                         .border_t_1()
                         .border_color(paint(LINE))
                         .text_size(px(nexa_appearance::text::BODY))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child(if nexa_util::i18n::english() {
+                        .child(div().flex_1().child(if nexa_util::i18n::english() {
                             format!("Linked files: {}", record.count)
                         } else {
                             format!("Связанные файлы: {}", record.count)
+                        }))
+                        .when(!editor.deleting, |view| {
+                            let name = record.name.clone();
+
+                            view.child(
+                                controls::button("dictionary-show", "")
+                                    .bg(clear())
+                                    .border_color(clear())
+                                    .text_color(paint(MUTED))
+                                    .child(icon("external-link").size(px(16.0)))
+                                    .child(nexa_util::i18n::text("Показать"))
+                                    .when(editor.busy || editor.loading, |view| {
+                                        view.opacity(0.35).cursor_default()
+                                    })
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        if this.taxonomy.busy || this.taxonomy.loading {
+                                            return;
+                                        }
+                                        this.switch_workspace(false, window, cx);
+                                        this.add_search(&name, window, cx);
+                                    })),
+                            )
                         }),
                 );
-            if !editor.deleting && !editor.linked.is_empty() {
+            if !editor.linked.is_empty() {
                 detail = detail.child(self.taxonomy_linked_strip());
             }
             if !editor.deleting && self.native_catalog {
                 detail = detail.child(
-                    div().flex().child(
+                    div().flex().flex_col().child(
                         controls::button("dictionary-merge", "")
+                            .w_full()
                             .child(icon("copy").size(px(16.0)))
                             .child(nexa_util::i18n::text("Объединить с другой записью…"))
                             .when(editor.busy || editor.loading, |view| {
@@ -1129,94 +1226,23 @@ impl Gallery {
                     ),
                 );
             }
-            if category == Category::Copyright {
-                let related: Vec<_> = editor
-                    .catalog
-                    .records
-                    .iter()
-                    .filter(|r| r.category == Category::Character && r.copyright == record.name)
-                    .collect();
-                // `.taxonomy-related`: heading with a muted count, then wrapping chips.
-                let heading = div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .mb(px(12.0))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(nexa_util::i18n::text("Персонажи"))
+            if !editor.deleting {
+                detail = detail
+                    .child(div().flex_1())
                     .child(
                         div()
                             .text_size(px(nexa_appearance::text::CAPTION))
-                            .font_weight(gpui::FontWeight::NORMAL)
                             .text_color(paint(MUTED))
-                            .child(related.len().to_string()),
-                    );
-                let chips_empty = related.is_empty();
-                let mut chips = div().flex().flex_wrap().gap(px(7.0));
-                for character in related {
-                    let id = character.id;
-                    chips = chips.child(
-                        super::motion::button(("dictionary-related", id as u64))
-                            .flex()
-                            .items_center()
-                            .gap(px(7.0))
-                            .max_w_full()
-                            .px(px(9.0))
-                            .py(px(7.0))
-                            .border_1()
-                            .border_color(paint(LINE))
-                            .rounded(px(6.0))
-                            .bg(paint(SURFACE))
-                            .cursor_pointer()
-                            .hover_colors(Some(paint(Role::SurfaceHover).into()), None, None)
-                            .child(
-                                icon("person")
-                                    .size(px(14.0))
-                                    .text_color(paint(category_color(Category::Character))),
-                            )
-                            .child(div().min_w_0().child(character.name.clone()))
-                            .child(
-                                div()
-                                    .text_size(px(nexa_appearance::text::CAPTION))
-                                    .text_color(paint(MUTED))
-                                    .child(character.count.to_string()),
-                            )
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                if this.taxonomy.busy || this.taxonomy.loading {
-                                    return;
+                            .child(nexa_util::i18n::text(match category {
+                                Category::Copyright | Category::Artist => {
+                                    "При удалении файлы вернутся во входящие для перераспределения."
                                 }
-                                this.taxonomy.category = Category::Character;
-                                this.taxonomy.links = None;
-                                this.taxonomy.repeated = false;
-                                this.taxonomy
-                                    .search
-                                    .update(cx, |state, cx| state.set_value("", window, cx));
-                                this.taxonomy.selected = Some(id);
-                                this.reset_taxonomy(window, cx);
+                                Category::Character | Category::Tag => {
+                                    "При удалении пропадут только запись и её связи, файлы останутся на месте."
+                                }
                             })),
-                    );
-                }
-                let empty = chips_empty;
-                detail = detail.child(
-                    div()
-                        .border_t_1()
-                        .border_color(paint(LINE))
-                        .mt(px(6.0))
-                        .pt(px(18.0))
-                        .child(heading)
-                        .map(|view| {
-                            if empty {
-                                view.child(div().text_color(paint(MUTED)).child(
-                                    nexa_util::i18n::text("В этом копирайте пока нет персонажей."),
-                                ))
-                            } else {
-                                view.child(chips)
-                            }
-                        }),
-                );
-            }
-            if !editor.deleting {
-                detail = detail.child(div().flex_1()).child(
+                    )
+                    .child(
                     controls::button("dictionary-delete", "")
                         .w_full()
                         .justify_center()
@@ -1275,9 +1301,8 @@ impl Gallery {
         };
         let repeated = (category == Category::Character).then(|| {
             controls::chip("dictionary-repeated", editor.repeated)
-                .child(nexa_util::i18n::text(
-                    "Одинаковые имена в разных произведениях",
-                ))
+                .h(px(26.0))
+                .child(nexa_util::i18n::text("Одинаковые имена"))
                 .child(editor.catalog.repeated().len().to_string())
                 .on_click(cx.listener(|this, _, window, cx| {
                     if this.taxonomy.busy || this.taxonomy.loading {
@@ -1288,7 +1313,7 @@ impl Gallery {
                 }))
         });
         let search = field_surface("dictionary-search-field", &editor.search, cx)
-            .w(px(280.0))
+            .w(px(266.0))
             .child(
                 field_input(&editor.search)
                     .disabled(busy)
@@ -1345,9 +1370,9 @@ impl Gallery {
                     .child(controls::page_panel().flex_1().child(list_head).child(rows))
                     .child(
                         controls::page_panel()
-                            .w(px(360.0))
+                            .w(px(362.0))
                             .flex_shrink_0()
-                            .child(detail.border_l_0()),
+                            .child(detail.border_l_0().flex_1()),
                     ),
             )
             .when(!self.native_catalog, |view| {
@@ -1367,8 +1392,8 @@ impl Gallery {
 /// Deletion copy from TagsPanel.vue, followed by "Files on disk stay unchanged."
 /// Icon color of a dictionary category.
 const LINKED_PREVIEWS: usize = 6;
-const LINKED_TILE_WIDTH: f32 = 88.0;
-const LINKED_TILE_HEIGHT: f32 = 64.0;
+/// Three 4:3 tiles fill the 328 px content width of the detail panel.
+const LINKED_TILE_HEIGHT: f32 = 78.0;
 const MERGE_CANDIDATES: usize = 30;
 
 /// Whether `source` may be merged into `candidate`: characters only inside one copyright.
@@ -1379,15 +1404,6 @@ fn merge_allowed(
     source.category == candidate.category
         && source.id != candidate.id
         && (source.category != Category::Character || source.copyright == candidate.copyright)
-}
-
-fn category_color(category: Category) -> Role {
-    match category {
-        Category::Copyright => Role::CopyrightText,
-        Category::Artist => Role::Info,
-        Category::Character => Role::CharacterText,
-        Category::Tag => Role::Accent,
-    }
 }
 
 fn delete_notice(category: Category, count: usize) -> String {

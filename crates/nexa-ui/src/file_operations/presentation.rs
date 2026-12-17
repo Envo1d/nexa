@@ -600,6 +600,13 @@ impl Gallery {
             .rounded(px(nexa_appearance::radius::MD))
             .overflow_hidden()
             .bg(paint(Role::SurfaceAlt))
+            .when(!self.show_previews, |view| {
+                view.child(crate::collection::placeholder::fill(
+                    &entry.path,
+                    entry.video,
+                    32.0,
+                ))
+            })
             .when_some(self.replacement_preview(entry), |view, preview| {
                 view.child(
                     gpui::img(preview)

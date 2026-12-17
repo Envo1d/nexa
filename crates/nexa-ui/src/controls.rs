@@ -187,7 +187,10 @@ pub(crate) fn page() -> Div {
         .min_h_0()
         .flex()
         .flex_col()
-        .px(px(16.0))
+        // The shell already pads the workspace by 8px (and spaces it 2px from
+        // the sidebar), which leaves the board's 16px page margin.
+        .pl(px(6.0))
+        .pr(px(8.0))
         .pt(px(4.0))
-        .pb(px(16.0))
+        .pb(px(8.0))
 }
