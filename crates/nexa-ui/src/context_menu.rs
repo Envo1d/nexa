@@ -298,6 +298,7 @@ impl Gallery {
             || self.health_open
             || self.taxonomy_open
             || self.duplicates_open
+            || self.large_files_open
             || self.details_open;
         if busy || foreign || covered || index >= self.entries.len() {
             return false;

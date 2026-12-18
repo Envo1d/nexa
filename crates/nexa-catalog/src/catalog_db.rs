@@ -23,6 +23,12 @@ use crate::{
 use nexa_platform::config::{Config, Mode, Paths};
 use nexa_util::naming;
 
+mod large_files;
+
+pub use large_files::{
+    LARGE_FILE_LIMIT, LargeFile, LargeFiles, accept_large_files, large_files, restore_large_files,
+};
+
 /// Reference `get_library_files` page size.
 pub const PAGE_SIZE: usize = 500;
 

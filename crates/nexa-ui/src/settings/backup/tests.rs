@@ -17,6 +17,7 @@ fn migrate(connection: &Connection) {
         include_str!("../../../../nexa-catalog/migrations/0008_metadata_presets.sql"),
         include_str!("../../../../nexa-catalog/migrations/0009_duplicate_rejections.sql"),
         include_str!("../../../../nexa-catalog/migrations/0010_duplicate_cache.sql"),
+        include_str!("../../../../nexa-catalog/migrations/0011_large_file_acceptances.sql"),
     ] {
         connection.execute_batch(migration).unwrap();
     }
@@ -24,7 +25,7 @@ fn migrate(connection: &Connection) {
     connection
         .execute_batch(
             "CREATE TABLE IF NOT EXISTS _sqlx_migrations(version INTEGER PRIMARY KEY, success INTEGER);
-             INSERT OR REPLACE INTO _sqlx_migrations VALUES(10, 1);",
+             INSERT OR REPLACE INTO _sqlx_migrations VALUES(11, 1);",
         )
         .unwrap();
 }
@@ -190,6 +191,46 @@ fn invalid_links_roll_back_the_entire_catalog() {
 
     assert!(restore(&paths, &config, &preview).is_err());
     assert_eq!(original.tables, capture(&paths).unwrap().tables);
+}
+
+fn accept_clip(paths: &Paths) {
+    Connection::open(&paths.database)
+        .unwrap()
+        .execute_batch("INSERT INTO large_file_acceptances VALUES(9007199254740993,5,NULL,1);")
+        .unwrap();
+}
+
+#[test]
+fn a_backup_restores_accepted_large_files() {
+    let (directory, paths, config, _root) = fixture();
+    accept_clip(&paths);
+    let original = capture(&paths).unwrap();
+    assert_eq!(original.schema, 11);
+    let backup = directory.path().join("catalog.json");
+    export(&paths, &backup, false).unwrap();
+    Connection::open(&paths.database)
+        .unwrap()
+        .execute("DELETE FROM large_file_acceptances", [])
+        .unwrap();
+
+    restore(&paths, &config, &inspect(backup).unwrap()).unwrap();
+
+    assert_eq!(original.tables, capture(&paths).unwrap().tables);
+}
+
+#[test]
+fn a_schema_ten_backup_is_rejected() {
+    let (directory, paths, _config, _root) = fixture();
+    let mut older = capture(&paths).unwrap();
+    older.schema = 10;
+    older.tables.remove("large_file_acceptances");
+    let backup = directory.path().join("schema-10.json");
+    std::fs::write(&backup, serde_json::to_vec(&older).unwrap()).unwrap();
+
+    assert_eq!(
+        inspect(backup).err().as_deref(),
+        Some("Unsupported catalog backup format or database version.")
+    );
 }
 
 #[test]

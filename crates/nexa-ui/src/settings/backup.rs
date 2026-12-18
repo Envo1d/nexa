@@ -29,7 +29,11 @@ const TABLES: &[&str] = &[
     "metadata_presets",
     "media_replacements",
     "duplicate_rejections",
+    "large_file_acceptances",
 ];
+
+/// The only catalog schema whose backups can be restored.
+const SCHEMA: i64 = 11;
 
 const MAX_BYTES: u64 = 256 * 1024 * 1024;
 const FORMAT: &str = "nexa-catalog-backup";
@@ -56,7 +60,7 @@ pub(super) struct Preview {
 
 impl Snapshot {
     fn validate(&self) -> Result<(), String> {
-        if self.format != FORMAT || self.version != 1 || self.schema != 10 {
+        if self.format != FORMAT || self.version != 1 || self.schema != SCHEMA {
             return Err("Unsupported catalog backup format or database version.".into());
         }
 

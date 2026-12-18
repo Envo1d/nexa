@@ -153,7 +153,8 @@ impl Gallery {
             return;
         }
 
-        let other_view = self.taxonomy_open || self.health_open || self.duplicates_open;
+        let other_view =
+            self.taxonomy_open || self.health_open || self.duplicates_open || self.large_files_open;
         let current = if other_view {
             None
         } else if self.stage {
@@ -190,6 +191,7 @@ impl Gallery {
         }
         self.settings_open = false;
         self.duplicates_open = false;
+        self.large_files_open = false;
         self.taxonomy_open = false;
         self.health_open = false;
         if self.stage == stage {
@@ -303,6 +305,7 @@ impl Gallery {
         }
         self.library_totals = snapshot.library_totals;
         self.refresh_health_count(cx);
+        self.refresh_large_files(cx);
         self.library_error = None;
         self.library_generation = self.library_generation.wrapping_add(1);
         self.library_loading = false;

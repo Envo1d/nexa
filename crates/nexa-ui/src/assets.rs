@@ -50,6 +50,7 @@ const ICONS: &[(&str, &[u8])] = &[
     icon!("folder"),
     icon!("folder-input"),
     icon!("git-branch"),
+    icon!("hard-drive"),
     icon!("heart"),
     icon!("image"),
     icon!("inbox"),

@@ -80,6 +80,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0010_duplicate_cache.sql",
         include_str!("../migrations/0010_duplicate_cache.sql"),
     ),
+    (
+        "0011_large_file_acceptances.sql",
+        include_str!("../migrations/0011_large_file_acceptances.sql"),
+    ),
 ];
 
 #[derive(Debug, thiserror::Error)]

@@ -19,6 +19,7 @@ const CONFIG_FILE: &str = "settings.json";
 const WINDOW_STATE_FILE: &str = "window-state.json";
 const PLAYER_PREFS_FILE: &str = "player.json";
 const FFMPEG_PREFS_FILE: &str = "ffmpeg.json";
+const LARGE_FILES_PREFS_FILE: &str = "large-files.json";
 const TRACK_MEMORY_FILE: &str = "player-tracks.json";
 const PROJECT_QUALIFIER: &str = "com";
 const PROJECT_ORGANIZATION: &str = "Envo1d";
@@ -310,6 +311,73 @@ pub struct FfmpegPrefs {
     pub offered: bool,
 }
 
+/// Size thresholds of the Large files screen, in megabytes.
+///
+/// Kept beside the settings for the same reason as [`PlayerPrefs`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LargeFilePrefs {
+    /// Videos of at least this size are listed.
+    pub video_mb: u64,
+    /// Photos and GIF files of at least this size are listed.
+    pub photo_mb: u64,
+}
+
+impl Default for LargeFilePrefs {
+    fn default() -> Self {
+        Self {
+            video_mb: Self::DEFAULT_VIDEO_MB,
+            photo_mb: Self::DEFAULT_PHOTO_MB,
+        }
+    }
+}
+
+impl LargeFilePrefs {
+    pub const DEFAULT_VIDEO_MB: u64 = 500;
+    pub const DEFAULT_PHOTO_MB: u64 = 15;
+    /// Thresholds offered by the video selector. Debug builds also offer zero,
+    /// which lists every file of a known size, for testing.
+    pub const VIDEO_CHOICES_MB: &[u64] = if cfg!(debug_assertions) {
+        &[0, 100, 250, 500, 1024, 2048, 5120]
+    } else {
+        &[100, 250, 500, 1024, 2048, 5120]
+    };
+    /// Thresholds offered by the photo selector; zero as for videos.
+    pub const PHOTO_CHOICES_MB: &[u64] = if cfg!(debug_assertions) {
+        &[0, 5, 10, 15, 25, 50, 100]
+    } else {
+        &[5, 10, 15, 25, 50, 100]
+    };
+    /// Hand-edited values outside this range are replaced by the defaults.
+    const LIMIT_MB: std::ops::RangeInclusive<u64> =
+        (if cfg!(debug_assertions) { 0 } else { 1 })..=1_048_576;
+
+    pub fn video_bytes(self) -> u64 {
+        self.video_mb * 1024 * 1024
+    }
+
+    pub fn photo_bytes(self) -> u64 {
+        self.photo_mb * 1024 * 1024
+    }
+
+    fn sanitized(self) -> Self {
+        let defaults = Self::default();
+
+        Self {
+            video_mb: if Self::LIMIT_MB.contains(&self.video_mb) {
+                self.video_mb
+            } else {
+                defaults.video_mb
+            },
+            photo_mb: if Self::LIMIT_MB.contains(&self.photo_mb) {
+                self.photo_mb
+            } else {
+                defaults.photo_mb
+            },
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Paths {
     pub config: PathBuf,
@@ -355,6 +423,11 @@ impl Paths {
         self.config.with_file_name(FFMPEG_PREFS_FILE)
     }
 
+    /// The Large files thresholds live beside the mode-scoped settings file.
+    pub fn large_files_prefs(&self) -> PathBuf {
+        self.config.with_file_name(LARGE_FILES_PREFS_FILE)
+    }
+
     /// The mode-scoped folder that holds the database, logs and optional
     /// downloaded components such as the FFmpeg decoder.
     pub fn data_root(&self) -> PathBuf {
@@ -379,6 +452,7 @@ pub struct Store {
     config: Config,
     player: PlayerPrefs,
     ffmpeg: FfmpegPrefs,
+    large_files: LargeFilePrefs,
     tracks: TrackMemory,
     persistent: bool,
 }
@@ -406,6 +480,7 @@ impl Store {
             config: Config::default(),
             player: PlayerPrefs::default(),
             ffmpeg: FfmpegPrefs::default(),
+            large_files: LargeFilePrefs::default(),
             tracks: TrackMemory::default(),
             persistent: false,
         }
@@ -441,6 +516,7 @@ impl Store {
 
         let player = Self::read_player_prefs(&paths.player_prefs());
         let ffmpeg = Self::read_ffmpeg_prefs(&paths.ffmpeg_prefs());
+        let large_files = Self::read_large_files_prefs(&paths.large_files_prefs());
         let tracks = Self::read_track_memory(&paths.track_memory());
 
         Self {
@@ -448,6 +524,7 @@ impl Store {
             config,
             player,
             ffmpeg,
+            large_files,
             tracks,
             persistent: true,
         }
@@ -486,6 +563,25 @@ impl Store {
             Err(error) => {
                 tracing::warn!(reason = %error, "Track memory could not be read; defaults used");
                 TrackMemory::default()
+            }
+        }
+    }
+
+    /// A missing or invalid file yields the default thresholds.
+    fn read_large_files_prefs(path: &Path) -> LargeFilePrefs {
+        match fs::read(path) {
+            Ok(bytes) => serde_json::from_slice::<LargeFilePrefs>(&bytes)
+                .map(LargeFilePrefs::sanitized)
+                .unwrap_or_else(|error| {
+                    tracing::warn!(reason = %error, "Invalid Large files preferences ignored; defaults used");
+                    LargeFilePrefs::default()
+                }),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                LargeFilePrefs::default()
+            }
+            Err(error) => {
+                tracing::warn!(reason = %error, "Large files preferences could not be read; defaults used");
+                LargeFilePrefs::default()
             }
         }
     }
@@ -646,6 +742,45 @@ impl Store {
         Ok(())
     }
 
+    pub fn large_files_prefs(&self) -> LargeFilePrefs {
+        self.large_files
+    }
+
+    /// Remembers the Large files thresholds; a `--demo` session keeps them in memory only.
+    #[tracing::instrument(skip_all, fields(config_path = %self.paths.large_files_prefs().display()), err)]
+    pub fn save_large_files_prefs(&mut self, prefs: LargeFilePrefs) -> ConfigResult<()> {
+        let prefs = prefs.sanitized();
+        if prefs == self.large_files {
+            return Ok(());
+        }
+
+        if self.persistent {
+            let path = self.paths.large_files_prefs();
+            let parent = path
+                .parent()
+                .ok_or("Invalid Large files preferences path")?;
+            fs::create_dir_all(parent)
+                .map_err(|error| format!("Cannot create config directory: {error}"))?;
+
+            let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|error| {
+                format!("Cannot create temporary Large files preferences: {error}")
+            })?;
+            let json = serde_json::to_vec_pretty(&prefs).map_err(|error| error.to_string())?;
+            file.write_all(&json)
+                .map_err(|error| format!("Cannot write Large files preferences: {error}"))?;
+            file.persist(&path)
+                .map_err(|error| format!("Cannot commit Large files preferences: {error}"))?;
+        }
+        self.large_files = prefs;
+
+        tracing::debug!(
+            persistent = self.persistent,
+            "Large files preferences saved"
+        );
+
+        Ok(())
+    }
+
     pub fn paths(&self) -> &Paths {
         &self.paths
     }
@@ -720,9 +855,9 @@ mod tests {
     use directories::ProjectDirs;
 
     use super::{
-        Config, FfmpegPrefs, Locale, Mode, PROJECT_APPLICATION, PROJECT_ORGANIZATION,
-        PROJECT_QUALIFIER, Paths, PlayerPrefs, Store, SubtitleBackdrop, SubtitleLook,
-        SubtitlePosition, SubtitleSize, Theme, TrackMemory,
+        Config, FfmpegPrefs, LargeFilePrefs, Locale, Mode, PROJECT_APPLICATION,
+        PROJECT_ORGANIZATION, PROJECT_QUALIFIER, Paths, PlayerPrefs, Store, SubtitleBackdrop,
+        SubtitleLook, SubtitlePosition, SubtitleSize, Theme, TrackMemory,
     };
 
     fn paths(directory: &std::path::Path) -> Paths {
@@ -915,6 +1050,39 @@ mod tests {
         std::fs::write(paths.ffmpeg_prefs(), b"not json").unwrap();
 
         assert_eq!(Store::load_at(paths).ffmpeg_prefs(), FfmpegPrefs::default());
+    }
+
+    #[test]
+    fn large_files_thresholds_persist_and_invalid_values_fall_back() {
+        let directory = tempfile::tempdir().unwrap();
+        let paths = paths(directory.path());
+
+        let mut store = Store::load_at(paths.clone());
+        assert_eq!(store.large_files_prefs(), LargeFilePrefs::default());
+        store
+            .save_large_files_prefs(LargeFilePrefs {
+                video_mb: 1024,
+                photo_mb: 25,
+            })
+            .unwrap();
+        let reloaded = Store::load_at(paths.clone()).large_files_prefs();
+        assert_eq!((reloaded.video_mb, reloaded.photo_mb), (1024, 25));
+        assert_eq!(reloaded.video_bytes(), 1024 * 1024 * 1024);
+
+        std::fs::write(
+            paths.large_files_prefs(),
+            br#"{"videoMb":2000000,"photoMb":10}"#,
+        )
+        .unwrap();
+        let repaired = Store::load_at(paths.clone()).large_files_prefs();
+        assert_eq!(repaired.video_mb, LargeFilePrefs::DEFAULT_VIDEO_MB);
+        assert_eq!(repaired.photo_mb, 10);
+
+        std::fs::write(paths.large_files_prefs(), b"not json").unwrap();
+        assert_eq!(
+            Store::load_at(paths).large_files_prefs(),
+            LargeFilePrefs::default()
+        );
     }
 
     #[test]

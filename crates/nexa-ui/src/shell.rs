@@ -135,6 +135,7 @@ impl Gallery {
             || self.health_open
             || self.settings_open
             || self.duplicates_open
+            || self.large_files_open
             || self.first_run());
         let sidebar = super::layout::sidebar_width(f32::from(window.viewport_size().width));
 
@@ -251,8 +252,11 @@ impl Gallery {
             return self.settings_navigation(window, cx);
         }
 
-        let other_view =
-            self.taxonomy_open || self.health_open || self.settings_open || self.duplicates_open;
+        let other_view = self.taxonomy_open
+            || self.health_open
+            || self.settings_open
+            || self.duplicates_open
+            || self.large_files_open;
         let library = !other_view && !self.stage;
         let [library_count, favorite_count] = self.library_nav_counts();
         // The first-run board shows the sidebar without counters.
@@ -338,6 +342,16 @@ impl Gallery {
                     None,
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.open_duplicates(window, cx))),
+            )
+            .child(
+                navigation_button(
+                    "large-files-nav",
+                    nexa_util::i18n::text("Большие файлы"),
+                    "hard-drive",
+                    self.large_files_open,
+                    Some(self.large_files_count()).filter(|&count| count > 0),
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.open_large_files(window, cx))),
             )
             .child(
                 div()

@@ -213,6 +213,7 @@ impl Gallery {
         let covered = self.settings_open
             || self.settings.workflow.modal
             || self.duplicates_open
+            || self.large_files_open
             || self.health_open
             || self.taxonomy_open
             || self.distribution.is_some()

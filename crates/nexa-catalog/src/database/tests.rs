@@ -58,6 +58,9 @@ const SQLX_HISTORY: [(i64, &str, &str); 10] = [
     ),
 ];
 
+/// Migrations added after the previous app; SQLx never recorded them.
+const NATIVE_MIGRATIONS: usize = 1;
+
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
@@ -106,7 +109,11 @@ fn database() -> (tempfile::TempDir, std::path::PathBuf) {
 fn embedded_migrations_match_sqlx_descriptions_and_checksums() {
     let embedded = migrations();
 
-    assert_eq!(embedded.len(), SQLX_HISTORY.len());
+    assert_eq!(embedded.len(), SQLX_HISTORY.len() + NATIVE_MIGRATIONS);
+    let native = &embedded[SQLX_HISTORY.len()];
+    assert_eq!(native.version, 11);
+    assert_eq!(native.description, "large file acceptances");
+    assert!(!native.sql.contains('\r'));
     for (migration, (version, description, expected)) in embedded.iter().zip(SQLX_HISTORY) {
         assert_eq!(migration.version, version);
         assert_eq!(migration.description, description);
@@ -122,20 +129,20 @@ fn creates_a_fresh_catalog_with_sqlx_history_rows() {
     let prepared = prepare(&path).unwrap();
 
     assert!(prepared.created);
-    assert_eq!(prepared.applied, 10);
-    assert_eq!(prepared.schema_version, 10);
+    assert_eq!(prepared.applied, 11);
+    assert_eq!(prepared.schema_version, 11);
 
     let connection = Connection::open(&path).unwrap();
     let rows = history(&connection);
 
-    assert_eq!(rows.len(), 10);
+    assert_eq!(rows.len(), 11);
     for (row, (version, description, expected)) in rows.iter().zip(SQLX_HISTORY) {
         assert_eq!((row.0, row.1.as_str(), row.2), (version, description, true));
         assert_eq!(row.3, expected);
         assert!(row.4 > 0, "execution time is recorded after the commit");
     }
-    // Sixteen application tables plus the SQLx history, as the sqlx run reported.
-    assert_eq!(application_tables(&connection), 17);
+    // Seventeen application tables plus the SQLx history.
+    assert_eq!(application_tables(&connection), 18);
 
     let journal: String = connection
         .query_row("PRAGMA journal_mode", [], |row| row.get(0))
@@ -152,8 +159,8 @@ fn reopening_is_idempotent() {
 
     assert!(!reopened.created);
     assert_eq!(reopened.applied, 0);
-    assert_eq!(reopened.schema_version, 10);
-    assert_eq!(history(&Connection::open(&path).unwrap()).len(), 10);
+    assert_eq!(reopened.schema_version, 11);
+    assert_eq!(history(&Connection::open(&path).unwrap()).len(), 11);
 }
 
 #[test]
@@ -174,14 +181,14 @@ fn upgrades_a_partially_migrated_catalog_and_keeps_its_data() {
 
     let prepared = prepare(&path).unwrap();
 
-    assert_eq!(prepared.applied, 3);
-    assert_eq!(prepared.schema_version, 10);
+    assert_eq!(prepared.applied, 4);
+    assert_eq!(prepared.schema_version, 11);
     let connection = Connection::open(&path).unwrap();
     let tag: String = connection
         .query_row("SELECT name FROM tags", [], |row| row.get(0))
         .unwrap();
     assert_eq!(tag, "Nature");
-    assert_eq!(history(&connection).len(), 10);
+    assert_eq!(history(&connection).len(), 11);
 }
 
 #[test]
@@ -222,7 +229,7 @@ fn refuses_a_catalog_from_a_newer_version() {
         .execute(
             concat!(
                 "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) ",
-                "VALUES (11, 'future', TRUE, ?1, 1)"
+                "VALUES (12, 'future', TRUE, ?1, 1)"
             ),
             params![checksum("future")],
         )
@@ -231,7 +238,7 @@ fn refuses_a_catalog_from_a_newer_version() {
     let error = prepare(&path).unwrap_err();
 
     assert!(
-        matches!(error, DatabaseError::VersionMissing(11)),
+        matches!(error, DatabaseError::VersionMissing(12)),
         "{error}"
     );
 }
@@ -320,7 +327,7 @@ fn a_failing_migration_rolls_back_its_schema_and_history() {
     prepare(&path).unwrap();
     let mut embedded = migrations();
     embedded.push(Migration {
-        version: 11,
+        version: 12,
         description: "broken".into(),
         sql: "CREATE TABLE half_done (id INTEGER); SELECT * FROM missing_table;".into(),
         checksum: checksum("broken"),
@@ -329,8 +336,8 @@ fn a_failing_migration_rolls_back_its_schema_and_history() {
 
     let error = migrate(&mut connection, &embedded, false).unwrap_err();
 
-    assert!(matches!(error, DatabaseError::Execute(_, 11)), "{error}");
-    assert_eq!(history(&connection).len(), 10);
+    assert!(matches!(error, DatabaseError::Execute(_, 12)), "{error}");
+    assert_eq!(history(&connection).len(), 11);
     let leftover: i64 = connection
         .query_row(
             "SELECT count(*) FROM sqlite_schema WHERE name = 'half_done'",

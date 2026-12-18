@@ -288,6 +288,7 @@ fn native_fixture(database: &std::path::Path) {
         include_str!("../../../nexa-catalog/migrations/0008_metadata_presets.sql"),
         include_str!("../../../nexa-catalog/migrations/0009_duplicate_rejections.sql"),
         include_str!("../../../nexa-catalog/migrations/0010_duplicate_cache.sql"),
+        include_str!("../../../nexa-catalog/migrations/0011_large_file_acceptances.sql"),
     ] {
         connection.execute_batch(migration).unwrap();
     }

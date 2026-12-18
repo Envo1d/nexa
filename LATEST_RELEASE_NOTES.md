@@ -24,4 +24,6 @@ Dictionaries now match the new design, and turning Previews off now hides previe
 
 ## Notes
 
-- Installed copies update through the usual signed update. Settings, the catalog and your data carry over unchanged.
+- Installed copies update through the usual signed update. Settings and your data carry over; the catalog is upgraded on first start.
+- **Warning:** catalog backups made by earlier versions cannot be restored in this version. Export a new backup after updating.
+- **Warning:** earlier versions cannot open the catalog after this upgrade.

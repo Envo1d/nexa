@@ -28,6 +28,7 @@ mod ffmpeg;
 mod file_operations;
 mod filters;
 mod health;
+mod large_files;
 mod layout;
 mod library;
 mod metadata_options;
@@ -127,6 +128,8 @@ pub struct Gallery {
     distribution: Option<distribution::Wizard>,
     duplicates_open: bool,
     duplicates: duplicates::Duplicates,
+    large_files_open: bool,
+    large_files: large_files::LargeFilesView,
     settings_open: bool,
     settings: settings::Settings,
     health_open: bool,
@@ -417,6 +420,8 @@ impl Gallery {
             distribution: None,
             duplicates_open: false,
             duplicates: duplicates::Duplicates::new(demo_catalog),
+            large_files_open: false,
+            large_files: large_files::LargeFilesView::new(cx),
             settings_open: false,
             settings: settings::Settings::new(window, cx, store, cache),
             health_open: false,
@@ -504,6 +509,7 @@ impl Gallery {
             _search_subscription: subscription,
         };
         gallery.refresh_health_count(cx);
+        gallery.refresh_large_files(cx);
 
         gallery
     }
@@ -845,6 +851,7 @@ impl Render for Gallery {
                 if this.health_open
                     || this.settings_open
                     || this.duplicates_open
+                    || this.large_files_open
                     || this.distribution.is_some()
                     || this.file_operation.is_some()
                 {
@@ -892,6 +899,7 @@ impl Render for Gallery {
                 let nothing_else_open = !this.details_open
                     && !this.filters_popover
                     && !this.duplicates_open
+                    && !this.large_files_open
                     && !this.taxonomy_open
                     && !this.health_open
                     && !this.settings_open;
@@ -945,6 +953,9 @@ impl Render for Gallery {
                     .when(self.duplicates_open, |view| {
                         view.child(self.duplicates_workspace(window, cx))
                     })
+                    .when(self.large_files_open, |view| {
+                        view.child(self.large_files_workspace(cx))
+                    })
                     .when(self.settings_open, |view| {
                         view.child(self.settings_workspace(window, cx))
                     })
@@ -958,7 +969,8 @@ impl Render for Gallery {
                         !self.settings_open
                             && !self.health_open
                             && !self.taxonomy_open
-                            && !self.duplicates_open,
+                            && !self.duplicates_open
+                            && !self.large_files_open,
                         |view| {
                             view.child(
                                 div()
