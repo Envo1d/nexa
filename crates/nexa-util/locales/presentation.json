@@ -1254,5 +1254,17 @@
   "Выберите запись, в которую объединить «{source}».": "Choose the entry to merge “{source}” into.",
   "Найдено: {count}": "Found: {count}",
   "При удалении файлы вернутся во входящие для перераспределения.": "Deleting returns the files to Incoming for redistribution.",
-  "При удалении пропадут только запись и её связи, файлы останутся на месте.": "Deleting removes only the entry and its links; the files stay in place."
+  "При удалении пропадут только запись и её связи, файлы останутся на месте.": "Deleting removes only the entry and its links; the files stay in place.",
+  "Упорядочить по дате": "Order by date",
+  "Упорядочить по дате…": "Order by date…",
+  "Дата": "Date",
+  "Изменения": "Modified",
+  "Создания": "Created",
+  "Применить порядок": "Apply order",
+  "на месте": "in place",
+  "Загрузка групп…": "Loading groups…",
+  "Номера уже идут по дате": "Numbers already follow the dates",
+  "Выберите не менее двух файлов библиотеки.": "Select at least two Library files.",
+  "Меняются только номера выбранных файлов, остальные остаются на своих местах. Файлы переименуются, если включена синхронизация с диском.": "Only the numbers of the selected files change; the other files keep theirs. Files are renamed when disk synchronization is on.",
+  "Среди выбранных файлов нет двух из одной группы имён. Выберите несколько файлов с одним автором, произведением и персонажами.": "No two selected files share a naming group. Select several files with the same author, copyright and characters."
 }

@@ -10,6 +10,7 @@ use gpui_component::input::InputState;
 use super::Gallery;
 use nexa_catalog::catalog::Entry;
 
+mod date_order;
 mod native;
 mod presentation;
 
@@ -20,6 +21,7 @@ pub(super) enum Action {
     Delete,
     Replace,
     Order,
+    OrderByDate,
 }
 
 #[derive(Clone)]
@@ -93,6 +95,7 @@ pub(super) struct Draft {
     dragging: Option<usize>,
     candidate_limit: usize,
     native_order: Option<NativeOrder>,
+    date_order: Option<date_order::DateOrderState>,
 }
 
 impl Draft {
@@ -157,13 +160,25 @@ impl Gallery {
         if self.file_action_busy || self.file_operation.is_some() || self.loading {
             return;
         }
-        let indices = if action == Action::Delete {
+        let indices = if matches!(action, Action::Delete | Action::OrderByDate) {
             selection(index, &self.selection, self.entries.len())
         } else {
             vec![index]
         };
         if indices.is_empty() || indices.len() > 500 {
             self.toast_notice(nexa_util::i18n::text("Выберите от 1 до 500 файлов."));
+            cx.notify();
+            return;
+        }
+        let date_order_unavailable = action == Action::OrderByDate
+            && (indices.len() < 2
+                || !self.native_catalog
+                || self.stage
+                || indices.iter().any(|&i| self.entries[i].native_id.is_none()));
+        if date_order_unavailable {
+            self.toast_notice(nexa_util::i18n::text(
+                "Выберите не менее двух файлов библиотеки.",
+            ));
             cx.notify();
             return;
         }
@@ -193,7 +208,10 @@ impl Gallery {
             cx.notify();
             return;
         }
-        if matches!(action, Action::Delete | Action::Replace | Action::Order) {
+        if matches!(
+            action,
+            Action::Delete | Action::Replace | Action::Order | Action::OrderByDate
+        ) {
             if action == Action::Replace && (!self.stage || indices.len() != 1) {
                 return;
             }
@@ -273,7 +291,7 @@ impl Gallery {
                     .iter()
                     .map(|&i| self.entries[i].path.clone())
                     .collect(),
-                order: if native_order {
+                order: if native_order || action == Action::OrderByDate {
                     Vec::new()
                 } else {
                     indices.clone()
@@ -314,15 +332,17 @@ impl Gallery {
                     ids: Vec::new(),
                     files: Vec::new(),
                 }),
+                date_order: (action == Action::OrderByDate).then(date_order::DateOrderState::new),
             });
             focus.focus(window);
             tracing::info!(
                 ?action,
-                storage = if action == Action::Replace || native_order {
-                    "catalog_and_filesystem"
-                } else {
-                    "isolated_session"
-                },
+                storage =
+                    if action == Action::Replace || action == Action::OrderByDate || native_order {
+                        "catalog_and_filesystem"
+                    } else {
+                        "isolated_session"
+                    },
                 "File action draft opened"
             );
             if action == Action::Replace {
@@ -330,6 +350,9 @@ impl Gallery {
             }
             if native_order {
                 self.load_duplicate_order(cx);
+            }
+            if action == Action::OrderByDate {
+                self.load_date_order(cx);
             }
             cx.notify();
             return;
@@ -894,6 +917,10 @@ impl Gallery {
                         "Версия Main заменена в сессии. Оригиналы на диске сохранены.",
                     ),
                 );
+            }
+            Action::OrderByDate => {
+                self.save_date_order(window, cx);
+                return;
             }
             Action::Order if draft.native_order.is_some() => {
                 self.save_duplicate_order(window, cx);

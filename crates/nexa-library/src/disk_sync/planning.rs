@@ -20,6 +20,8 @@ pub(super) struct Target {
     pub(super) current_relative: String,
     pub(super) position: Option<i64>,
     pub(super) kind: String,
+    /// Artist, copyright and name base, for listing the group.
+    pub(super) label: String,
     incoming_position: Option<i64>,
 }
 
@@ -197,6 +199,19 @@ pub(super) fn grouped_targets(
                 } else {
                     None
                 };
+            let name_base = if !characters.is_empty() {
+                characters.join(", ")
+            } else if naming.video {
+                naming.title.unwrap_or(fallback).to_owned()
+            } else {
+                fallback.to_owned()
+            };
+            let parts = [
+                Some(row.artist.as_str()),
+                copyright.as_deref(),
+                Some(name_base.as_str()),
+            ];
+            let label = parts.into_iter().flatten().collect::<Vec<_>>().join(" · ");
             let target = Target {
                 id: row.id,
                 folder,
@@ -206,6 +221,7 @@ pub(super) fn grouped_targets(
                 current_relative: row.relative_path,
                 position,
                 kind: row.kind,
+                label,
                 incoming_position,
             };
 

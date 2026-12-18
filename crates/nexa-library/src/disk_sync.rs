@@ -18,8 +18,10 @@ use crate::indexing;
 use nexa_platform::config::{Config, Paths};
 use nexa_util::naming::name_key;
 
+mod date_order;
 mod planning;
 
+pub use date_order::{DateDirection, DateField, DateOrderFile, DateOrderGroup, date_order_groups};
 use planning::targets;
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -751,6 +753,13 @@ pub fn duplicate_order(paths: &Paths, config: &Config, id: i64) -> Result<OrderG
     Ok(OrderGroup { key, files })
 }
 
+/// One group's new index order, with the group state it was planned from.
+pub struct OrderUpdate {
+    pub key: String,
+    pub expected_ids: Vec<i64>,
+    pub ids: Vec<i64>,
+}
+
 /// Persists a new index order after checking that the group is unchanged.
 /// Returns whether the order differs from the loaded one.
 pub fn save_duplicate_order(
@@ -760,51 +769,90 @@ pub fn save_duplicate_order(
     expected_ids: &[i64],
     ids: &[i64],
 ) -> Result<bool, String> {
-    tracing::info!(files = ids.len(), "Duplicate order save started");
+    save_orders(
+        paths,
+        config,
+        &[OrderUpdate {
+            key: key.to_owned(),
+            expected_ids: expected_ids.to_vec(),
+            ids: ids.to_vec(),
+        }],
+    )
+}
+
+/// Persists new index orders for several groups in one transaction, after
+/// checking that every group is unchanged. Returns whether any order differs
+/// from the loaded one.
+pub fn save_orders(
+    paths: &Paths,
+    config: &Config,
+    updates: &[OrderUpdate],
+) -> Result<bool, String> {
+    tracing::info!(
+        groups = updates.len(),
+        files = updates.iter().map(|update| update.ids.len()).sum::<usize>(),
+        "Duplicate order save started"
+    );
     recover_catalog(paths)?;
 
     let root = order_root(config)?;
     let mut connection = nexa_catalog::catalog_db::open_write(paths)?;
-    let anchor = *expected_ids
-        .first()
-        .ok_or_else(|| nexa_util::i18n::text("Группа порядка файлов пуста").to_owned())?;
-    let (current_key, group) = find_order_group(&connection, &root, config, anchor)?;
-    let current: Vec<i64> = group.iter().map(|file| file.id).collect();
-    let members: HashSet<&i64> = ids.iter().collect();
+    let groups = planning::grouped_targets(&connection, &root, config)?;
+    let mut seen_keys = HashSet::new();
 
-    if current_key != key || current != expected_ids {
-        return Err(nexa_util::i18n::text(
-            "Группа изменилась. Перезагрузите её перед сохранением порядка.",
-        )
-        .to_owned());
-    }
+    for update in updates {
+        let anchor = *update
+            .expected_ids
+            .first()
+            .ok_or_else(|| nexa_util::i18n::text("Группа порядка файлов пуста").to_owned())?;
+        let (current_key, group) = groups
+            .iter()
+            .find(|(_, group)| group.iter().any(|file| file.id == anchor))
+            .ok_or_else(|| "File no longer belongs to a managed Library group".to_owned())?;
+        let current: Vec<i64> = group.iter().map(|file| file.id).collect();
+        let members: HashSet<&i64> = update.ids.iter().collect();
 
-    if ids.len() != current.len()
-        || members.len() != ids.len()
-        || !current.iter().all(|id| members.contains(id))
-    {
-        return Err(nexa_util::i18n::text(
-            "Порядок должен содержать каждый файл группы ровно один раз",
-        )
-        .to_owned());
+        if *current_key != update.key
+            || current != update.expected_ids
+            || !seen_keys.insert(update.key.as_str())
+        {
+            return Err(nexa_util::i18n::text(
+                "Группа изменилась. Перезагрузите её перед сохранением порядка.",
+            )
+            .to_owned());
+        }
+
+        if update.ids.len() != current.len()
+            || members.len() != update.ids.len()
+            || !current.iter().all(|id| members.contains(id))
+        {
+            return Err(nexa_util::i18n::text(
+                "Порядок должен содержать каждый файл группы ровно один раз",
+            )
+            .to_owned());
+        }
     }
 
     let transaction = connection
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|error| error.to_string())?;
 
-    for (position, id) in ids.iter().enumerate() {
-        transaction
-            .execute(
-                "UPDATE media SET naming_order_key=?,naming_order=?,updated_at=? WHERE id=?",
-                params![key, position as i64, now(), id],
-            )
-            .map_err(|error| error.to_string())?;
+    for update in updates {
+        for (position, id) in update.ids.iter().enumerate() {
+            transaction
+                .execute(
+                    "UPDATE media SET naming_order_key=?,naming_order=?,updated_at=? WHERE id=?",
+                    params![update.key, position as i64, now(), id],
+                )
+                .map_err(|error| error.to_string())?;
+        }
     }
 
     transaction.commit().map_err(|error| error.to_string())?;
 
-    let changed = expected_ids != ids;
+    let changed = updates
+        .iter()
+        .any(|update| update.expected_ids != update.ids);
     tracing::info!(order_changed = changed, "Duplicate order saved");
 
     Ok(changed)

@@ -34,6 +34,7 @@ impl Gallery {
             Action::Delete => (460.0, self.delete_content(cx)),
             Action::Replace if draft.main.is_some() => (760.0, self.replacement_confirmation(cx)),
             Action::Replace => (920.0, self.replacement_search(cx)),
+            Action::OrderByDate => (720.0, self.date_order_content(cx)),
             _ => (720.0, self.order_content(cx)),
         };
         let viewport = window.viewport_size();
@@ -1163,7 +1164,7 @@ fn dialog_head(title: &str, note: &str, cx: &mut Context<Gallery>) -> Div {
         .child(close_button(cx))
 }
 
-fn dialog_footer() -> Div {
+pub(super) fn dialog_footer() -> Div {
     div()
         .flex()
         .flex_shrink_0()
@@ -1175,12 +1176,12 @@ fn dialog_footer() -> Div {
         .border_color(paint(LINE))
 }
 
-fn close_button(cx: &mut Context<Gallery>) -> motion::MotionDiv {
+pub(super) fn close_button(cx: &mut Context<Gallery>) -> motion::MotionDiv {
     controls::icon_button("operation-close", "close", "Закрыть")
         .on_click(cx.listener(|this, _, window, cx| this.close_file_operation(window, cx)))
 }
 
-fn cancel_button(cx: &mut Context<Gallery>) -> motion::MotionDiv {
+pub(super) fn cancel_button(cx: &mut Context<Gallery>) -> motion::MotionDiv {
     operation_button("operation-cancel", nexa_util::i18n::text("Отмена"))
         .on_click(cx.listener(|this, _, window, cx| this.close_file_operation(window, cx)))
 }
@@ -1232,11 +1233,11 @@ fn order_arrow(
     }))
 }
 
-fn file_type_badge(entry: &nexa_catalog::catalog::Entry) -> Div {
+pub(super) fn file_type_badge(entry: &nexa_catalog::catalog::Entry) -> Div {
     extension_badge(&entry.extension)
 }
 
-fn extension_badge(extension: &str) -> Div {
+pub(super) fn extension_badge(extension: &str) -> Div {
     div()
         .absolute()
         .top(px(5.))

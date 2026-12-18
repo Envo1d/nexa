@@ -86,3 +86,17 @@ fn incoming_menu_has_no_edit_or_favorite_items() {
     assert!(!commands.iter().any(|c| matches!(c, Command::Metadata)));
     assert!(!commands.iter().any(|c| matches!(c, Command::Favorite)));
 }
+
+#[test]
+fn order_by_date_needs_several_library_files() {
+    let offered = |stage: bool, native: bool, count: usize| {
+        items(stage, native, count, CompareChoice::Hidden, false)
+            .into_iter()
+            .any(|item| matches!(item.command, Command::File(super::Action::OrderByDate)))
+    };
+
+    assert!(offered(false, true, 2));
+    assert!(!offered(false, true, 1));
+    assert!(!offered(false, false, 2));
+    assert!(!offered(true, true, 2));
+}

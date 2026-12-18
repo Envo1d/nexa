@@ -156,3 +156,70 @@ fn stale_revision_stops_before_moving() {
     assert!(source.exists());
     assert_eq!(media_path(&paths).1, "old.png");
 }
+
+fn date_file(
+    id: i64,
+    modified: Option<i64>,
+    created: Option<i64>,
+    selected: bool,
+) -> DateOrderFile {
+    DateOrderFile {
+        id,
+        filename: format!("{id}.png"),
+        kind: "image".into(),
+        modified,
+        created,
+        selected,
+    }
+}
+
+#[test]
+fn date_order_moves_only_selected_files_between_their_own_slots() {
+    let group = DateOrderGroup {
+        key: "group".into(),
+        label: "Artist".into(),
+        files: vec![
+            date_file(1, Some(40), None, true),
+            date_file(2, Some(10), None, false),
+            date_file(3, Some(30), None, true),
+            date_file(4, Some(20), None, false),
+            date_file(5, Some(10), None, true),
+        ],
+    };
+
+    assert_eq!(
+        group.plan(DateField::Modified, DateDirection::OldestFirst),
+        [5, 2, 3, 4, 1]
+    );
+    assert_eq!(
+        group.plan(DateField::Modified, DateDirection::NewestFirst),
+        [1, 2, 3, 4, 5]
+    );
+}
+
+#[test]
+fn date_order_uses_the_chosen_date_and_keeps_ties_and_missing_dates_stable() {
+    let group = DateOrderGroup {
+        key: "group".into(),
+        label: "Artist".into(),
+        files: vec![
+            date_file(1, Some(5), None, true),
+            date_file(2, Some(5), Some(9), true),
+            date_file(3, Some(1), Some(3), true),
+        ],
+    };
+
+    assert_eq!(
+        group.plan(DateField::Modified, DateDirection::OldestFirst),
+        [3, 1, 2]
+    );
+    // Created: file 1 has no date and goes last, in both directions.
+    assert_eq!(
+        group.plan(DateField::Created, DateDirection::OldestFirst),
+        [3, 2, 1]
+    );
+    assert_eq!(
+        group.plan(DateField::Created, DateDirection::NewestFirst),
+        [2, 3, 1]
+    );
+}

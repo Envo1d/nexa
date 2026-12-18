@@ -172,6 +172,13 @@ fn items(
                 "arrow-up-down",
                 Command::File(Action::Order),
             ));
+            if count > 1 {
+                items.push(item(
+                    "Упорядочить по дате…",
+                    "arrow-up-down",
+                    Command::File(Action::OrderByDate),
+                ));
+            }
         }
         let label = if favorite {
             "Убрать из избранного"

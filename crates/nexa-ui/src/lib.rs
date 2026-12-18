@@ -679,6 +679,19 @@ impl Gallery {
     }
 
     fn picture_with_corners(&self, index: usize, cover: bool, card_list: Option<bool>) -> Div {
+        self.picture_sized(index, cover, card_list, None)
+    }
+
+    /// `frame` gives the image a fixed layout size. GPUI puts the source aspect
+    /// ratio on the image element, so a percentage height alone can let it grow
+    /// past a small tile.
+    fn picture_sized(
+        &self,
+        index: usize,
+        cover: bool,
+        card_list: Option<bool>,
+        frame: Option<(f32, f32)>,
+    ) -> Div {
         let entry = &self.entries[index];
         let loaded = self.previews.get(&index).cloned();
         let thumbnail = if loaded.is_none() {
@@ -703,6 +716,9 @@ impl Gallery {
                 this.child(
                     img(entry.path.clone())
                         .size_full()
+                        .when_some(frame, |image, (width, height)| {
+                            image.w(px(width)).h(px(height))
+                        })
                         .when(card_list.is_none() && cover, |image| image.rounded(px(5.0)))
                         .when(card_list == Some(false), |image| image.rounded_t(px(7.0)))
                         .when(card_list == Some(true), |image| image.rounded_l(px(7.0)))
@@ -717,6 +733,9 @@ impl Gallery {
                 this.child(
                     img(preview)
                         .size_full()
+                        .when_some(frame, |image, (width, height)| {
+                            image.w(px(width)).h(px(height))
+                        })
                         .when(card_list.is_none() && cover, |image| image.rounded(px(5.0)))
                         .when(card_list == Some(false), |image| image.rounded_t(px(7.0)))
                         .when(card_list == Some(true), |image| image.rounded_l(px(7.0)))
