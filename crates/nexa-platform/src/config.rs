@@ -305,10 +305,12 @@ impl PlayerPrefs {
 ///
 /// Kept beside the settings for the same reason as [`PlayerPrefs`]. The offer
 /// is made once; the option stays available in Settings afterwards.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct FfmpegPrefs {
     pub offered: bool,
+    /// An `ffmpeg.exe` the user chose for compression.
+    pub encoder_path: Option<PathBuf>,
 }
 
 /// Size thresholds of the Large files screen, in megabytes.
@@ -711,7 +713,7 @@ impl Store {
     }
 
     pub fn ffmpeg_prefs(&self) -> FfmpegPrefs {
-        self.ffmpeg
+        self.ffmpeg.clone()
     }
 
     /// Remembers the FFmpeg offer state; a `--demo` session keeps it in memory only.
@@ -1037,7 +1039,10 @@ mod tests {
         let mut store = Store::load_at(paths.clone());
         assert!(!store.ffmpeg_prefs().offered);
         store
-            .save_ffmpeg_prefs(FfmpegPrefs { offered: true })
+            .save_ffmpeg_prefs(FfmpegPrefs {
+                offered: true,
+                ..FfmpegPrefs::default()
+            })
             .unwrap();
 
         assert!(Store::load_at(paths).ffmpeg_prefs().offered);

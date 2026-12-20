@@ -44,6 +44,7 @@ enum Command {
     Metadata,
     Distribute,
     Compare,
+    Compress,
     Details,
     Favorite,
 }
@@ -52,6 +53,16 @@ struct Item {
     label: String,
     icon: &'static str,
     command: Command,
+    /// Why the item cannot run now; it is drawn disabled.
+    blocked: Option<&'static str>,
+}
+
+/// What the Compress item of the menu will do.
+#[derive(Clone, Copy, PartialEq)]
+enum CompressChoice {
+    Hidden,
+    Ready,
+    Blocked(&'static str),
 }
 
 impl Item {
@@ -107,11 +118,13 @@ fn items(
     count: usize,
     compare: CompareChoice,
     favorite: bool,
+    compress: CompressChoice,
 ) -> Vec<Item> {
     let item = |label: &str, icon: &'static str, command: Command| Item {
         label: nexa_util::i18n::text(label).into(),
         icon,
         command,
+        blocked: None,
     };
 
     let mut items = vec![item(
@@ -152,6 +165,7 @@ fn items(
             label,
             icon: "staging",
             command: Command::Distribute,
+            blocked: None,
         });
         if native && count == 1 {
             items.push(item(
@@ -180,6 +194,13 @@ fn items(
                 ));
             }
         }
+        if compress != CompressChoice::Hidden {
+            let mut entry = item("Сжать видео…", "video", Command::Compress);
+            if let CompressChoice::Blocked(reason) = compress {
+                entry.blocked = Some(reason);
+            }
+            items.push(entry);
+        }
         let label = if favorite {
             "Убрать из избранного"
         } else {
@@ -200,6 +221,7 @@ fn items(
         },
         icon: "trash",
         command: Command::File(Action::Delete),
+        blocked: None,
     });
 
     items
@@ -226,6 +248,14 @@ impl Gallery {
             targets
                 .iter()
                 .all(|&index| self.entries.get(index).is_some_and(|entry| entry.favorite)),
+            match (
+                self.video_targets(&targets).is_empty(),
+                self.compression_hint(),
+            ) {
+                (true, _) => CompressChoice::Hidden,
+                (false, None) => CompressChoice::Ready,
+                (false, Some(reason)) => CompressChoice::Blocked(reason),
+            },
         )
     }
 
@@ -240,6 +270,16 @@ impl Gallery {
         } else {
             vec![index]
         }
+    }
+
+    /// Catalog ids of the videos among the targets.
+    fn video_targets(&self, targets: &[usize]) -> Vec<i64> {
+        targets
+            .iter()
+            .filter_map(|&index| self.entries.get(index))
+            .filter(|entry| entry.video)
+            .filter_map(|entry| entry.native_id)
+            .collect()
     }
 
     /// Opens the details window for one file.
@@ -259,6 +299,7 @@ impl Gallery {
             || self.distribution.is_some()
             || self.context_menu.is_some()
             || self.compare.is_some()
+            || self.compression_dialog_open()
             || self.viewer;
         let nothing_selected = self.selected.is_none() && self.selection.is_empty();
         if busy || (!self.details_open && nothing_selected) {
@@ -292,6 +333,7 @@ impl Gallery {
             || self.distribution.is_some()
             || self.context_menu.is_some()
             || self.compare.is_some()
+            || self.compression_dialog_open()
             || self.viewer;
         let foreign = self.stage && matches!(command, Command::Metadata | Command::Favorite);
         let covered = self.settings_open
@@ -464,6 +506,10 @@ impl Gallery {
             }
             Command::Compare => self.compare_files(index, window, cx),
             Command::Details => self.show_details(index, cx),
+            Command::Compress => {
+                let ids = self.video_targets(&self.command_targets(index));
+                self.open_compression(ids, window, cx);
+            }
             Command::Favorite => {
                 let targets = self.command_targets(index);
                 self.set_favorites(&targets, cx);
@@ -600,6 +646,14 @@ impl Gallery {
                                 .px(px(8.))
                                 .rounded(px(nexa_appearance::radius::SM))
                                 .cursor_pointer()
+                                .when_some(item.blocked, |row, reason| {
+                                    row.opacity(0.35)
+                                        .cursor_default()
+                                        .tooltip(move |window, cx| {
+                                            gpui_component::tooltip::Tooltip::new(reason)
+                                                .build(window, cx)
+                                        })
+                                })
                                 .text_size(px(nexa_appearance::text::SMALL))
                                 .line_height(px(16.))
                                 .text_color(paint(if destructive { Role::Danger } else { TEXT }))
@@ -626,7 +680,9 @@ impl Gallery {
                                     MouseButton::Left,
                                     cx.listener(move |this, _, window, cx| {
                                         cx.stop_propagation();
-                                        this.choose_context_command(item.command, window, cx);
+                                        if item.blocked.is_none() {
+                                            this.choose_context_command(item.command, window, cx);
+                                        }
                                     }),
                                 );
 

@@ -558,6 +558,14 @@ impl Gallery {
         let requested = self.settings.workflow.update_confirmation.clone();
         self.settings_close_modal(window, cx);
 
+        // Installing restarts Nexa, which would interrupt the encodes.
+        if self.compression_busy() {
+            self.toast_notice(nexa_util::i18n::text(
+                "Дождитесь окончания сжатия или отмените его, затем установите обновление.",
+            ));
+            return;
+        }
+
         let workflow = &mut self.settings.workflow;
         let Some(requested) = requested else {
             return;

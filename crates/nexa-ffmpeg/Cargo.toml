@@ -1,6 +1,6 @@
 [package]
 name = "nexa-ffmpeg"
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 publish.workspace = true
 
@@ -11,3 +11,6 @@ thiserror.workspace = true
 tracing.workspace = true
 ureq.workspace = true
 zip.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true

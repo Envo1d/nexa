@@ -478,7 +478,7 @@ impl Gallery {
         cx.notify();
     }
 
-    fn close_viewer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn close_viewer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.viewer_state.saving {
             return;
         }

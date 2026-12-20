@@ -41,6 +41,7 @@ pub(super) enum ToastAction {
     ManageCache,
     UndoDistribution,
     InstallFfmpeg,
+    ReviewCompression(i64),
 }
 
 impl ToastAction {
@@ -51,6 +52,7 @@ impl ToastAction {
             Self::ManageCache => nexa_util::i18n::text("Кэш"),
             Self::UndoDistribution => nexa_util::i18n::text("Отменить"),
             Self::InstallFfmpeg => nexa_util::i18n::text("Установить"),
+            Self::ReviewCompression(_) => nexa_util::i18n::text("Результат"),
         }
     }
 }
@@ -372,7 +374,12 @@ impl Gallery {
                                             this.undo_distribution(snapshot, cx);
                                         }
                                     }
-                                    ToastAction::InstallFfmpeg => this.ffmpeg_install(cx),
+                                    ToastAction::InstallFfmpeg => {
+                                        this.ffmpeg_install(window, cx);
+                                    }
+                                    ToastAction::ReviewCompression(id) => {
+                                        this.open_review(id, cx);
+                                    }
                                 }
                                 this.settle_distribution_undo(cx);
                                 cx.notify();

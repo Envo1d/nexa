@@ -17,6 +17,7 @@ mod assets;
 mod background;
 mod collection;
 mod compare;
+mod compression;
 mod context_menu;
 mod controls;
 mod details;
@@ -130,6 +131,7 @@ pub struct Gallery {
     duplicates: duplicates::Duplicates,
     large_files_open: bool,
     large_files: large_files::LargeFilesView,
+    compression: compression::State,
     settings_open: bool,
     settings: settings::Settings,
     health_open: bool,
@@ -270,11 +272,20 @@ impl Gallery {
                 cx.notify();
             });
         let gallery = cx.weak_entity();
-        window.on_window_should_close(cx, move |_, cx| {
-            let _ = gallery.update(cx, |this, cx| {
+        window.on_window_should_close(cx, move |window, cx| {
+            let close = gallery.update(cx, |this, cx| {
+                if !this.request_close(window, cx) {
+                    return false;
+                }
                 // Release the media entity before the native window is destroyed.
                 this.release_player(cx);
+                true
             });
+            if matches!(close, Ok(false)) {
+                // The question must be visible when closing from the taskbar.
+                window.activate_window();
+                return false;
+            }
             if cx.windows().len() == 1 {
                 // GPUI 0.2.2 otherwise destroys HWND in default WM_CLOSE before
                 // deferred activation/OLE/destructor work has finished with it.
@@ -422,6 +433,7 @@ impl Gallery {
             duplicates: duplicates::Duplicates::new(demo_catalog),
             large_files_open: false,
             large_files: large_files::LargeFilesView::new(cx),
+            compression: Default::default(),
             settings_open: false,
             settings: settings::Settings::new(window, cx, store, cache),
             health_open: false,
@@ -510,6 +522,8 @@ impl Gallery {
         };
         gallery.refresh_health_count(cx);
         gallery.refresh_large_files(cx);
+        gallery.recover_compression(cx);
+        gallery.describe_ffmpeg(cx);
 
         gallery
     }
@@ -854,6 +868,7 @@ impl Render for Gallery {
                     || this.large_files_open
                     || this.distribution.is_some()
                     || this.file_operation.is_some()
+                    || this.compression_dialog_open()
                 {
                     return;
                 }
@@ -875,6 +890,10 @@ impl Render for Gallery {
                 }
             }))
             .on_action(cx.listener(|this, _: &CloseDetails, window, cx| {
+                if this.compression_dialog_open() {
+                    this.close_compression(cx);
+                    return;
+                }
                 if this.compare.is_some() {
                     this.close_compare(window, cx);
                     return;
@@ -1043,6 +1062,15 @@ impl Render for Gallery {
             })
             .when(self.compare.is_some(), |view| {
                 view.child(self.compare_dialog(window, cx))
+            })
+            .when(self.compression.dialog_shown(), |view| {
+                view.child(self.compression_dialog(window, cx))
+            })
+            .when(self.compression.review_shown(), |view| {
+                view.child(self.compression_review(cx))
+            })
+            .when(self.compression.close_shown(), |view| {
+                view.child(self.compression_close_dialog(cx))
             })
             .when(self.context_menu.is_some(), |view| {
                 view.child(self.card_context_menu(window, cx))

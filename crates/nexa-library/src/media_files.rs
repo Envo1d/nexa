@@ -155,7 +155,7 @@ fn checked_action_path(root: &Path, relative: &str) -> Result<PathBuf, String> {
 }
 
 #[cfg(windows)]
-fn recycle_file(path: &Path) -> Result<(), String> {
+pub(crate) fn recycle_file(path: &Path) -> Result<(), String> {
     use std::os::windows::ffi::OsStrExt;
     use windows::{
         Win32::UI::Shell::{
@@ -192,6 +192,6 @@ fn recycle_file(path: &Path) -> Result<(), String> {
 }
 
 #[cfg(not(windows))]
-fn recycle_file(_path: &Path) -> Result<(), String> {
+pub(crate) fn recycle_file(_path: &Path) -> Result<(), String> {
     Err("File recycling is currently supported on Windows only".into())
 }

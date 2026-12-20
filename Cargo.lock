@@ -4217,7 +4217,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "nexa"
-version = "3.12.1"
+version = "3.13.0"
 dependencies = [
  "gpui",
  "gpui-component",
@@ -4259,19 +4259,20 @@ dependencies = [
 
 [[package]]
 name = "nexa-ffmpeg"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
  "ureq",
+ "windows 0.62.2",
  "zip",
 ]
 
 [[package]]
 name = "nexa-library"
-version = "3.5.0"
+version = "3.6.0"
 dependencies = [
  "async-channel 2.5.0",
  "gpui",
@@ -4306,7 +4307,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-platform"
-version = "3.8.0"
+version = "3.9.0"
 dependencies = [
  "chrono",
  "directories",
@@ -4330,7 +4331,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-ui"
-version = "3.11.1"
+version = "3.12.0"
 dependencies = [
  "async-channel 2.5.0",
  "cadence-gpui",
@@ -4378,7 +4379,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-util"
-version = "3.4.7"
+version = "3.4.8"
 dependencies = [
  "caseless",
  "gpui-component",

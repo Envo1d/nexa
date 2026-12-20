@@ -219,7 +219,8 @@ impl Gallery {
             || self.distribution.is_some()
             || self.file_operation.is_some()
             || self.context_menu.is_some()
-            || self.compare.is_some();
+            || self.compare.is_some()
+            || self.compression_dialog_open();
         let busy = self.loading || self.dialog_open || self.marquee.is_some();
 
         !self.viewer && collection_focused && !covered && !busy

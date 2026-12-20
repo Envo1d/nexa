@@ -148,6 +148,7 @@ impl Gallery {
             || self.file_operation.is_some()
             || self.context_menu.is_some()
             || self.compare.is_some()
+            || self.compression_dialog_open()
             || self.marquee.is_some();
         if blocked {
             return;

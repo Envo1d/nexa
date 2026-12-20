@@ -1,10 +1,14 @@
-//! Optional FFmpeg decoder libraries, installed on the user's request.
+//! Optional FFmpeg components, installed on the user's request.
 //!
 //! cadence decodes H.264 and HEVC through FFmpeg's libavcodec when the shared
 //! libraries are present; Nexa never ships them. This crate owns the pinned
 //! release, the check whether it is already installed, and the verified
 //! download and extraction into Nexa's own storage. Loading the libraries is
 //! the video engine's job (`cadence::ffmpeg::load_from`).
+//!
+//! One installation holds what playback loads and the `ffmpeg.exe` compression
+//! runs. [`encode`] describes what to encode, [`process`] runs it and [`gpu`]
+//! finds the graphics adapters.
 
 use std::{
     fs::{self, File},
@@ -46,6 +50,13 @@ pub const RELEASE: Release = Release {
 /// The libraries cadence loads (avcodec, its avutil and swresample dependencies).
 pub const REQUIRED_LIBRARIES: [&str; 3] = ["avcodec-63.dll", "avutil-61.dll", "swresample-7.dll"];
 
+pub mod encode;
+pub mod gpu;
+pub mod process;
+
+/// The program compression runs.
+pub const ENCODER_BINARY: &str = "ffmpeg.exe";
+
 const LICENSE_FILE: &str = "LICENSE.txt";
 const PARTIAL_SUFFIX: &str = "partial";
 
@@ -78,7 +89,21 @@ pub enum Progress {
 
 /// Where the pinned release is installed below the application's data folder.
 pub fn install_dir(data_root: &Path) -> PathBuf {
+    data_root
+        .join("ffmpeg")
+        .join(format!("{}-full", RELEASE.build))
+}
+
+/// Where earlier versions installed only the decoder libraries. Still used for
+/// playback; a full installation goes beside it, because loaded libraries
+/// cannot be replaced while Nexa runs.
+pub fn decoder_dir(data_root: &Path) -> PathBuf {
     data_root.join("ffmpeg").join(RELEASE.build)
+}
+
+/// Whether `dir` holds the libraries and the program compression runs.
+pub fn is_complete(dir: &Path) -> bool {
+    is_installed(dir) && dir.join(ENCODER_BINARY).is_file()
 }
 
 /// Whether every library cadence needs is already in `dir`.
@@ -103,7 +128,8 @@ fn find_in(directories: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
         .find(|dir| is_installed(dir))
 }
 
-/// Downloads the pinned release and installs the required libraries in `dir`.
+/// Downloads the pinned release and installs `ffmpeg.exe` with its libraries
+/// in `dir`.
 ///
 /// The archive is verified before anything is extracted, and the folder
 /// appears only when complete. Files from an earlier failed attempt are
@@ -206,7 +232,8 @@ fn verify(actual: &str, expected: &str) -> Result<(), Error> {
     }
 }
 
-/// Copies the required libraries and the licence out of `archive` into `dir`.
+/// Copies `ffmpeg.exe`, the libraries beside it and the licence out of
+/// `archive` into `dir`.
 fn extract(archive: File, dir: &Path, cancel: &AtomicBool) -> Result<(), Error> {
     let mut zip =
         zip::ZipArchive::new(archive).map_err(|error| Error::Archive(error.to_string()))?;
@@ -223,59 +250,52 @@ fn extract(archive: File, dir: &Path, cancel: &AtomicBool) -> Result<(), Error> 
     result
 }
 
+/// Every file is written directly into `staging` under its own name, so an
+/// entry path cannot leave it.
 fn extract_into(
     zip: &mut zip::ZipArchive<File>,
     staging: &Path,
     cancel: &AtomicBool,
 ) -> Result<(), Error> {
-    let wanted = REQUIRED_LIBRARIES.iter().copied().chain([LICENSE_FILE]);
-    for name in wanted {
+    let mut found = Vec::new();
+
+    for index in 0..zip.len() {
         if cancel.load(Ordering::Relaxed) {
             return Err(Error::Cancelled);
         }
-        let index = find_entry(zip, name).ok_or_else(|| {
-            REQUIRED_LIBRARIES
-                .iter()
-                .copied()
-                .find(|library| *library == name)
-                .map_or(
-                    Error::Archive(format!("{name} is missing")),
-                    Error::MissingLibrary,
-                )
-        });
-        let index = match index {
-            Ok(index) => index,
-            // The licence text is nice to keep, not required.
-            Err(_) if name == LICENSE_FILE => continue,
-            Err(error) => return Err(error),
-        };
+
         let mut entry = zip
             .by_index(index)
             .map_err(|error| Error::Archive(error.to_string()))?;
-        let mut output = File::create(staging.join(name))?;
-        io::copy(&mut entry, &mut output)?;
-        output.flush()?;
-    }
-    Ok(())
-}
-
-/// The entry whose file name is `name`, wherever its folder is, and only
-/// below a `bin` folder for libraries (the archive also has import libraries).
-fn find_entry(zip: &mut zip::ZipArchive<File>, name: &str) -> Option<usize> {
-    let is_library = REQUIRED_LIBRARIES.contains(&name);
-    (0..zip.len()).find(|&index| {
-        let Ok(entry) = zip.by_index_raw(index) else {
-            return false;
-        };
         if entry.is_dir() {
-            return false;
+            continue;
         }
+
         let path = entry.name().replace('\\', "/");
         let mut parts = path.rsplit('/');
-        let file = parts.next().unwrap_or_default();
+        let file = parts.next().unwrap_or_default().to_owned();
         let folder = parts.next().unwrap_or_default();
-        file == name && (!is_library || folder == "bin")
-    })
+        // The archive also has import libraries and programs Nexa never runs.
+        let program = file == ENCODER_BINARY || file.ends_with(".dll");
+        let wanted = (folder == "bin" && program) || file == LICENSE_FILE;
+        if !wanted || file.contains(':') {
+            continue;
+        }
+
+        let mut output = File::create(staging.join(&file))?;
+        io::copy(&mut entry, &mut output)?;
+        output.flush()?;
+        found.push(file);
+    }
+
+    let required = REQUIRED_LIBRARIES.into_iter().chain([ENCODER_BINARY]);
+    for name in required {
+        if !found.iter().any(|file| file == name) {
+            return Err(Error::MissingLibrary(name));
+        }
+    }
+
+    Ok(())
 }
 
 fn publish(staging: &Path, dir: &Path) -> Result<(), Error> {

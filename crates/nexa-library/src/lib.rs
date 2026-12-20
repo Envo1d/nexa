@@ -1,7 +1,8 @@
 //! Catalog operations and library services: indexing, disk synchronization,
-//! replacement, health, duplicates, metadata, taxonomy, presets and card
+//! replacement, compression, health, duplicates, metadata, taxonomy, presets and card
 //! thumbnails.
 
+pub mod compression;
 pub mod disk_sync;
 pub mod duplicates;
 pub mod health;

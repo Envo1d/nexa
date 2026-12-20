@@ -220,7 +220,10 @@ impl Gallery {
                     )
                     .child(
                         window_control("close-window", "close", 18.0, Role::DangerFill).on_click(
-                            cx.listener(|this, _, _, cx| {
+                            cx.listener(|this, _, window, cx| {
+                                if !this.request_close(window, cx) {
+                                    return;
+                                }
                                 this.release_player(cx);
                                 tracing::info!(operation = "shutdown", "Titlebar close requested");
                                 cx.quit();

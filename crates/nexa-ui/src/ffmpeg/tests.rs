@@ -92,3 +92,39 @@ fn nothing_is_available_without_either_copy() {
     assert!(!state.available());
     assert_eq!(state.source(), None);
 }
+
+#[test]
+fn compression_tries_the_system_then_the_downloaded_then_the_chosen_program() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut state = state(directory.path());
+    state.system_binary = None;
+    state.refresh_candidates();
+    assert!(state.candidates().is_empty());
+
+    let chosen = directory.path().join("ffmpeg.exe");
+    std::fs::write(&chosen, b"exe").unwrap();
+    state.chosen = Some(chosen.clone());
+    state.refresh_candidates();
+    assert_eq!(state.candidates(), std::slice::from_ref(&chosen));
+
+    let system = directory.path().join("system.exe");
+    let own = state.dir.join(nexa_ffmpeg::ENCODER_BINARY);
+    state.system_binary = Some(system.clone());
+    state.complete = true;
+    state.refresh_candidates();
+    assert_eq!(state.candidates(), [system, own, chosen]);
+}
+
+#[test]
+fn a_decoder_only_installation_plays_but_is_not_complete() {
+    let directory = tempfile::tempdir().unwrap();
+    let decoder = nexa_ffmpeg::decoder_dir(directory.path());
+    std::fs::create_dir_all(&decoder).unwrap();
+    for name in nexa_ffmpeg::REQUIRED_LIBRARIES {
+        std::fs::write(decoder.join(name), b"library").unwrap();
+    }
+    let state = state(directory.path());
+
+    assert!(state.installed() && !state.complete());
+    assert_eq!(state.installed_dir(), Some(decoder));
+}

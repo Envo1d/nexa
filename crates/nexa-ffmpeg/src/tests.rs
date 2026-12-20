@@ -47,7 +47,7 @@ fn full_archive() -> File {
 }
 
 #[test]
-fn extracts_only_required_libraries_and_license() {
+fn extracts_the_program_its_libraries_and_the_license() {
     let root = tempfile::tempdir().unwrap();
     let dir = install_dir(root.path());
     fs::create_dir_all(dir.parent().unwrap()).unwrap();
@@ -57,7 +57,7 @@ fn extracts_only_required_libraries_and_license() {
     assert!(is_installed(&dir));
     assert_eq!(fs::read(dir.join("avcodec-63.dll")).unwrap(), b"codec");
     assert!(dir.join(LICENSE_FILE).is_file());
-    assert!(!dir.join("ffmpeg.exe").exists());
+    assert!(is_complete(&dir));
     assert!(!dir.with_extension(PARTIAL_SUFFIX).exists());
 }
 
@@ -67,6 +67,7 @@ fn missing_library_leaves_no_installation() {
     let dir = install_dir(root.path());
     fs::create_dir_all(dir.parent().unwrap()).unwrap();
     let broken = archive(&[
+        ("x/bin/ffmpeg.exe", b"exe"),
         ("x/bin/avcodec-63.dll", b"codec"),
         ("x/bin/avutil-61.dll", b"u"),
     ]);
@@ -157,4 +158,35 @@ fn ignores_a_folder_with_only_some_libraries() {
     let partial = folder_with(root.path(), "partial", &REQUIRED_LIBRARIES[..2]);
 
     assert_eq!(find_in([partial]), None);
+}
+
+#[test]
+fn a_decoder_only_installation_is_not_complete() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = folder_with(root.path(), "decoder", &REQUIRED_LIBRARIES);
+
+    assert!(is_installed(&dir));
+    assert!(!is_complete(&dir));
+    assert_ne!(decoder_dir(root.path()), install_dir(root.path()));
+}
+
+#[test]
+fn entries_outside_bin_and_paths_that_climb_are_not_extracted() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = install_dir(root.path());
+    fs::create_dir_all(dir.parent().unwrap()).unwrap();
+    let hostile = archive(&[
+        ("x/bin/ffmpeg.exe", b"exe"),
+        ("x/bin/avcodec-63.dll", b"c"),
+        ("x/bin/avutil-61.dll", b"u"),
+        ("x/bin/swresample-7.dll", b"s"),
+        ("x/bin/../../escape.dll", b"e"),
+        ("x/bin/ffplay.exe", b"p"),
+    ]);
+
+    extract(hostile, &dir, &AtomicBool::new(false)).unwrap();
+
+    assert!(!dir.join("escape.dll").exists());
+    assert!(!dir.parent().unwrap().join("escape.dll").exists());
+    assert!(!dir.join("ffplay.exe").exists());
 }

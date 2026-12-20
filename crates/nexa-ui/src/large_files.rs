@@ -3,7 +3,7 @@
 //!
 //! The search and the marks live in the catalog
 //! (`nexa_catalog::catalog_db::large_files`). Nothing here changes a media file
-//! or its catalog record. Compression is a later step.
+//! or its catalog record; compression lives in the `compression` module.
 
 use std::{collections::BTreeSet, ops::Range, path::PathBuf};
 
@@ -204,7 +204,14 @@ impl Rows {
     }
 
     fn checked_videos(&self) -> usize {
-        self.checked_files().filter(|file| file.entry.video).count()
+        self.checked_video_ids().len()
+    }
+
+    fn checked_video_ids(&self) -> Vec<i64> {
+        self.checked_files()
+            .filter(|file| file.entry.video)
+            .map(|file| file.id)
+            .collect()
     }
 }
 
@@ -227,6 +234,11 @@ pub(super) struct LargeFilesView {
 }
 
 impl LargeFilesView {
+    /// Unticks the rows, after their compression started.
+    pub(super) fn clear_ticks(&mut self) {
+        self.rows.checked.clear();
+    }
+
     pub(super) fn new(cx: &mut Context<Gallery>) -> Self {
         Self {
             rows: Rows::default(),
@@ -253,7 +265,7 @@ impl LargeFilesView {
 }
 
 /// Sizes the way the board writes them: "4,8 ГБ", "910 МБ".
-fn compact_size(bytes: u64) -> String {
+pub(super) fn compact_size(bytes: u64) -> String {
     const KB: f64 = 1024.0;
     const MB: f64 = KB * 1024.0;
     const GB: f64 = MB * 1024.0;
@@ -340,16 +352,12 @@ fn gradient_fill() -> gpui::Background {
     )
 }
 
-/// A button whose action is not available yet.
-fn unavailable(button: motion::MotionDiv) -> motion::MotionDiv {
-    let hint = nexa_util::i18n::text("Сжатие появится в следующем обновлении").to_owned();
-
+/// A compress button that cannot run, with the reason as its tooltip.
+fn disabled(button: motion::MotionDiv, reason: &'static str) -> motion::MotionDiv {
     button
         .opacity(0.35)
         .cursor_default()
-        .tooltip(move |window, cx| {
-            gpui_component::tooltip::Tooltip::new(hint.clone()).build(window, cx)
-        })
+        .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(reason).build(window, cx))
 }
 
 /// Label drawn over a preview.
@@ -690,6 +698,7 @@ impl Gallery {
                 actions,
             ))
             .child(chips)
+            .children(self.compression_queue(cx))
             .child(
                 crate::controls::page_panel()
                     .flex_1()
@@ -904,6 +913,12 @@ impl Gallery {
         let compress = crate::controls::button(("large-compress", position), "")
             .child(icon("video").size(px(16.0)))
             .child(nexa_util::i18n::text("Сжать").to_owned());
+        let compress = match self.compression_hint() {
+            Some(reason) => disabled(compress, reason),
+            None => compress.on_click(cx.listener(move |this, _, window, cx| {
+                this.open_compression(vec![id], window, cx);
+            })),
+        };
         let mark = crate::controls::button(("large-mark", position), "")
             .when(!accepted, |view| {
                 view.child(icon("check").size(px(16.0)))
@@ -928,7 +943,7 @@ impl Gallery {
             .items_center()
             .justify_end()
             .gap(px(4.0))
-            .when(video && !accepted, |view| view.child(unavailable(compress)))
+            .when(video && !accepted, |view| view.child(compress))
             .child(mark)
             .child(reveal);
 
@@ -996,15 +1011,19 @@ impl Gallery {
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.mark_large_files(keys.clone(), !accepted_view, cx);
             }));
-        let compress = unavailable(crate::controls::primary(crate::controls::button(
-            "large-bar-compress",
-            "",
-        )))
-        .child(icon("video").size(px(16.0)))
-        .child(format!(
-            "{} ({videos})",
-            nexa_util::i18n::text("Сжать видео")
-        ));
+        let video_ids = rows.checked_video_ids();
+        let compress = crate::controls::primary(crate::controls::button("large-bar-compress", ""))
+            .child(icon("video").size(px(16.0)))
+            .child(format!(
+                "{} ({videos})",
+                nexa_util::i18n::text("Сжать видео")
+            ));
+        let compress = match self.compression_hint() {
+            Some(reason) => disabled(compress, reason),
+            None => compress.on_click(cx.listener(move |this, _, window, cx| {
+                this.open_compression(video_ids.clone(), window, cx);
+            })),
+        };
 
         div()
             .flex()
