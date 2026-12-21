@@ -87,6 +87,14 @@ pub fn query_media_metadata(path: &Path, kind: MediaKind) -> Result<MediaMetadat
     #[cfg(windows)]
     let result = windows_provider::query(path, kind);
 
+    // Without the optional Windows AV1 extension the Shell knows no AVIF sizes.
+    #[cfg(windows)]
+    let result = if kind == MediaKind::Image && crate::avif::is_avif(path) {
+        with_avif_dimensions(path, result)
+    } else {
+        result
+    };
+
     #[cfg(not(windows))]
     let result = {
         let _ = path;
@@ -126,6 +134,35 @@ pub fn query_media_metadata(path: &Path, kind: MediaKind) -> Result<MediaMetadat
         }
     }
     result
+}
+
+#[cfg(windows)]
+fn with_avif_dimensions(
+    path: &Path,
+    result: Result<MediaMetadata, MetadataError>,
+) -> Result<MediaMetadata, MetadataError> {
+    let known = matches!(
+        &result,
+        Ok(metadata) if metadata.width.is_some() && metadata.height.is_some()
+    );
+    if known {
+        return result;
+    }
+
+    match crate::avif::dimensions(path) {
+        Ok((width, height)) => {
+            let mut metadata = result.unwrap_or_default();
+            metadata.width = Some(width);
+            metadata.height = Some(height);
+            tracing::debug!("AVIF dimensions read from the file header");
+
+            Ok(metadata)
+        }
+        Err(error) => {
+            tracing::warn!(reason = %error, "AVIF header could not be read");
+            result
+        }
+    }
 }
 
 #[cfg(windows)]

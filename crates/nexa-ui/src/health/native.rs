@@ -438,7 +438,7 @@ impl Gallery {
                     .text_color(paint(MUTED))
                     .when(has_preview && self.show_previews, |view| {
                         view.child(
-                            gpui::img(std::path::PathBuf::from(issue.path.clone()))
+                            gpui::img(crate::media_image::source(&issue.path))
                                 .size_full()
                                 .object_fit(gpui::ObjectFit::Contain),
                         )

@@ -32,6 +32,7 @@ mod health;
 mod large_files;
 mod layout;
 mod library;
+mod media_image;
 mod metadata_options;
 mod modal_backdrop;
 mod motion;

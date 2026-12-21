@@ -1,6 +1,9 @@
 use std::path::{Path, PathBuf};
 
-use gpui::{Context, Div, IntoElement, Window, div, prelude::*, px, uniform_list};
+use gpui::{
+    Bounds, Context, Div, IntoElement, Pixels, Point, Size, Window, div, point, prelude::*, px,
+    size, uniform_list,
+};
 use nexa_appearance::{Role, paint, tint};
 
 use super::{ACCENT, Gallery, MUTED, TEXT, shell::icon};
@@ -9,6 +12,32 @@ mod card;
 mod empty;
 mod list;
 pub(crate) mod placeholder;
+
+const BACK_TO_TOP_SIZE: f32 = 40.0;
+const BACK_TO_TOP_RIGHT: f32 = 22.0;
+const BACK_TO_TOP_BOTTOM: f32 = 14.0;
+/// Bottom offset that keeps the button clear of the floating selection bar
+/// (16px inset + 64px height, less the 12px collection padding, plus a gap).
+const BACK_TO_TOP_BOTTOM_ABOVE_BAR: f32 = 80.0;
+
+/// Where the back-to-top button sits inside the collection viewport.
+pub(super) fn back_to_top_bounds(
+    viewport: Bounds<Pixels>,
+    above_selection_bar: bool,
+) -> Bounds<Pixels> {
+    let bottom = if above_selection_bar {
+        BACK_TO_TOP_BOTTOM_ABOVE_BAR
+    } else {
+        BACK_TO_TOP_BOTTOM
+    };
+    let extent: Size<Pixels> = size(px(BACK_TO_TOP_SIZE), px(BACK_TO_TOP_SIZE));
+    let origin: Point<Pixels> = point(
+        viewport.right() - px(BACK_TO_TOP_RIGHT) - extent.width,
+        viewport.bottom() - px(bottom) - extent.height,
+    );
+
+    Bounds::new(origin, extent)
+}
 
 pub(super) fn first_visible_position(offset_y: f32, columns: usize, row_height: f32) -> usize {
     if row_height <= 0.0 {
@@ -69,6 +98,21 @@ pub(super) fn moved_anchor_row<'a>(
 }
 
 impl Gallery {
+    /// The back-to-top button appears after two viewports of scrolling.
+    pub(super) fn back_to_top_visible(&self) -> bool {
+        let offset = f32::from(self.scroll.0.borrow().base_handle.offset().y);
+        let viewport_height = f32::from(self.collection_bounds.size.height);
+
+        viewport_height > 0.0 && -offset >= viewport_height * 2.0 && self.marquee.is_none()
+    }
+
+    /// Whether a press at `position` lands on the back-to-top button.
+    pub(super) fn back_to_top_at(&self, position: Point<Pixels>) -> bool {
+        self.back_to_top_visible()
+            && back_to_top_bounds(self.collection_bounds, self.selection_bar_visible())
+                .contains(&position)
+    }
+
     /// Whether the running page load of the open workspace is presented to the
     /// user. A load started by switching workspaces is not.
     fn announces_loading(&self) -> bool {
@@ -91,10 +135,12 @@ impl Gallery {
         let layout = super::layout::CollectionLayout::new(width, self.list_mode);
         let columns = layout.columns;
         let rows = self.visible.len().div_ceil(columns);
-        let offset = f32::from(self.scroll.0.borrow().base_handle.offset().y);
-        let viewport_height = f32::from(self.collection_bounds.size.height);
-        let show_back_to_top =
-            viewport_height > 0.0 && -offset >= viewport_height * 2.0 && self.marquee.is_none();
+        let show_back_to_top = self.back_to_top_visible();
+        let button_lift = if self.selection_bar_visible() {
+            BACK_TO_TOP_BOTTOM_ABOVE_BAR
+        } else {
+            BACK_TO_TOP_BOTTOM
+        };
         let gallery = cx.weak_entity();
         let pointer_gallery = gallery.clone();
         let release_gallery = gallery.clone();
@@ -317,9 +363,11 @@ impl Gallery {
                     // `.back-to-top`: 40px circle on the accent wash.
                     super::motion::button("back-to-top")
                         .absolute()
-                        .bottom(px(14.0))
-                        .right(px(22.0))
-                        .size(px(40.0))
+                        // Keeps the press away from the card underneath.
+                        .block_mouse_except_scroll()
+                        .bottom(px(button_lift))
+                        .right(px(BACK_TO_TOP_RIGHT))
+                        .size(px(BACK_TO_TOP_SIZE))
                         .flex()
                         .items_center()
                         .justify_center()

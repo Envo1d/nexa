@@ -1,18 +1,26 @@
 [package]
 name = "nexa-media"
-version = "3.3.0"
+version = "3.4.0"
 edition.workspace = true
 publish.workspace = true
 
 [dependencies]
 nexa-platform.workspace = true
 
+avif-parse.workspace = true
+engine-core.workspace = true
+engine-video.workspace = true
 image.workspace = true
+libc.workspace = true
+rav1d.workspace = true
 sha2.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 webp.workspace = true
+
+[dev-dependencies]
+ravif = { version = "0.13", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 windows.workspace = true

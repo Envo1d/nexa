@@ -105,7 +105,7 @@ impl Gallery {
         let (left, top, width, height) = geometry;
         let gallery = cx.weak_entity();
         let generation = self.viewer_state.generation;
-        let image = img(self.entries[index].path.clone())
+        let image = img(crate::media_image::source(&self.entries[index].path))
             .id(("viewer-image", index))
             .absolute()
             .left(px(left))
@@ -286,10 +286,10 @@ impl Gallery {
                                     .border_color(paint(LINE))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         if let Some(index) = this.selected {
-                                            gpui::ImageSource::from(
-                                                this.entries[index].path.clone(),
-                                            )
-                                            .remove_asset(cx);
+                                            crate::media_image::forget(
+                                                &this.entries[index].path,
+                                                cx,
+                                            );
                                         }
                                         this.open_viewer(window, cx)
                                     })),

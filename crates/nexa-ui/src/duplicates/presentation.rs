@@ -311,7 +311,7 @@ impl Gallery {
             .text_color(paint(MUTED))
             .when(self.show_previews, |view| {
                 view.child(
-                    img(version.entry.path.clone())
+                    img(crate::media_image::source(&version.entry.path))
                         .size_full()
                         .object_fit(ObjectFit::Cover),
                 )
@@ -738,7 +738,7 @@ impl Gallery {
                             .text_color(paint(MUTED))
                             .when(self.show_previews, |view| {
                                 view.child(
-                                    img(entry.path.clone())
+                                    img(crate::media_image::source(&entry.path))
                                         .size_full()
                                         .object_fit(ObjectFit::Contain),
                                 )

@@ -273,6 +273,11 @@ impl Gallery {
             return;
         }
 
+        // The floating back-to-top button needs its own click, not a drag.
+        if self.back_to_top_at(event.position) {
+            return;
+        }
+
         let offset = self.scroll.0.borrow().base_handle.offset().y;
         let inset = if self.stage { COLLECTION_INSET } else { 0.0 };
         if !background_at(

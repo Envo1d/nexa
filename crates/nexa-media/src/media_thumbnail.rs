@@ -64,7 +64,7 @@ pub fn get_thumbnail(path: &Path, size: u32) -> Result<RgbImage, ThumbnailError>
 
     #[cfg(windows)]
     let result = if (1..=MAX_THUMBNAIL_EDGE).contains(&size) {
-        windows_provider::extract(path, size)
+        windows_provider::extract(path, size).or_else(|error| avif_fallback(path, size, error))
     } else {
         Err(ThumbnailError::InvalidSize)
     };
@@ -88,6 +88,30 @@ pub fn get_thumbnail(path: &Path, size: u32) -> Result<RgbImage, ThumbnailError>
         Err(error) => tracing::warn!(category = error.category(), "Thumbnail extraction failed"),
     }
     result
+}
+
+/// The Shell has AVIF thumbnails only with the optional Windows AV1 extension.
+#[cfg(windows)]
+fn avif_fallback(
+    path: &Path,
+    size: u32,
+    error: ThumbnailError,
+) -> Result<RgbImage, ThumbnailError> {
+    let provider_failed = matches!(error, ThumbnailError::Windows { .. });
+    if !provider_failed || !crate::avif::is_avif(path) {
+        return Err(error);
+    }
+
+    match crate::avif::thumbnail(path, size) {
+        Ok(image) => {
+            tracing::debug!("AVIF thumbnail decoded without the Shell provider");
+            Ok(image)
+        }
+        Err(decode_error) => {
+            tracing::warn!(reason = %decode_error, "AVIF thumbnail decoding failed");
+            Err(error)
+        }
+    }
 }
 
 #[cfg(windows)]

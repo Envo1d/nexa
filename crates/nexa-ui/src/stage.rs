@@ -685,6 +685,11 @@ impl Gallery {
         .detach();
     }
 
+    /// Whether the floating selection bar is on screen.
+    pub(super) fn selection_bar_visible(&self) -> bool {
+        self.selection.len() >= if self.stage { 1 } else { 2 }
+    }
+
     /// The floating bar of the selection boards. The Library keeps a single
     /// file as plain focus, so its bar starts at two.
     pub(super) fn selection_bar(&self, cx: &mut Context<Self>) -> Option<Div> {

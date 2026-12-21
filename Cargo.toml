@@ -9,7 +9,7 @@ resolver = "3"
 # The application release version: only `crates/nexa` inherits it; every other
 # crate declares its own version (ADR-179). The release
 # scripts read it from here.
-version = "3.13.0"
+version = "3.14.0"
 edition = "2024"
 publish = false
 
@@ -42,6 +42,13 @@ unicode-normalization = "=0.1.26"
 raw-window-handle = "0.6.2"
 windows-collections = "0.3.2"
 cadence-gpui = { git = "https://github.com/Envo1d/cadence-engine", rev = "6e6fe248d056b5a6c2826ea49d3acf0cd2e5f825", default-features = false, features = ["ffmpeg"] }
+# AVIF stills: container parser plus the decoder and colour conversion cadence
+# already builds. Keep their versions equal to `cadence-gpui`'s.
+avif-parse = "2.1.0"
+engine-core = { git = "https://github.com/Envo1d/cadence-engine", rev = "6e6fe248d056b5a6c2826ea49d3acf0cd2e5f825" }
+engine-video = { git = "https://github.com/Envo1d/cadence-engine", rev = "6e6fe248d056b5a6c2826ea49d3acf0cd2e5f825" }
+libc = "0.2"
+rav1d = { version = "=1.1.0", default-features = false, features = ["bitdepth_8", "bitdepth_16", "asm"] }
 directories = "6.0.0"
 ureq = { version = "3.5.2", default-features = false, features = ["rustls", "gzip"] }
 zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
@@ -55,6 +62,9 @@ winresource = "0.1"
 windows = { version = "0.62.2", features = ["Win32_Globalization", "Storage_Streams", "Win32_UI_Shell_Common", "ApplicationModel_DataTransfer", "Storage", "Foundation", "Win32_Graphics_Gdi", "Win32_UI_Shell", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Storage_EnhancedStorage", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_Security", "Win32_System_SystemServices", "Win32_UI_Input_KeyboardAndMouse", "Graphics_Capture", "Graphics_DirectX_Direct3D11", "Win32_System_WinRT", "Win32_System_WinRT_Graphics_Capture", "Win32_System_WinRT_Direct3D11", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Storage_FileSystem", "Win32_System_JobObjects"] }
 
 [profile.dev.package.rav1d]
+opt-level = 3
+
+[profile.dev.package.engine-video]
 opt-level = 3
 
 [profile.dev.package.vp9-mt]

@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use super::{first_visible_position, moved_anchor_row, preserved_scroll_row};
+use gpui::{Bounds, point, px, size};
+
+use super::{back_to_top_bounds, first_visible_position, moved_anchor_row, preserved_scroll_row};
 
 #[test]
 fn first_visible_position_converts_pixel_offset_to_grid_position() {
@@ -74,4 +76,16 @@ fn placeholder_gradient_is_stable_per_path_and_varies_between_files() {
         .map(|n| super::placeholder::gradient_index(Path::new(&format!("D:/Media/{n}.jpg"))))
         .collect();
     assert!(indexes.len() > 3);
+}
+
+#[test]
+fn back_to_top_button_clears_the_selection_bar_when_it_is_shown() {
+    let viewport = Bounds::new(point(px(0.0), px(0.0)), size(px(800.0), px(600.0)));
+    let plain = back_to_top_bounds(viewport, false);
+    let lifted = back_to_top_bounds(viewport, true);
+
+    assert_eq!(plain.right(), px(778.0));
+    assert_eq!(plain.bottom(), px(586.0));
+    assert_eq!(lifted.bottom(), px(520.0));
+    assert!(lifted.bottom() <= viewport.bottom() - px(68.0));
 }

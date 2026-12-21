@@ -358,11 +358,15 @@ impl Gallery {
             // the remaining files of a numbered series into the path of a
             // deleted one, so a cached decode under this path may belong to a
             // file that no longer exists. Opening always reads the file again.
-            gpui::ImageSource::from(path.clone()).remove_asset(cx);
+            crate::media_image::forget(&path, cx);
             cx.spawn(async move |this, cx| {
                 let dimensions = cx
                     .background_executor()
                     .spawn(async move {
+                        if nexa_media::avif::is_avif(&path) {
+                            return nexa_media::avif::dimensions(&path).map_err(|_| ());
+                        }
+
                         image::ImageReader::open(path)
                             .and_then(|reader| reader.with_guessed_format())
                             .map_err(|_| ())?
