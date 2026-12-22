@@ -4,7 +4,7 @@ use gpui::{
     AnyElement, App, Background, Div, ElementId, Hsla, Interactivity, IntoElement, ParentElement,
     RenderOnce, Rgba, Stateful, StyleRefinement, Styled, Window, div, prelude::*,
 };
-use nexa_appearance::{Role, clear, paint, tint};
+use nexa_appearance::{clear, paint};
 
 pub(super) fn enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -155,7 +155,7 @@ pub(super) struct MotionDiv {
     hover_border: Option<Hsla>,
     keyboard_focus: bool,
     selected: bool,
-    focus_ring_background: Option<Rgba>,
+    focus_ring: bool,
     quiet_focus: bool,
     focus_handle: Option<gpui::FocusHandle>,
 }
@@ -171,7 +171,7 @@ pub(super) fn button(id: impl Into<ElementId>) -> MotionDiv {
         hover_border: None,
         keyboard_focus: false,
         selected: false,
-        focus_ring_background: None,
+        focus_ring: false,
         quiet_focus: false,
         focus_handle: None,
     }
@@ -184,8 +184,8 @@ impl MotionDiv {
         self
     }
 
-    pub(super) fn focus_ring(mut self, background: Rgba) -> Self {
-        self.focus_ring_background = Some(background);
+    pub(super) fn focus_ring(mut self) -> Self {
+        self.focus_ring = true;
         self
     }
 
@@ -263,34 +263,18 @@ impl RenderOnce for MotionDiv {
                     .read(cx)
                     .clone()
             });
-            let ring_background = self.focus_ring_background;
+            let ringed = self.focus_ring;
             let quiet = self.quiet_focus;
             self.element = self.element.track_focus(&focus).focus(move |style| {
-                if quiet {
+                // Ringed buttons are outlined by the child below; the others
+                // tint their border.
+                if quiet || ringed {
                     return style;
                 }
-                let mut shadows = vec![gpui::BoxShadow {
-                    color: tint(Role::Accent, 0x80).into(),
-                    offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                    blur_radius: gpui::px(0.0),
-                    spread_radius: gpui::px(if ring_background.is_some() { 5.0 } else { 2.0 }),
-                    inset: false,
-                }];
-                if let Some(background) = ring_background {
-                    shadows[0].color = paint(super::ACCENT).into();
-                    shadows.push(gpui::BoxShadow {
-                        color: background.into(),
-                        offset: gpui::point(gpui::px(0.), gpui::px(0.)),
-                        blur_radius: gpui::px(0.),
-                        spread_radius: gpui::px(3.),
-                        inset: false,
-                    });
-                    style.shadow(shadows)
-                } else {
-                    style.border_color(paint(super::ACCENT)).shadow(shadows)
-                }
+
+                style.border_color(paint(super::ACCENT))
             });
-            if !quiet && ring_background.is_some() && focus.is_focused(window) {
+            if !quiet && ringed && focus.is_focused(window) {
                 self.element = self.element.relative().child(
                     div()
                         .absolute()

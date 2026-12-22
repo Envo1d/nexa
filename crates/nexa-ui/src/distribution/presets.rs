@@ -2,6 +2,7 @@ use gpui::{AppContext, Context, Entity, Focusable, Window};
 use gpui_component::input::{InputEvent, InputState};
 
 use super::{Gallery, metadata_options::ranked};
+use crate::reported_input::ReportedValue;
 use nexa_util::naming::name_key;
 
 #[derive(Clone, Default, Debug, PartialEq)]
@@ -296,7 +297,7 @@ impl Gallery {
         if let Some(editor) = &mut w.preset_state.editor {
             if editor.assignment.take().is_some() {
                 editor.queries[2].update(cx, |s, cx| {
-                    s.set_value("", window, cx);
+                    s.set_value_reported("", window, cx);
                     s.focus(window, cx);
                 });
                 editor.active = None;
@@ -370,7 +371,7 @@ impl Gallery {
         w.preset_state.error = None;
         w.preset_state
             .search
-            .update(cx, |s, cx| s.set_value("", window, cx));
+            .update(cx, |s, cx| s.set_value_reported("", window, cx));
         let current = Metadata {
             artist: w.artist.read(cx).value().to_string(),
             values: w.values.clone(),
@@ -442,7 +443,7 @@ impl Gallery {
                     let value = input.read(cx).value().to_string();
                     let limited = limited_name(&value);
                     if value != limited {
-                        input.update(cx, |s, cx| s.set_value(limited, window, cx));
+                        input.update(cx, |s, cx| s.set_value_reported(limited, window, cx));
                     }
                 }
                 cx.notify();
@@ -510,10 +511,10 @@ impl Gallery {
         }
         e.selected = if duplicate { None } else { id };
         e.name.update(cx, |s, cx| {
-            s.set_value(if duplicate { String::new() } else { name }, window, cx)
+            s.set_value_reported(if duplicate { String::new() } else { name }, window, cx)
         });
         e.artist.update(cx, |s, cx| {
-            s.set_value(e.metadata.artist.clone(), window, cx)
+            s.set_value_reported(e.metadata.artist.clone(), window, cx)
         });
         e.focused = None;
         e.active = None;
@@ -812,10 +813,10 @@ impl Gallery {
         };
         w.values = preset.metadata.values.clone();
         w.artist.update(cx, |s, cx| {
-            s.set_value(preset.metadata.artist.clone(), window, cx)
+            s.set_value_reported(preset.metadata.artist.clone(), window, cx)
         });
         for query in &w.queries {
-            query.update(cx, |s, cx| s.set_value("", window, cx));
+            query.update(cx, |s, cx| s.set_value_reported("", window, cx));
         }
         w.assignment = None;
         w.active = None;
@@ -908,7 +909,8 @@ impl Gallery {
             return;
         }
         if field == 3 {
-            e.artist.update(cx, |s, cx| s.set_value(value, window, cx));
+            e.artist
+                .update(cx, |s, cx| s.set_value_reported(value, window, cx));
             e.focused = None;
         } else {
             if field == 2 {
@@ -932,7 +934,7 @@ impl Gallery {
             }
             e.metadata.insert_value(field, value);
             e.queries[field].update(cx, |s, cx| {
-                s.set_value("", window, cx);
+                s.set_value_reported("", window, cx);
                 s.focus(window, cx);
             });
             e.assignment = None;

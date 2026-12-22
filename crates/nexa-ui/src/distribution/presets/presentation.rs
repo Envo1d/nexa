@@ -1,4 +1,5 @@
 use super::matching_presets;
+use crate::reported_input::ReportedValue;
 use gpui::{Context, Div, Entity, Focusable, Window, div, prelude::*, px};
 use gpui_component::input::{Input, InputState};
 use nexa_appearance::{Role, clear, paint, tint};
@@ -47,7 +48,7 @@ impl Gallery {
                             w.preset_state.backdrop =
                                 crate::modal_backdrop::capture(window.scale_factor());
                             w.preset_state.search.update(cx, |s, cx| {
-                                s.set_value("", window, cx);
+                                s.set_value_reported("", window, cx);
                                 s.focus(window, cx);
                             });
                         } else {
@@ -336,7 +337,7 @@ impl Gallery {
                                             .child(shell::icon("close").size(px(12.)))
                                             .on_click(cx.listener(move |_, _, window, cx| {
                                                 input.update(cx, |input, cx| {
-                                                    input.set_value("", window, cx)
+                                                    input.set_value_reported("", window, cx)
                                                 });
                                                 cx.notify();
                                             })),
@@ -431,7 +432,6 @@ impl Gallery {
                             .when(e.assignment_focus[i].is_focused(window), |d| {
                                 d.child(focus_outline(5.))
                             })
-                            .focus(|s| s.shadow(reference_focus_ring()))
                             .justify_start()
                             .h(px(35.))
                             .border_0()
@@ -768,7 +768,6 @@ impl Gallery {
                             .when(e.cancel_focus.is_focused(window), |d| {
                                 d.child(focus_outline(6.))
                             })
-                            .focus(|s| s.shadow(reference_focus_ring()))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.close_preset_manager(window, cx)
                             })),
@@ -784,7 +783,6 @@ impl Gallery {
                             .when(e.save_focus.is_focused(window), |d| {
                                 d.child(focus_outline(6.))
                             })
-                            .focus(|s| s.shadow(reference_focus_ring()))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 if can_save {
                                     this.save_preset(window, cx);
@@ -832,7 +830,6 @@ impl Gallery {
                     .when(e.close_focus.is_focused(window), |d| {
                         d.child(focus_outline(5.))
                     })
-                    .focus(|s| s.shadow(reference_focus_ring()))
                     .size(px(crate::controls::BUTTON_HEIGHT))
                     .p_0()
                     .border_0()
@@ -990,10 +987,7 @@ fn plain_input(
     div()
         .id(("preset-text", state.entity_id()))
         .track_focus(&state.focus_handle(cx))
-        .focus(|s| {
-            s.border_color(paint(crate::ACCENT))
-                .shadow(reference_focus_ring())
-        })
+        .focus(|s| s.border_color(paint(crate::ACCENT)))
         .relative()
         .when(state.focus_handle(cx).is_focused(window), |d| {
             d.child(focus_outline(7.))
@@ -1061,19 +1055,6 @@ fn bounds_marker(
         .absolute()
         .inset_0()
         .size_full()
-}
-
-fn reference_focus_ring() -> Vec<gpui::BoxShadow> {
-    [(crate::ACCENT, 5.), (SURFACE, 3.)]
-        .into_iter()
-        .map(|(color, spread)| gpui::BoxShadow {
-            color: paint(color).into(),
-            offset: gpui::point(px(0.), px(0.)),
-            blur_radius: px(0.),
-            spread_radius: px(spread),
-            inset: false,
-        })
-        .collect()
 }
 
 fn focus_outline(radius: f32) -> Div {

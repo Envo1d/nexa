@@ -48,15 +48,7 @@ impl Gallery {
             .bg(paint(Role::Surface))
             .border_1()
             .border_color(paint(LINE))
-            .focus(|style| {
-                style.border_color(paint(ACCENT)).shadow(vec![BoxShadow {
-                    color: tint(Role::Accent, 0x1c).into(),
-                    offset: point(px(0.0), px(0.0)),
-                    blur_radius: px(0.0),
-                    spread_radius: px(2.0),
-                    inset: false,
-                }])
-            })
+            .focus(|style| style.border_color(paint(ACCENT)))
             .gap(px(8.0))
             .px(px(10.0))
             .child(

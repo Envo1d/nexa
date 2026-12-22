@@ -8,6 +8,7 @@ use gpui::{Context, Div, RenderImage, UniformListScrollHandle, Window, div, prel
 use nexa_appearance::{Role, paint};
 
 use super::{Gallery, MUTED, collection, file_operations::Action, layout, shell::icon};
+use crate::reported_input::ReportedValue;
 use nexa_catalog::catalog::{self, Entry, SortMode};
 use nexa_catalog::catalog_db::{Kind, PAGE_SIZE, StagePage, StageQuery};
 
@@ -246,7 +247,7 @@ impl Gallery {
         };
         let draft = self.stage_search.draft.clone();
         self.search.update(cx, |state, cx| {
-            state.set_value(draft, window, cx);
+            state.set_value_reported(draft, window, cx);
         });
         self.focus.focus(window, cx);
         if stage && self.native_catalog {

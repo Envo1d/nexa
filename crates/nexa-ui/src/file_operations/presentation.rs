@@ -5,6 +5,7 @@ use gpui_component::input::{Backspace, Input};
 use nexa_appearance::{Role, paint, text, tint};
 
 use super::{Action, Choice, Gallery};
+use crate::reported_input::ReportedValue;
 use crate::{
     ACCENT, LINE, MUTED, TEXT, controls,
     details::{format_size, technical_facts},
@@ -452,7 +453,7 @@ impl Gallery {
                                 &name,
                             );
                             d.query
-                                .update(cx, |input, cx| input.set_value("", window, cx));
+                                .update(cx, |input, cx| input.set_value_reported("", window, cx));
                             d.applied_query =
                                 super::super::search_suggestions::append(&d.applied_query, &typed);
                             d.suggestions_open = false;

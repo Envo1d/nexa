@@ -13,6 +13,8 @@ use gpui::{
 use gpui_component::input::{InputEvent, InputState};
 use nexa_appearance::{Role, paint};
 
+use crate::reported_input::ReportedValue;
+
 mod assets;
 mod background;
 mod collection;
@@ -36,6 +38,7 @@ mod media_image;
 mod metadata_options;
 mod modal_backdrop;
 mod motion;
+mod reported_input;
 mod search_suggestions;
 mod selection;
 mod settings;
@@ -665,7 +668,7 @@ impl Gallery {
         }
         let query = terms.join("; ");
         self.search
-            .update(cx, |state, cx| state.set_value(query, window, cx));
+            .update(cx, |state, cx| state.set_value_reported(query, window, cx));
         self.refilter(true, cx);
     }
 

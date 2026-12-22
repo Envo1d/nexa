@@ -1,11 +1,12 @@
 use gpui::{
-    BoxShadow, Context, Div, Entity, Focusable, Subscription, UniformListScrollHandle, Window, div,
-    point, prelude::*, px, uniform_list,
+    Context, Div, Entity, Focusable, Subscription, UniformListScrollHandle, Window, div,
+    prelude::*, px, uniform_list,
 };
 use gpui_component::input::{Input, InputEvent, InputState};
-use nexa_appearance::{Role, clear, paint, tint};
+use nexa_appearance::{Role, clear, paint};
 
 use super::{ACCENT, Gallery, LINE, MUTED, TEXT, controls, shell::icon};
+use crate::reported_input::ReportedValue;
 use nexa_library::taxonomy::{Catalog, Category};
 
 mod select;
@@ -139,15 +140,7 @@ fn field_surface(
         .border_1()
         .border_color(paint(LINE))
         .bg(paint(Role::SurfaceRaised))
-        .focus(|style| {
-            style.border_color(paint(ACCENT)).shadow(vec![BoxShadow {
-                color: tint(Role::Accent, 0x1c).into(),
-                offset: point(px(0.0), px(0.0)),
-                blur_radius: px(0.0),
-                spread_radius: px(2.0),
-                inset: false,
-            }])
-        })
+        .focus(|style| style.border_color(paint(ACCENT)))
 }
 
 fn field_input(input: &Entity<InputState>) -> Input {
@@ -156,7 +149,7 @@ fn field_input(input: &Entity<InputState>) -> Input {
         .h(px(36.0))
         .line_height(px(15.0))
         .px(px(12.0))
-        .py(px(10.5))
+        .py_0()
         .gap(px(8.0))
         .text_size(px(12.0))
         .text_color(paint(TEXT))
@@ -292,13 +285,13 @@ impl Gallery {
         self.taxonomy.copyright = record.map_or_else(String::new, |r| r.copyright.clone());
         self.taxonomy
             .name
-            .update(cx, |state, cx| state.set_value(name, window, cx));
+            .update(cx, |state, cx| state.set_value_reported(name, window, cx));
         self.taxonomy.deleting = false;
         self.taxonomy.merging = false;
         self.taxonomy.merge_target = None;
         self.taxonomy
             .merge_search
-            .update(cx, |state, cx| state.set_value("", window, cx));
+            .update(cx, |state, cx| state.set_value_reported("", window, cx));
         self.load_linked_files(cx);
         self.taxonomy.select_open = false;
         self.taxonomy.error = None;
@@ -1326,7 +1319,7 @@ impl Gallery {
                                 .child(icon("close").size(px(16.0)))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.taxonomy.search.update(cx, |state, cx| {
-                                        state.set_value("", window, cx);
+                                        state.set_value_reported("", window, cx);
                                         state.focus(window, cx);
                                     });
                                 })),

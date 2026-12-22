@@ -26,6 +26,7 @@ use super::{
     Gallery,
     toasts::{ToastAction, ToastKind},
 };
+use crate::reported_input::ReportedValue;
 
 mod choices;
 mod close;
@@ -387,7 +388,7 @@ impl Gallery {
                 match Choices::initial(&infos, &available) {
                     Some((choices, custom)) => {
                         dialog.custom.update(cx, |state, cx| {
-                            state.set_value(custom, window, cx);
+                            state.set_value_reported(custom, window, cx);
                         });
                         dialog.stage = Stage::Form(Box::new(Form {
                             files,

@@ -31,7 +31,7 @@ impl Gallery {
             choices = choices.child(
                 motion::button(("wizard-scope", i))
                     .with_focus(&focus)
-                    .focus_ring(paint(Role::SurfaceAlt))
+                    .focus_ring()
                     .cursor_pointer()
                     .flex_1()
                     .flex_basis(px(0.))

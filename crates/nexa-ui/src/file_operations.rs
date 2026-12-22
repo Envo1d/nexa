@@ -8,6 +8,7 @@ use gpui::{AppContext, Context, Entity, FocusHandle, Window};
 use gpui_component::input::InputState;
 
 use super::Gallery;
+use crate::reported_input::ReportedValue;
 use nexa_catalog::catalog::Entry;
 
 mod date_order;
@@ -274,7 +275,7 @@ impl Gallery {
                         draft.main = None;
                         draft.picked = None;
                         draft.candidate_limit = 100;
-                        query.update(cx, |input, cx| input.set_value("", window, cx));
+                        query.update(cx, |input, cx| input.set_value_reported("", window, cx));
                         this.load_replacement_candidates(false, cx);
                     }
 

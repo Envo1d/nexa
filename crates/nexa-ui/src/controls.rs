@@ -12,7 +12,7 @@ pub(crate) const BUTTON_HEIGHT: f32 = 36.0;
 pub(crate) fn button(id: impl Into<ElementId>, title: &str) -> motion::MotionDiv {
     motion::button(id)
         .keyboard_focus(true)
-        .focus_ring(paint(Role::Surface))
+        .focus_ring()
         .flex()
         .flex_shrink_0()
         .items_center()

@@ -4,6 +4,7 @@ use gpui::{BoxShadow, Context, KeyDownEvent, MouseButton, Window, div, point, pr
 use nexa_appearance::{Role, paint, tint};
 
 use super::{Gallery, MUTED, TEXT, motion};
+use crate::reported_input::ReportedValue;
 use nexa_library::taxonomy::{Catalog, Category, Record};
 use nexa_util::naming;
 
@@ -159,7 +160,7 @@ impl Gallery {
                 &self.search.read(cx).value(),
             );
             self.search
-                .update(cx, |state, cx| state.set_value("", window, cx));
+                .update(cx, |state, cx| state.set_value_reported("", window, cx));
             self.search_suggestions.open = false;
             self.search_suggestions.active = None;
             self.refilter(true, cx);
@@ -173,7 +174,8 @@ impl Gallery {
         cx: &mut Context<Self>,
     ) {
         self.search_suggestions.applied = choose(&self.search_text(cx), name);
-        self.search.update(cx, |s, cx| s.set_value("", window, cx));
+        self.search
+            .update(cx, |s, cx| s.set_value_reported("", window, cx));
         // InputState emits Change asynchronously; close after that event has settled.
         let entity = cx.weak_entity();
         cx.defer(move |cx| {

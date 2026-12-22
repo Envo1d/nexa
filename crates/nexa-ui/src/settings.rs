@@ -4,6 +4,7 @@ use gpui::{AppContext, Context, Entity, ScrollHandle, Subscription, Window};
 use gpui_component::input::{InputEvent, InputState};
 
 use super::{ACCENT, Gallery, LINE, MUTED, SURFACE, TEXT, motion, shell::icon};
+use crate::reported_input::ReportedValue;
 use nexa_library::indexing::{ScanStatus, SourceKind};
 use nexa_media::preview_cache::CacheUsage;
 use nexa_platform::config::{Config, Locale, Store, Theme};
@@ -528,7 +529,7 @@ impl Gallery {
             config.gif_subfolder.clone(),
         ];
         for (field, value) in self.settings.fields.iter().zip(values) {
-            field.update(cx, |field, cx| field.set_value(value, window, cx));
+            field.update(cx, |field, cx| field.set_value_reported(value, window, cx));
         }
         self.settings.language = config.locale.index();
         self.settings.theme = config.theme.index();

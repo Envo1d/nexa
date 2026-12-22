@@ -6,6 +6,7 @@ use gpui_component::input::InputEvent;
 use super::{
     ARTIST, BATCH_THUMBNAILS, CHARACTERS, COPYRIGHTS, Gallery, TAGS, TITLE, metadata, workflow,
 };
+use crate::reported_input::ReportedValue;
 
 impl Gallery {
     pub(super) fn wizard_input_event(
@@ -112,7 +113,8 @@ impl Gallery {
         w.focused = None;
         w.active = None;
         w.error = None;
-        w.artist.update(cx, |s, cx| s.set_value(value, window, cx));
+        w.artist
+            .update(cx, |s, cx| s.set_value_reported(value, window, cx));
         cx.notify();
     }
 
@@ -285,7 +287,7 @@ impl Gallery {
         w.focused = None;
         w.active = None;
         w.error = None;
-        w.queries[field].update(cx, |s, cx| s.set_value("", window, cx));
+        w.queries[field].update(cx, |s, cx| s.set_value_reported("", window, cx));
         cx.notify();
     }
 

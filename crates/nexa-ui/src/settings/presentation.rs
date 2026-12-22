@@ -177,7 +177,7 @@ impl Gallery {
                         .text_size(px(nexa_appearance::text::BODY))
                         .line_height(px(16.0))
                         .px(px(11.0))
-                        .py(px(9.0))
+                        .py_0()
                         .text_color(paint(TEXT)),
                 ),
         )

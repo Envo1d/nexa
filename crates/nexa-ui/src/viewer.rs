@@ -6,6 +6,7 @@ use gpui::{
 use gpui_component::input::{InputEvent, InputState};
 
 use super::{Gallery, file_operations::Action};
+use crate::reported_input::ReportedValue;
 use cadence_gpui::VideoPlayerEvent;
 
 pub(crate) use disk::retire as retire_players;
@@ -105,7 +106,7 @@ impl Viewer {
                     {
                         this.viewer_state
                             .tag_input
-                            .update(cx, |input, cx| input.set_value(tag, window, cx));
+                            .update(cx, |input, cx| input.set_value_reported(tag, window, cx));
                     }
                     this.add_viewer_tag(window, cx);
                 }
@@ -324,7 +325,7 @@ impl Gallery {
         self.viewer_state.controls_until = Instant::now() + Duration::from_secs(2);
         self.viewer_state
             .tag_input
-            .update(cx, |input, cx| input.set_value("", window, cx));
+            .update(cx, |input, cx| input.set_value_reported("", window, cx));
         self.viewer_state.focus.focus(window, cx);
         self.viewer = true;
         self.marquee = None;
@@ -626,7 +627,7 @@ impl Gallery {
         {
             self.viewer_state
                 .tag_input
-                .update(cx, |input, cx| input.set_value("", window, cx));
+                .update(cx, |input, cx| input.set_value_reported("", window, cx));
             cx.notify();
             return;
         }
@@ -735,7 +736,7 @@ impl Gallery {
             entry.tags = tags;
             self.viewer_state
                 .tag_input
-                .update(cx, |input, cx| input.set_value("", window, cx));
+                .update(cx, |input, cx| input.set_value_reported("", window, cx));
             if !self.native_catalog {
                 self.tag_counts = nexa_catalog::catalog::tag_counts(&self.entries);
             }

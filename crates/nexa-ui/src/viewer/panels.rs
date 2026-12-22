@@ -3,6 +3,7 @@ use gpui_component::input::Input;
 use nexa_appearance::{Role, paint};
 
 use super::{Gallery, Panel, presentation::sized_icon_button};
+use crate::reported_input::ReportedValue;
 use crate::{LINE, MUTED, TEXT, shell::icon};
 
 impl Gallery {
@@ -196,7 +197,7 @@ impl Gallery {
                             })
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.viewer_state.tag_input.update(cx, |input, cx| {
-                                    input.set_value(value.clone(), window, cx)
+                                    input.set_value_reported(value.clone(), window, cx)
                                 });
                                 this.add_viewer_tag(window, cx);
                             }))

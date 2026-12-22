@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use gpui::{Context, Window};
 
 use super::{Gallery, collection, layout};
+use crate::reported_input::ReportedValue;
 use nexa_catalog::catalog::SortMode;
 use nexa_catalog::catalog_db::{self, BrowseQuery, Kind, PAGE_SIZE, Scope};
 
@@ -389,7 +390,7 @@ impl Gallery {
             self.search_suggestions.applied.clear();
         }
         self.search
-            .update(cx, |state, cx| state.set_value("", window, cx));
+            .update(cx, |state, cx| state.set_value_reported("", window, cx));
         self.refilter(true, cx);
     }
 

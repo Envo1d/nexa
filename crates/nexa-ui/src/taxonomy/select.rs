@@ -6,6 +6,7 @@ use gpui_component::{Selectable, popover::Popover};
 use nexa_appearance::{Role, paint, tint};
 
 use super::super::{ACCENT, Gallery, LINE, MUTED, TEXT, motion, shell::icon};
+use crate::reported_input::ReportedValue;
 use nexa_library::taxonomy::Category;
 
 impl Gallery {
@@ -40,7 +41,7 @@ impl Gallery {
                         .unwrap_or(0);
                     if *open {
                         open_search.update(cx, |state, cx| {
-                            state.set_value("", window, cx);
+                            state.set_value_reported("", window, cx);
                             state.focus(window, cx);
                         });
                     } else {

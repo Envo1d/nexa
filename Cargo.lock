@@ -3948,7 +3948,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "nexa"
-version = "3.14.1"
+version = "3.14.2"
 dependencies = [
  "gpui",
  "gpui-component",
@@ -4069,7 +4069,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-ui"
-version = "3.13.1"
+version = "3.13.2"
 dependencies = [
  "async-channel",
  "cadence-gpui",

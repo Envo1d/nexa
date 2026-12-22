@@ -3,6 +3,7 @@ use gpui_component::input::{Input, InputEvent, InputState};
 use nexa_appearance::{Role, paint, tint};
 
 use super::{Gallery, LINE, MUTED, SURFACE, TEXT, metadata_options, motion, shell};
+use crate::reported_input::ReportedValue;
 use nexa_catalog::catalog_db::Dictionary;
 
 mod batch;
@@ -234,10 +235,10 @@ impl Gallery {
             let w = self.distribution.as_mut().unwrap();
             w.values = metadata::entry_values(&current);
             w.artist.update(cx, |s, cx| {
-                s.set_value(current.details.artist.unwrap_or_default(), window, cx)
+                s.set_value_reported(current.details.artist.unwrap_or_default(), window, cx)
             });
             w.title.update(cx, |s, cx| {
-                s.set_value(
+                s.set_value_reported(
                     if current.video {
                         current.title
                     } else {
@@ -433,12 +434,14 @@ impl Gallery {
         w.focused = None;
         w.assignment = None;
         for query in &w.queries {
-            query.update(cx, |s, cx| s.set_value("", window, cx));
+            query.update(cx, |s, cx| s.set_value_reported("", window, cx));
         }
         if !w.retain {
             w.values = Default::default();
-            w.artist.update(cx, |s, cx| s.set_value("", window, cx));
-            w.title.update(cx, |s, cx| s.set_value("", window, cx));
+            w.artist
+                .update(cx, |s, cx| s.set_value_reported("", window, cx));
+            w.title
+                .update(cx, |s, cx| s.set_value_reported("", window, cx));
         }
         let health = w.health_target;
         let next = w.queue[w.position];
@@ -588,7 +591,7 @@ fn input(state: &Entity<InputState>) -> Input {
         .appearance(false)
         .h(px(34.))
         .px(px(12.))
-        .py(px(9.))
+        .py_0()
         .text_size(px(14.))
         .line_height(px(16.))
 }
