@@ -313,7 +313,7 @@ impl Gallery {
 
         let mut list = div()
             .id("date-order-list")
-            .flex_shrink()
+            .flex_shrink(1.0)
             .min_h_0()
             .h(px(418.0))
             .overflow_y_scroll()

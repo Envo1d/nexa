@@ -325,7 +325,7 @@ impl Gallery {
         self.viewer_state
             .tag_input
             .update(cx, |input, cx| input.set_value("", window, cx));
-        self.viewer_state.focus.focus(window);
+        self.viewer_state.focus.focus(window, cx);
         self.viewer = true;
         self.marquee = None;
         self.sort_open = false;
@@ -524,9 +524,9 @@ impl Gallery {
         }
         self.reload_stale_page(cx);
         if let Some(draft) = self.file_operation.as_ref() {
-            draft.focus.focus(window);
+            draft.focus.focus(window, cx);
         } else {
-            self.focus.focus(window);
+            self.focus.focus(window, cx);
         }
         tracing::info!(operation = "media_viewer", "Media viewer closed");
         cx.notify();

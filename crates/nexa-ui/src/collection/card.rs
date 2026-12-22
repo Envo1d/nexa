@@ -222,6 +222,7 @@ impl Gallery {
                     offset: point(px(0.0), px(6.0)),
                     blur_radius: px(20.0),
                     spread_radius: px(0.0),
+                    inset: false,
                 }])
             })
             .hover(move |view| {
@@ -245,7 +246,7 @@ impl Gallery {
             .cursor_pointer()
             .on_click(
                 cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                    this.collection_focus.focus(window);
+                    this.collection_focus.focus(window, cx);
                     this.select_card(index, event.modifiers());
                     if event.click_count() == 2 {
                         this.open_selected(window, cx);

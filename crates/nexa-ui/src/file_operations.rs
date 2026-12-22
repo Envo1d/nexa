@@ -334,7 +334,7 @@ impl Gallery {
                 }),
                 date_order: (action == Action::OrderByDate).then(date_order::DateOrderState::new),
             });
-            focus.focus(window);
+            focus.focus(window, cx);
             tracing::info!(
                 ?action,
                 storage =
@@ -676,7 +676,7 @@ impl Gallery {
         self.visible = visible;
         self.selected = selected;
         self.tag_counts = nexa_catalog::catalog::tag_counts(&self.entries);
-        draft.focus.focus(window);
+        draft.focus.focus(window, cx);
         cx.notify();
     }
 
@@ -693,7 +693,7 @@ impl Gallery {
                 .return_focus
                 .as_ref()
                 .unwrap_or(&self.focus)
-                .focus(window);
+                .focus(window, cx);
             tracing::debug!(action = ?draft.action, "File action draft closed");
             cx.notify();
         }
@@ -1136,12 +1136,12 @@ impl Gallery {
             return;
         };
         if backwards {
-            window.focus_prev();
+            window.focus_prev(cx);
         } else {
-            window.focus_next();
+            window.focus_next(cx);
         }
         if !draft.focus.contains_focused(window, cx) {
-            draft.focus.focus(window);
+            draft.focus.focus(window, cx);
         }
     }
 }

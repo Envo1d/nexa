@@ -248,7 +248,7 @@ impl Gallery {
         self.search.update(cx, |state, cx| {
             state.set_value(draft, window, cx);
         });
-        self.focus.focus(window);
+        self.focus.focus(window, cx);
         if stage && self.native_catalog {
             // The reference reloads the current Stage page whenever the
             // workspace opens; clearing the signature forces that refresh while
@@ -762,6 +762,7 @@ impl Gallery {
                     offset: gpui::point(px(0.0), px(20.0)),
                     blur_radius: px(56.0),
                     spread_radius: px(0.0),
+                    inset: false,
                 }])
                 .text_size(px(nexa_appearance::text::SMALL))
                 .child(

@@ -179,15 +179,15 @@ impl Gallery {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let advance = |window: &mut Window| {
+        let advance = |window: &mut Window, cx: &mut Context<Self>| {
             if backwards {
-                window.focus_prev();
+                window.focus_prev(cx);
             } else {
-                window.focus_next();
+                window.focus_next(cx);
             }
         };
         let Some(w) = self.distribution.as_mut() else {
-            advance(window);
+            advance(window, cx);
             return;
         };
         if let Some(e) = &w.preset_state.editor {
@@ -225,36 +225,36 @@ impl Gallery {
                 || (!backwards && last.is_focused(window))
             {
                 if backwards {
-                    last.focus(window);
+                    last.focus(window, cx);
                 } else {
-                    first.focus(window);
+                    first.focus(window, cx);
                 }
             } else {
-                advance(window);
+                advance(window, cx);
                 let assignment_focused = e.assignment.is_some()
                     && e.assignment_focus
                         .iter()
                         .any(|handle| handle.is_focused(window));
                 if !e.focus.contains_focused(window, cx) && !assignment_focused {
                     if backwards {
-                        last.focus(window);
+                        last.focus(window, cx);
                     } else {
-                        first.focus(window);
+                        first.focus(window, cx);
                     }
                 }
             }
         } else if w.presets {
             if !backwards && w.preset_state.manage_focus.is_focused(window) {
                 w.presets = false;
-                w.close_focus.focus(window);
+                w.close_focus.focus(window, cx);
             } else if backwards && w.preset_state.search.focus_handle(cx).is_focused(window) {
-                w.preset_state.trigger_focus.focus(window);
+                w.preset_state.trigger_focus.focus(window, cx);
             } else if !backwards && w.preset_state.trigger_focus.is_focused(window) {
                 w.preset_state
                     .search
                     .update(cx, |state, cx| state.focus(window, cx));
             } else {
-                advance(window);
+                advance(window, cx);
             }
         } else {
             let first = if w.done || w.editing {
@@ -268,17 +268,17 @@ impl Gallery {
                 || (!backwards && w.next_focus.is_focused(window))
             {
                 if backwards {
-                    w.next_focus.focus(window);
+                    w.next_focus.focus(window, cx);
                 } else {
-                    first.focus(window);
+                    first.focus(window, cx);
                 }
             } else {
-                advance(window);
+                advance(window, cx);
                 if !w.focus.contains_focused(window, cx) {
                     if backwards {
-                        w.next_focus.focus(window);
+                        w.next_focus.focus(window, cx);
                     } else {
-                        first.focus(window);
+                        first.focus(window, cx);
                     }
                 }
             }
@@ -317,13 +317,13 @@ impl Gallery {
                 editor.active = None;
             } else if editor.confirming_delete {
                 editor.confirming_delete = false;
-                editor.focus.focus(window);
+                editor.focus.focus(window, cx);
             } else {
                 self.close_preset_manager(window, cx);
             }
         } else if w.presets {
             w.presets = false;
-            w.preset_state.trigger_focus.focus(window);
+            w.preset_state.trigger_focus.focus(window, cx);
         } else if w.assignment.is_some() {
             w.assignment = None;
         } else if suggestions_visible {
@@ -344,7 +344,7 @@ impl Gallery {
             .return_focus
             .as_ref()
             .unwrap_or(&state.trigger_focus)
-            .focus(window);
+            .focus(window, cx);
         tracing::debug!(operation = "metadata_presets", "Demo preset manager closed");
         cx.notify();
     }
@@ -479,7 +479,7 @@ impl Gallery {
             .as_mut()
             .unwrap()
             .refresh_characters(window, cx);
-        focus.focus(window);
+        focus.focus(window, cx);
         tracing::info!(
             operation = "metadata_presets",
             create,
@@ -521,7 +521,7 @@ impl Gallery {
         e.confirming_delete = false;
         e.refresh_characters(window, cx);
         if duplicate {
-            e.focus.focus(window);
+            e.focus.focus(window, cx);
         }
         cx.notify();
     }
@@ -720,7 +720,7 @@ impl Gallery {
                                             .as_ref()
                                             .unwrap()
                                             .focus
-                                            .focus(window);
+                                            .focus(window, cx);
                                     }
                                 }
                                 Err(error) => {
@@ -754,7 +754,7 @@ impl Gallery {
             .as_ref()
             .unwrap()
             .focus
-            .focus(window);
+            .focus(window, cx);
     }
 
     pub(super) fn load_presets(&mut self, cx: &mut Context<Self>) {
@@ -829,7 +829,7 @@ impl Gallery {
             .into(),
         );
         w.preset_state.error = None;
-        w.preset_state.trigger_focus.focus(window);
+        w.preset_state.trigger_focus.focus(window, cx);
         tracing::info!(
             operation = "metadata_presets",
             "Demo preset applied to distribution draft"
@@ -923,7 +923,7 @@ impl Gallery {
                         e.assignment = Some(value);
                         e.assignment_enter_pending = true;
                         e.focused = None;
-                        e.assignment_focus[0].focus(window);
+                        e.assignment_focus[0].focus(window, cx);
                         cx.notify();
                         return;
                     }

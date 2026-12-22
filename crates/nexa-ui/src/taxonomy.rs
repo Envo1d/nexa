@@ -145,6 +145,7 @@ fn field_surface(
                 offset: point(px(0.0), px(0.0)),
                 blur_radius: px(0.0),
                 spread_radius: px(2.0),
+                inset: false,
             }])
         })
 }
@@ -210,7 +211,7 @@ impl Gallery {
             self.reset_taxonomy(window, cx);
         }
 
-        self.focus.focus(window);
+        self.focus.focus(window, cx);
         tracing::info!(
             operation = "open_dictionary",
             records = self.taxonomy.catalog.records.len(),
@@ -871,7 +872,7 @@ impl Gallery {
                     .collect()
             }),
         )
-        .track_scroll(editor.list_scroll.clone())
+        .track_scroll(&editor.list_scroll)
         .size_full();
         let rows = div()
             .flex_1()

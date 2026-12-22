@@ -245,7 +245,7 @@ impl Gallery {
 
         let focus = cx.focus_handle();
         let return_focus = window.focused(cx);
-        focus.focus(window);
+        focus.focus(window, cx);
         tracing::info!(
             operation = "file_compare",
             across_workspaces = left.stage != right.stage,
@@ -337,7 +337,7 @@ impl Gallery {
                 .return_focus
                 .as_ref()
                 .unwrap_or(&self.focus)
-                .focus(window);
+                .focus(window, cx);
             tracing::debug!(operation = "file_compare", "Comparison closed");
             cx.notify();
         }

@@ -44,7 +44,9 @@ impl Gallery {
             }
             InputEvent::Blur if w.focused == Some(field) => w.focused = None,
             // Ctrl+Enter confirms the whole form and is handled by the dialog.
-            InputEvent::PressEnter { secondary: false } => {
+            InputEvent::PressEnter {
+                secondary: false, ..
+            } => {
                 self.wizard_enter(field, window, cx);
             }
             _ => {}
@@ -194,7 +196,7 @@ impl Gallery {
             w.confirm_discard = true;
             w.focused = None;
             w.presets = false;
-            w.next_focus.focus(window);
+            w.next_focus.focus(window, cx);
             cx.notify();
             return;
         }

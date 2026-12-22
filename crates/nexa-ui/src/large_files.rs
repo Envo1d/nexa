@@ -394,7 +394,7 @@ impl Gallery {
         self.details_open = false;
         self.drawer_transition = motion::Transition::new(0.0, 220);
         self.sort_open = false;
-        self.focus.focus(window);
+        self.focus.focus(window, cx);
         self.large_files.reset_view();
         tracing::info!(
             operation = "open_large_files",
@@ -800,7 +800,7 @@ impl Gallery {
                     .collect::<Vec<_>>()
             }),
         )
-        .track_scroll(self.large_files.scroll.clone())
+        .track_scroll(&self.large_files.scroll)
         .size_full();
 
         div().relative().flex_1().min_h_0().child(list).child(

@@ -274,6 +274,7 @@ impl RenderOnce for MotionDiv {
                     offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
                     blur_radius: gpui::px(0.0),
                     spread_radius: gpui::px(if ring_background.is_some() { 5.0 } else { 2.0 }),
+                    inset: false,
                 }];
                 if let Some(background) = ring_background {
                     shadows[0].color = paint(super::ACCENT).into();
@@ -282,6 +283,7 @@ impl RenderOnce for MotionDiv {
                         offset: gpui::point(gpui::px(0.), gpui::px(0.)),
                         blur_radius: gpui::px(0.),
                         spread_radius: gpui::px(3.),
+                        inset: false,
                     });
                     style.shadow(shadows)
                 } else {
@@ -321,8 +323,7 @@ impl RenderOnce for MotionDiv {
                 .element
                 .style()
                 .text
-                .as_ref()
-                .and_then(|text| text.color)
+                .color
                 .unwrap_or(window.text_style().color);
             self.element = self
                 .element

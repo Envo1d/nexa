@@ -348,7 +348,7 @@ impl Gallery {
                         sized_icon_button("viewer-panel-close", "close", false, 16.0).on_click(
                             cx.listener(|this, _, window, cx| {
                                 this.viewer_state.panel = None;
-                                this.viewer_state.focus.focus(window);
+                                this.viewer_state.focus.focus(window, cx);
                                 cx.notify();
                             }),
                         ),

@@ -15,6 +15,7 @@ nexa-util.workspace = true
 
 gpui.workspace = true
 gpui-component.workspace = true
+gpui_platform.workspace = true
 raw-window-handle.workspace = true
 tracing.workspace = true
 velopack.workspace = true

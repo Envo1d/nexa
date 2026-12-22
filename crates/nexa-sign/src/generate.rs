@@ -12,7 +12,7 @@ use std::{
 };
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use minisign::KeyPair;
+use minisign::{KeyAlgorithm, KeyPair};
 
 const USAGE: &str = "Usage: nexa-sign generate [--output-dir <directory>]";
 const SECRET_KEY_FILE: &str = "updater.key";
@@ -87,8 +87,10 @@ pub(super) fn generate(directory: &Path) -> Result<GeneratedFiles, String> {
     }
 
     let password = random_password()?;
-    let key_pair = KeyPair::generate_encrypted_keypair(Some(password.clone()))
-        .map_err(|error| format!("Cannot generate the key pair: {error}"))?;
+    // Installed apps verify Ed25519 only; minisign defaults to SLH-DSA.
+    let key_pair =
+        KeyPair::generate_encrypted_keypair(KeyAlgorithm::Ed25519, Some(password.clone()))
+            .map_err(|error| format!("Cannot generate the key pair: {error}"))?;
     let secret_key = key_pair
         .sk
         .to_box(None)
@@ -118,7 +120,7 @@ pub(super) fn generate(directory: &Path) -> Result<GeneratedFiles, String> {
 /// 40 base64 characters of a discarded key pair's public point. minisign draws
 /// its seed from the operating system, so no separate random source is needed.
 fn random_password() -> Result<String, String> {
-    let discarded = KeyPair::generate_unencrypted_keypair()
+    let discarded = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519)
         .map_err(|error| format!("Cannot generate a password: {error}"))?;
     let encoded = discarded
         .pk

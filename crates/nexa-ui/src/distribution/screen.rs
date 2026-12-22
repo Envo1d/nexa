@@ -48,8 +48,8 @@ impl Gallery {
                     .h(px(height))
                     .track_focus(&w.focus)
                     .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
-                        let confirm =
-                            event.keystroke.key == "enter" && event.keystroke.modifiers.secondary();
+                        let confirm = event.keystroke.key == "enter"
+                            && event.keystroke.modifiers.secondary(cx);
                         if !confirm {
                             return;
                         }
@@ -74,6 +74,7 @@ impl Gallery {
                         offset: gpui::point(px(0.), px(20.)),
                         blur_radius: px(56.),
                         spread_radius: px(0.),
+                        inset: false,
                     }])
                     .overflow_hidden()
                     .child(self.wizard_header(window, cx))

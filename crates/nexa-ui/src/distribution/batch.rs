@@ -54,14 +54,14 @@ impl Gallery {
                             let all = !this.distribution.as_ref().unwrap().all;
                             this.wizard_set_scope(all, cx);
                             this.distribution.as_ref().unwrap().scope_focus[usize::from(all)]
-                                .focus(window);
+                                .focus(window, cx);
                             cx.stop_propagation();
                         }
                     }))
                     .child(label)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.wizard_set_scope(i == 1, cx);
-                        this.distribution.as_ref().unwrap().scope_focus[i].focus(window);
+                        this.distribution.as_ref().unwrap().scope_focus[i].focus(window, cx);
                     })),
             );
         }

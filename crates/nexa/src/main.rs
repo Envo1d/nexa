@@ -3,7 +3,7 @@
 
 use std::{ffi::OsString, path::PathBuf};
 
-use gpui::{App, AppContext, Application, WindowOptions, px, size};
+use gpui::{App, AppContext, WindowOptions, px, size};
 use gpui_component::Root;
 
 use nexa_appearance as appearance;
@@ -164,7 +164,7 @@ fn main() {
         window_state::enable(path.clone());
     }
 
-    Application::new()
+    gpui_platform::application()
         .with_assets(ui::Assets)
         .run(move |cx: &mut App| {
             let (store, catalog_seed) = if launch.demo {
@@ -191,7 +191,7 @@ fn main() {
             ui::init(cx);
             appearance::apply(settings.theme.index(), cx);
             i18n::apply(settings.locale.index());
-            cx.on_window_closed(|cx| {
+            cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     cx.quit();
                 }
@@ -200,7 +200,7 @@ fn main() {
 
             let (window_bounds, display_id) =
                 window_state::initial_bounds(window_state_path.as_deref(), cx);
-            let result = cx.open_window(
+            let opening = cx.open_window(
                 WindowOptions {
                     window_min_size: Some(size(
                         px(window_state::MIN_WIDTH),
@@ -249,11 +249,19 @@ fn main() {
                     })
                 },
             );
-            if let Err(error) = result {
-                tracing::error!(%error, "Could not open the main window");
-                cx.quit();
-            }
-            cx.activate(true);
+
+            cx.spawn(async move |cx| {
+                let opened = opening.await;
+
+                cx.update(|cx| {
+                    if let Err(error) = opened {
+                        tracing::error!(%error, "Could not open the main window");
+                        cx.quit();
+                    }
+                    cx.activate(true);
+                });
+            })
+            .detach();
         });
     // Covers the titlebar close, Alt+F4 and every other quit path.
     window_state::save();

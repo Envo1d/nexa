@@ -410,7 +410,7 @@ impl Gallery {
             .and_then(|menu| menu.return_focus)
             .or_else(|| window.focused(cx));
         let focus = cx.focus_handle();
-        focus.focus(window);
+        focus.focus(window, cx);
         self.marquee = None;
         self.search_suggestions.open = false;
         self.context_menu = Some(Menu {
@@ -436,7 +436,7 @@ impl Gallery {
             && menu.focus.is_focused(window)
             && let Some(focus) = menu.return_focus
         {
-            focus.focus(window);
+            focus.focus(window, cx);
         }
         cx.notify();
     }
@@ -610,11 +610,12 @@ impl Gallery {
                             offset: point(px(0.), px(12.)),
                             blur_radius: px(36.),
                             spread_radius: px(0.),
+                            inset: false,
                         }])
                         .on_mouse_down_out(cx.listener(|this, _, window, cx| {
                             this.dismiss_card_context_menu(window, cx)
                         }))
-                        .on_scroll_wheel(cx.listener(|this, _, window, cx| {
+                        .on_scroll(cx.listener(|this, _, window, cx| {
                             this.dismiss_card_context_menu(window, cx)
                         }))
                         .when_some(heading, |view, heading| {

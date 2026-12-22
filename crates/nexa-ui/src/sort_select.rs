@@ -33,7 +33,7 @@ impl Gallery {
                         .unwrap_or(0);
 
                     if !open {
-                        this.sort_focus.focus(window);
+                        this.sort_focus.focus(window, cx);
                     }
 
                     cx.notify();
@@ -48,7 +48,7 @@ impl Gallery {
             // Popover adds a 4px anchor offset; the reference gap is 6px.
             .pt(px(2.0))
             .content(move |state, window, cx| {
-                state.focus_handle(cx).focus(window);
+                state.focus_handle(cx).focus(window, cx);
 
                 let Some(entity) = gallery.upgrade() else {
                     return div().id("sort-unavailable").into_any_element();
@@ -74,6 +74,7 @@ impl Gallery {
                         offset: point(px(0.0), px(10.0)),
                         blur_radius: px(28.0),
                         spread_radius: px(0.0),
+                        inset: false,
                     }])
                     .on_key_down(cx.listener(
                         move |state, event: &gpui::KeyDownEvent, window, cx| {

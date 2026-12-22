@@ -4,8 +4,8 @@
 use std::{sync::Arc, time::Duration};
 
 use gpui::{
-    Animation, AnimationExt, AppContext, Application, Bounds, Context, FontWeight, Render, Window,
-    WindowBounds, WindowOptions, div, img, prelude::*, px, relative, size,
+    Animation, AnimationExt, AppContext, Bounds, Context, FontWeight, Render, Window, WindowBounds,
+    WindowOptions, div, img, prelude::*, px, relative, size,
 };
 use nexa_appearance::{Role, paint, tint};
 
@@ -20,14 +20,14 @@ struct UpdateWindow {
 pub fn run(state: Arc<HelperState>, theme: nexa_platform::config::Theme) -> Result<(), String> {
     let (sender, receiver) = std::sync::mpsc::channel::<Result<(), String>>();
 
-    Application::new()
+    gpui_platform::application()
         .with_assets(super::super::super::Assets)
         .run(move |cx| {
             gpui_component::init(cx);
             nexa_appearance::apply(theme.index(), cx);
 
             let window_state = state.clone();
-            let result = cx.open_window(
+            let opening = cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                         None,
@@ -71,23 +71,29 @@ pub fn run(state: Arc<HelperState>, theme: nexa_platform::config::Theme) -> Resu
                 },
             );
 
-            match result {
-                Ok(_) => {
-                    tracing::info!("Independent update window created");
-                    let _ = sender.send(Ok(()));
-                    cx.on_window_closed(|cx| {
-                        if cx.windows().is_empty() {
-                            cx.quit();
-                        }
-                    })
-                    .detach();
-                    cx.activate(true);
-                }
-                Err(error) => {
-                    let _ = sender.send(Err(error.to_string()));
+            cx.on_window_closed(|cx, _| {
+                if cx.windows().is_empty() {
                     cx.quit();
                 }
-            }
+            })
+            .detach();
+
+            cx.spawn(async move |cx| {
+                let opened = opening.await;
+
+                cx.update(|cx| match opened {
+                    Ok(_) => {
+                        tracing::info!("Independent update window created");
+                        let _ = sender.send(Ok(()));
+                        cx.activate(true);
+                    }
+                    Err(error) => {
+                        let _ = sender.send(Err(error.to_string()));
+                        cx.quit();
+                    }
+                });
+            })
+            .detach();
         });
 
     receiver

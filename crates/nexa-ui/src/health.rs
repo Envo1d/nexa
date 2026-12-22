@@ -264,7 +264,7 @@ impl Gallery {
         self.details_open = false;
         self.drawer_transition = super::motion::Transition::new(0.0, 220);
         self.sort_open = false;
-        self.focus.focus(window);
+        self.focus.focus(window, cx);
         if self.native_catalog {
             self.health.category = 3;
             self.health.native.reset_view();

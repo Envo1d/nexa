@@ -113,6 +113,7 @@ pub(crate) fn dialog() -> Div {
             offset: point(px(0.0), px(20.0)),
             blur_radius: px(56.0),
             spread_radius: px(0.0),
+            inset: false,
         }])
 }
 

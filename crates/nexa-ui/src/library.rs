@@ -393,9 +393,9 @@ impl Gallery {
         self.refilter(true, cx);
     }
 
-    /// Keyboard grid navigation used by the collection focus scope. GPUI 0.2.2
-    /// has no accessibility tree API, so this is the feasible accessibility
-    /// improvement: full keyboard selection and activation.
+    /// Keyboard grid navigation used by the collection focus scope: full
+    /// keyboard selection and activation. No accessibility-tree semantics are
+    /// attached to the collection.
     pub(super) fn keyboard_navigate(
         &mut self,
         key: &str,

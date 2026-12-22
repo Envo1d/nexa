@@ -328,7 +328,7 @@ impl Gallery {
             custom,
             _subscription: subscription,
         });
-        self.focus.focus(window);
+        self.focus.focus(window, cx);
         self.prepare_compression(window, cx);
     }
 

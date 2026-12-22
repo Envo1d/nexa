@@ -199,7 +199,7 @@ impl Gallery {
                     .collect()
             }),
         )
-        .track_scroll(self.scroll.clone())
+        .track_scroll(&self.scroll)
         .w_full()
         .h_full();
 
@@ -252,11 +252,11 @@ impl Gallery {
                 }
                 this.keyboard_navigate(key, event.keystroke.modifiers, window, cx);
             }))
-            .on_scroll_wheel(cx.listener(|_, _, _, cx| {
+            .on_scroll(cx.listener(|_, _, _, cx| {
                 cx.notify();
             }))
             .capture_any_mouse_down(cx.listener(move |this, event, window, cx| {
-                this.collection_focus.focus(window);
+                this.collection_focus.focus(window, cx);
                 this.start_marquee(event, layout, window, cx);
             }))
             .child(list)
@@ -381,6 +381,7 @@ impl Gallery {
                             offset: gpui::point(px(0.0), px(4.0)),
                             blur_radius: px(16.0),
                             spread_radius: px(0.0),
+                            inset: false,
                         }])
                         .cursor_pointer()
                         .hover_colors(
@@ -390,7 +391,7 @@ impl Gallery {
                         )
                         .child(icon("up").size(px(20.0)))
                         .on_click(cx.listener(|this, _, window, cx| {
-                            this.collection_focus.focus(window);
+                            this.collection_focus.focus(window, cx);
                             this.scroll.scroll_to_item(0, gpui::ScrollStrategy::Top);
                             cx.notify();
                         })),

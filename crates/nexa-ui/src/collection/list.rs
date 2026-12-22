@@ -34,7 +34,7 @@ fn cell(width: f32) -> Div {
 
 fn title_cell() -> Div {
     div()
-        .flex_grow()
+        .flex_grow(1.0)
         .flex_basis(px(140.0))
         .min_w_0()
         .overflow_hidden()
@@ -43,7 +43,7 @@ fn title_cell() -> Div {
 
 fn tags_cell() -> Div {
     div()
-        .flex_grow()
+        .flex_grow(1.0)
         .flex_basis(px(100.0))
         .min_w_0()
         .overflow_hidden()

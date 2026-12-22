@@ -137,18 +137,21 @@ pub fn apply(index: usize, cx: &mut App) {
         None,
         cx,
     );
-    let theme = Theme::global_mut(cx);
-    theme.font_family = "Segoe UI".into();
-    theme.background = paint(Role::SurfaceRaised).into();
-    theme.foreground = paint(Role::Text).into();
-    theme.border = paint(Role::Line).into();
-    theme.input = paint(Role::Line).into();
-    theme.ring = paint(Role::Accent).into();
-    theme.muted_foreground = paint(Role::Muted).into();
-    theme.popover = paint(Role::SurfaceRaised).into();
-    theme.primary = paint(Role::AccentFill).into();
-    theme.scrollbar_thumb = paint(Role::ScrollThumb).into();
-    theme.scrollbar_thumb_hover = paint(Role::ScrollThumb).into();
+    // `update` also rewrites the theme tokens and the projection the
+    // scrollbars paint from; editing the global in place leaves both stale.
+    Theme::update(cx, |theme| {
+        theme.font_family = "Segoe UI".into();
+        theme.background = paint(Role::SurfaceRaised).into();
+        theme.foreground = paint(Role::Text).into();
+        theme.border = paint(Role::Line).into();
+        theme.input = paint(Role::Line).into();
+        theme.ring = paint(Role::Accent).into();
+        theme.muted_foreground = paint(Role::Muted).into();
+        theme.popover = paint(Role::SurfaceRaised).into();
+        theme.primary = paint(Role::AccentFill).into();
+        theme.scrollbar_thumb = paint(Role::ScrollThumb).into();
+        theme.scrollbar_thumb_hover = paint(Role::ScrollThumb).into();
+    });
     cx.refresh_windows();
 }
 

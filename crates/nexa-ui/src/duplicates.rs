@@ -512,7 +512,7 @@ impl Gallery {
         self.details_open = false;
         self.drawer_transition = motion::Transition::new(0.0, 220);
         self.sort_open = false;
-        self.focus.focus(window);
+        self.focus.focus(window, cx);
         tracing::info!(
             operation = "open_duplicates",
             storage = if self.native_catalog {

@@ -1,7 +1,7 @@
 use gpui::{Context, Div, Window, WindowControlArea, div, img, prelude::*, px};
 use gpui_component::{
     Icon, IconName,
-    scroll::{Scrollbar, ScrollbarShow},
+    scroll::{Scrollbar, ScrollbarMode},
 };
 use nexa_appearance::{Role, clear, paint};
 
@@ -448,12 +448,9 @@ impl Gallery {
                                     }))
                             })),
                     )
-                    .child(
-                        div().absolute().top_0().right_0().bottom_0().child(
-                            Scrollbar::vertical(&self.tags_scroll)
-                                .scrollbar_show(ScrollbarShow::Scrolling),
-                        ),
-                    ),
+                    .child(div().absolute().top_0().right_0().bottom_0().child(
+                        Scrollbar::vertical(&self.tags_scroll).mode(ScrollbarMode::Scrolling),
+                    )),
             )
     }
 }

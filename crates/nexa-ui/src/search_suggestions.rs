@@ -256,6 +256,7 @@ impl Gallery {
                         offset: point(px(0.), px(8.)),
                         blur_radius: px(24.),
                         spread_radius: px(0.),
+                        inset: false,
                     }])
                     .children(options.into_iter().enumerate().map(|(index, record)| {
                         let applied_label = label(&record);

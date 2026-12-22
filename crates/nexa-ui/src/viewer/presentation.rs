@@ -147,22 +147,20 @@ impl Gallery {
             .when(self.viewer_state.drag.is_some(), |view| {
                 view.cursor(gpui::CursorStyle::ClosedHand)
             })
-            .on_scroll_wheel(
-                cx.listener(|this, event: &gpui::ScrollWheelEvent, window, cx| {
-                    if this.viewer_state.natural.is_none() {
-                        return;
-                    }
-                    let factor = if event.delta.pixel_delta(px(16.0)).y < px(0.0) {
-                        1.0 / 1.15
-                    } else {
-                        1.15
-                    };
-                    this.viewer_state
-                        .set_zoom(this.viewer_state.zoom * factor, window);
-                    cx.stop_propagation();
-                    cx.notify();
-                }),
-            )
+            .on_scroll(cx.listener(|this, event: &gpui::ScrollEvent, window, cx| {
+                if this.viewer_state.natural.is_none() {
+                    return;
+                }
+                let factor = if event.delta.pixel_delta(px(16.0)).y < px(0.0) {
+                    1.0 / 1.15
+                } else {
+                    1.15
+                };
+                this.viewer_state
+                    .set_zoom(this.viewer_state.zoom * factor, window);
+                cx.stop_propagation();
+                cx.notify();
+            }))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event: &gpui::MouseDownEvent, _, _| {
@@ -220,7 +218,7 @@ impl Gallery {
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
                     this.viewer_state.panel = None;
-                    this.viewer_state.focus.focus(window);
+                    this.viewer_state.focus.focus(window, cx);
                     cx.notify();
                 }),
             );
@@ -469,7 +467,7 @@ impl Gallery {
                             } else {
                                 Some(panel)
                             };
-                            this.viewer_state.focus.focus(window);
+                            this.viewer_state.focus.focus(window, cx);
                             cx.notify();
                         }),
                     )
@@ -695,7 +693,7 @@ impl Gallery {
             } else if self.viewer_state.track_menu.is_some() {
                 self.close_track_menu(window, cx);
             } else if self.viewer_state.panel.take().is_some() {
-                self.viewer_state.focus.focus(window);
+                self.viewer_state.focus.focus(window, cx);
             } else if self.viewer_state.fullscreen {
                 self.toggle_video_fullscreen(window, cx);
             } else {

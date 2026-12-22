@@ -520,7 +520,7 @@ impl Gallery {
         workflow.modal = true;
         // Focus the panel so no button shows a focus frame until Tab is pressed;
         // Enter and Space still cancel.
-        workflow.focus.focus(window);
+        workflow.focus.focus(window, cx);
         cx.notify();
     }
 
@@ -532,7 +532,7 @@ impl Gallery {
             .return_focus
             .as_ref()
             .unwrap_or(&self.focus)
-            .focus(window);
+            .focus(window, cx);
         cx.notify();
     }
 
@@ -544,11 +544,11 @@ impl Gallery {
     ) {
         let workflow = &self.settings.workflow;
         if workflow.cancel.is_focused(window) {
-            workflow.install.focus(window);
+            workflow.install.focus(window, cx);
         } else if workflow.install.is_focused(window) || !backwards {
-            workflow.cancel.focus(window);
+            workflow.cancel.focus(window, cx);
         } else {
-            workflow.install.focus(window);
+            workflow.install.focus(window, cx);
         }
         cx.notify();
     }

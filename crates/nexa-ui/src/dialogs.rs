@@ -44,21 +44,18 @@ pub(super) fn open(
         let result = match ready {
             Ok(()) => {
                 tracing::info!(operation, "Opening native file dialog");
-                match cx.update(|cx| cx.prompt_for_paths(options)) {
-                    Ok(prompt) => match prompt.await {
-                        Ok(Ok(paths)) => {
-                            tracing::info!(
-                                operation,
-                                selected = paths.as_ref().map_or(0, Vec::len),
-                                "Native file dialog returned"
-                            );
-                            Ok(paths)
-                        }
-                        Ok(Err(_)) | Err(_) => Err("The native file dialog failed.".to_owned()),
-                    },
-                    Err(_) => {
-                        Err("The application closed before the dialog could open.".to_owned())
+                let prompt = cx.update(|cx| cx.prompt_for_paths(options));
+
+                match prompt.await {
+                    Ok(Ok(paths)) => {
+                        tracing::info!(
+                            operation,
+                            selected = paths.as_ref().map_or(0, Vec::len),
+                            "Native file dialog returned"
+                        );
+                        Ok(paths)
                     }
+                    Ok(Err(_)) | Err(_) => Err("The native file dialog failed.".to_owned()),
                 }
             }
             Err(error) => Err(error),
@@ -134,13 +131,14 @@ pub(super) fn save(
             }
         };
         let result = match ready {
-            Ok(()) => match cx.update(|cx| cx.prompt_for_new_path(&directory, Some(&name))) {
-                Ok(prompt) => match prompt.await {
+            Ok(()) => {
+                let prompt = cx.update(|cx| cx.prompt_for_new_path(&directory, Some(&name)));
+
+                match prompt.await {
                     Ok(Ok(path)) => Ok(path),
                     _ => Err("Не удалось открыть диалог сохранения.".into()),
-                },
-                Err(_) => Err("Окно закрыто.".into()),
-            },
+                }
+            }
             Err(error) => Err(error),
         };
 

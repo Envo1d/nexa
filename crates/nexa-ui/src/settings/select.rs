@@ -1,5 +1,5 @@
 use gpui::{
-    App, BoxShadow, Context, Corner, Focusable, IntoElement, RenderOnce, WeakEntity, Window, div,
+    Anchor, App, BoxShadow, Context, Focusable, IntoElement, RenderOnce, WeakEntity, Window, div,
     point, prelude::*, px,
 };
 use gpui_component::{Selectable, popover::Popover};
@@ -38,9 +38,9 @@ impl Gallery {
         })
         .appearance(false)
         .anchor(if theme {
-            Corner::BottomLeft
+            Anchor::BottomLeft
         } else {
-            Corner::TopLeft
+            Anchor::TopLeft
         })
         .open(self.settings.select_open[slot])
         .on_open_change(move |opened, window, cx| {
@@ -58,7 +58,7 @@ impl Gallery {
                     this.settings.language
                 };
                 if !opened {
-                    this.settings.select_focus[slot].focus(window);
+                    this.settings.select_focus[slot].focus(window, cx);
                 }
                 cx.notify();
             });
@@ -74,7 +74,7 @@ impl Gallery {
         .when(theme, |view| view.pb(px(2.0)))
         .when(!theme, |view| view.pt(px(2.0)))
         .content(move |state, window, cx| {
-            state.focus_handle(cx).focus(window);
+            state.focus_handle(cx).focus(window, cx);
             let active = gallery
                 .upgrade()
                 .map(|view| view.read(cx).settings.select_active[slot])
@@ -100,6 +100,7 @@ impl Gallery {
                     offset: point(px(0.0), px(10.0)),
                     blur_radius: px(28.0),
                     spread_radius: px(0.0),
+                    inset: false,
                 }])
                 .on_key_down(
                     cx.listener(move |state, event: &gpui::KeyDownEvent, window, cx| {

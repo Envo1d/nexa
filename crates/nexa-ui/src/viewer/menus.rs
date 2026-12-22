@@ -119,7 +119,7 @@ impl Gallery {
 
     pub(super) fn close_track_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.viewer_state.track_menu = None;
-        self.viewer_state.focus.focus(window);
+        self.viewer_state.focus.focus(window, cx);
         self.show_video_controls(cx);
     }
 
@@ -186,6 +186,7 @@ impl Gallery {
                 offset: point(px(0.0), px(20.0)),
                 blur_radius: px(56.0),
                 spread_radius: px(0.0),
+                inset: false,
             }])
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())

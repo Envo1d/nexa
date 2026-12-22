@@ -51,7 +51,7 @@ impl Gallery {
                                 s.focus(window, cx);
                             });
                         } else {
-                            w.preset_state.trigger_focus.focus(window);
+                            w.preset_state.trigger_focus.focus(window, cx);
                         }
                         cx.notify();
                     })),
@@ -706,7 +706,7 @@ impl Gallery {
                                 .as_ref()
                                 .unwrap()
                                 .focus
-                                .focus(window);
+                                .focus(window, cx);
                             cx.notify();
                         })),
                 );
@@ -733,7 +733,7 @@ impl Gallery {
                                     .unwrap();
                                 if e.selected.is_some() {
                                     e.confirming_delete = true;
-                                    e.focus.focus(window);
+                                    e.focus.focus(window, cx);
                                 }
                                 cx.notify();
                             })),
@@ -1046,6 +1046,7 @@ fn reference_shadow() -> Vec<gpui::BoxShadow> {
         offset: gpui::point(px(0.), px(20.)),
         blur_radius: px(70.),
         spread_radius: px(0.),
+        inset: false,
     }]
 }
 
@@ -1070,6 +1071,7 @@ fn reference_focus_ring() -> Vec<gpui::BoxShadow> {
             offset: gpui::point(px(0.), px(0.)),
             blur_radius: px(0.),
             spread_radius: px(spread),
+            inset: false,
         })
         .collect()
 }

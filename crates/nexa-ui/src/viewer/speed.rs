@@ -75,6 +75,7 @@ impl Gallery {
                 offset: point(px(0.0), px(10.0)),
                 blur_radius: px(28.0),
                 spread_radius: px(0.0),
+                inset: false,
             }])
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -115,7 +116,7 @@ impl Gallery {
 
     pub(super) fn close_video_speed_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.viewer_state.speed_open = false;
-        self.viewer_state.focus.focus(window);
+        self.viewer_state.focus.focus(window, cx);
         self.show_video_controls(cx);
     }
 

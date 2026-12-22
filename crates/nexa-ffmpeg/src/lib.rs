@@ -271,7 +271,10 @@ fn extract_into(
             continue;
         }
 
-        let path = entry.name().replace('\\', "/");
+        let path = entry
+            .name()
+            .map_err(|error| Error::Archive(error.to_string()))?
+            .replace('\\', "/");
         let mut parts = path.rsplit('/');
         let file = parts.next().unwrap_or_default().to_owned();
         let folder = parts.next().unwrap_or_default();

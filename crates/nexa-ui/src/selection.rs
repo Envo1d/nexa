@@ -305,7 +305,7 @@ impl Gallery {
             offset,
             base,
         ));
-        self.focus.focus(window);
+        self.focus.focus(window, cx);
         window.prevent_default();
         self.update_marquee(cx);
         self.schedule_marquee_frame(window, cx);
@@ -379,7 +379,7 @@ impl Gallery {
                 marquee.last_frame = now;
                 let scroll = this.scroll.0.borrow().base_handle.clone();
                 let current = scroll.offset();
-                let max = scroll.max_offset().height;
+                let max = scroll.max_offset().y;
                 scroll.set_offset(point(
                     current.x,
                     (current.y - px(delta)).clamp(-max, px(0.0)),

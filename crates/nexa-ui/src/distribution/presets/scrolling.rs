@@ -29,7 +29,7 @@ pub(in crate::distribution) fn scrollbar(
         |bounds, _, _| bounds,
         move |_, _, window, cx| {
             let bounds = scroll.bounds();
-            let maximum = scroll.max_offset().height;
+            let maximum = scroll.max_offset().y;
             let overflowing = maximum > px(0.);
             if overflow.replace(overflowing) != overflowing {
                 cx.notify(view);

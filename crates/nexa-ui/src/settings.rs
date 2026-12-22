@@ -499,7 +499,7 @@ impl Gallery {
         self.settings.saved = false;
         self.settings.cache_message = None;
         self.settings.select_open = [false; 2];
-        self.focus.focus(window);
+        self.focus.focus(window, cx);
         self.settings_refresh_cache_usage(cx);
         tracing::info!(
             operation = "open_settings",

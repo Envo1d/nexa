@@ -19,7 +19,7 @@ impl Gallery {
             .max_h(px(max_height.max(0.0)))
             .on_mouse_down(
                 gpui::MouseButton::Left,
-                cx.listener(|this, _, window, _| this.collection_focus.focus(window)),
+                cx.listener(|this, _, window, cx| this.collection_focus.focus(window, cx)),
             );
 
         let selected = if self.selection.len() == 1 {

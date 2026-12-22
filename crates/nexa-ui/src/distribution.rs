@@ -359,7 +359,7 @@ impl Gallery {
                             w.completed = count;
                             w.done = true;
                             w.dirty = true;
-                            w.next_focus.focus(window);
+                            w.next_focus.focus(window, cx);
                             tracing::info!(
                                 operation = if editing {
                                     "file_metadata"
@@ -406,7 +406,7 @@ impl Gallery {
         }
         w.completed = count;
         w.done = true;
-        w.next_focus.focus(window);
+        w.next_focus.focus(window, cx);
         tracing::info!(
             operation = "distribution",
             count,
@@ -461,7 +461,7 @@ impl Gallery {
         if let Some(w) = self.distribution.take() {
             // The dialog's focus handles are gone; without a focused element
             // the collection shortcuts would not be dispatched.
-            self.focus.focus(window);
+            self.focus.focus(window, cx);
 
             if self.native_catalog {
                 if w.dirty {
@@ -632,5 +632,6 @@ fn wizard_glow(width: f32, height: f32) -> Div {
             offset: gpui::point(px(0.), px(0.)),
             blur_radius: px(width * 0.14),
             spread_radius: px(0.),
+            inset: false,
         }])
 }

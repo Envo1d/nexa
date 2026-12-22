@@ -44,7 +44,7 @@ impl Gallery {
                             state.focus(window, cx);
                         });
                     } else {
-                        this.taxonomy.select_focus.focus(window);
+                        this.taxonomy.select_focus.focus(window, cx);
                     }
                     cx.notify();
                 });
@@ -139,6 +139,7 @@ impl Gallery {
                         offset: point(px(0.0), px(20.0)),
                         blur_radius: px(50.0),
                         spread_radius: px(0.0),
+                        inset: false,
                     }])
                     .on_key_down(cx.listener(
                         move |state, event: &gpui::KeyDownEvent, window, cx| {

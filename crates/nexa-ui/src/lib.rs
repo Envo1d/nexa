@@ -239,7 +239,7 @@ impl Gallery {
                 .placeholder(nexa_util::i18n::text("Метаданные через точку с запятой"))
         });
         let focus = cx.focus_handle();
-        focus.focus(window);
+        focus.focus(window, cx);
         let subscription =
             cx.subscribe_in(&search, window, |this: &mut Self, _, event, window, cx| {
                 match event {
@@ -288,8 +288,10 @@ impl Gallery {
                 return false;
             }
             if cx.windows().len() == 1 {
-                // GPUI 0.2.2 otherwise destroys HWND in default WM_CLOSE before
-                // deferred activation/OLE/destructor work has finished with it.
+                // Quit instead of closing the last window, so the HWND outlives
+                // deferred activation/OLE/destructor work. GPUI 0.2.2 needed
+                // this; 0.3 leaves destruction to the window's drop, but the
+                // shutdown path has not been re-verified without it.
                 tracing::info!(operation = "shutdown", "Main window close requested");
                 cx.quit();
                 false
