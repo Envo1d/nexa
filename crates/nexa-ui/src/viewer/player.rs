@@ -9,15 +9,17 @@ use std::{path::PathBuf, time::Duration, time::Instant};
 
 use cadence_gpui::{
     VideoPlayer, VideoPlayerEvent,
-    cadence::{AudioTrack, Player as Engine, PlayerError, SubtitleTrack, TagKey, TrackId},
+    cadence::{
+        AudioTrack, Camera, Player as Engine, PlayerError, SubtitleTrack, TagKey, TrackId, ViewMode,
+    },
 };
 use gpui::{
-    App, AppContext, Context, Entity, EventEmitter, IntoElement, Render, Styled, Subscription,
-    Window,
+    App, AppContext, Context, Entity, EventEmitter, IntoElement, Pixels, Point, Render, Styled,
+    Subscription, Window,
 };
-use nexa_platform::config::{PlayerPrefs, SubtitleLook, TrackMemory};
+use nexa_platform::config::{PlayerPrefs, SubtitleLook, TrackMemory, ViewCamera, ViewChoice};
 
-use super::{disk, tracks};
+use super::{disk, tracks, view_mode};
 use crate::Gallery;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,6 +34,8 @@ pub(crate) struct Player {
     muted: bool,
     /// Identifies the file in the saved per-file track choices.
     file_key: u64,
+    /// How the frame is laid out; cadence draws it accordingly.
+    view: ViewChoice,
     _subscriptions: [Subscription; 2],
 }
 
@@ -104,9 +108,14 @@ pub(super) fn open(gallery: &mut Gallery, path: PathBuf, cx: &mut Context<Galler
                         "Video opened"
                     );
                     let prefs = this.settings.store.player_prefs();
-                    let remembered = this.settings.store.track_memory().audio_track(file_key);
-                    let player =
-                        cx.new(|cx| Player::new(engine, prefs, true, (file_key, remembered), cx));
+                    let memory = this.settings.store.track_memory();
+                    let remembered = Remembered {
+                        file_key,
+                        audio_track: memory.audio_track(file_key),
+                        view: memory.view(file_key),
+                        camera: memory.camera(file_key),
+                    };
+                    let player = cx.new(|cx| Player::new(engine, prefs, true, remembered, cx));
                     this.attach_video_player(player, cx);
                 }
                 Ok(Ok(engine)) => {
@@ -175,7 +184,8 @@ pub(crate) fn open_compare(
             let player = match opened {
                 Ok(Ok(engine)) if engine.video_stream().is_some() => {
                     // Both files play together, so only the first is audible.
-                    let player = cx.new(|cx| Player::new(engine, prefs, false, (0, None), cx));
+                    let player =
+                        cx.new(|cx| Player::new(engine, prefs, false, Remembered::default(), cx));
                     if side != 0 {
                         player.update(cx, |player, cx| player.change_muted(true, cx));
                     }
@@ -224,14 +234,21 @@ fn report_control(result: Result<(), PlayerError>) {
     }
 }
 
+/// What was chosen earlier for the file being opened.
+#[derive(Default)]
+struct Remembered {
+    file_key: u64,
+    audio_track: Option<usize>,
+    view: ViewChoice,
+    camera: Option<ViewCamera>,
+}
+
 impl Player {
-    /// `file` is the file's key in the saved track choices and the audio track
-    /// chosen for it earlier.
     fn new(
         engine: Engine,
         prefs: PlayerPrefs,
         autoplay: bool,
-        file: (u64, Option<usize>),
+        remembered: Remembered,
         cx: &mut Context<Self>,
     ) -> Self {
         let inner = cx.new(|cx| VideoPlayer::new(engine, cx));
@@ -246,14 +263,16 @@ impl Player {
             inner,
             volume: prefs.volume,
             muted: false,
-            file_key: file.0,
+            file_key: remembered.file_key,
+            view: remembered.view,
             _subscriptions: subscriptions,
         };
         // Saved choices apply before the first sound and frame.
         player.apply_volume(cx);
         player.change_saved_rate(prefs.speed, cx);
         player.set_subtitle_look(prefs.subtitles, cx);
-        player.restore_audio_track(file.1, cx);
+        player.restore_audio_track(remembered.audio_track, cx);
+        player.apply_view(view_mode::starting_camera(remembered.camera), cx);
         if autoplay {
             player.play(cx);
         }
@@ -281,6 +300,71 @@ impl Player {
 
     pub(super) fn file_key(&self) -> u64 {
         self.file_key
+    }
+
+    pub(super) fn view_choice(&self) -> ViewChoice {
+        self.view
+    }
+
+    /// The mode cadence draws the frame with, camera included.
+    pub(super) fn engine_view(&self, cx: &App) -> ViewMode {
+        self.inner.read(cx).view_mode()
+    }
+
+    pub(super) fn camera(&self, cx: &App) -> Camera {
+        self.inner.read(cx).camera()
+    }
+
+    /// Shows the frame another way. The camera keeps its direction only while
+    /// the kind of picture stays the same, as when the other eye is chosen.
+    pub(super) fn set_view_choice(&mut self, choice: ViewChoice, cx: &mut Context<Self>) {
+        let camera = if choice.kind == self.view.kind {
+            self.camera(cx)
+        } else {
+            Camera::default()
+        };
+
+        self.view = choice;
+        self.apply_view(camera, cx);
+    }
+
+    /// Turns a VR camera as the pointer moved over the picture.
+    pub(super) fn drag_camera(&mut self, delta: Point<Pixels>, cx: &mut Context<Self>) {
+        self.inner
+            .update(cx, |inner, cx| inner.drag_camera(delta, cx));
+    }
+
+    /// Multiplies the field of view of a VR camera.
+    pub(super) fn zoom_camera(&mut self, factor: f32, cx: &mut Context<Self>) {
+        self.inner
+            .update(cx, |inner, cx| inner.zoom_camera(factor, cx));
+    }
+
+    /// Sets the field of view of a VR camera; cadence keeps it in range.
+    pub(super) fn set_fov(&mut self, fov: f32, cx: &mut Context<Self>) {
+        let camera = Camera {
+            fov,
+            ..self.camera(cx)
+        };
+
+        self.inner
+            .update(cx, |inner, cx| inner.set_camera(camera, cx));
+    }
+
+    pub(super) fn look_straight(&mut self, cx: &mut Context<Self>) {
+        self.inner
+            .update(cx, |inner, cx| inner.set_camera(Camera::default(), cx));
+    }
+
+    fn apply_view(&self, camera: Camera, cx: &mut Context<Self>) {
+        let choice = self.view;
+
+        self.inner.update(cx, |inner, cx| {
+            let aspect = inner.player().and_then(|engine| engine.display_aspect());
+
+            inner.set_view_mode(view_mode::engine_view(choice, aspect, camera), cx);
+        });
+        cx.notify();
     }
 
     pub(super) fn audio_tracks(&self, cx: &App) -> Vec<AudioTrack> {

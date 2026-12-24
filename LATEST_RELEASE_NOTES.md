@@ -1,14 +1,24 @@
 ## Highlights
 
-This release fixes display and search problems that appeared after the interface engine update in 3.14.1.
+The video player can now show 3D films and VR video on an ordinary screen.
 
-## Fixed
+- **3D and VR viewing:** watch side-by-side and top-bottom 3D films, or look around inside VR 180° and 360° video.
 
-- The bottom of letters was cut off in some text fields, for example in the Distribute dialog. Letters are now shown in full.
-- Buttons and search fields got extra halos and tinted fills when focused. Focus looks as it did before.
-- After you accepted a search suggestion and switched sections, the partly typed text came back next to the filter. The field now stays empty.
-- Clicking a tag in Stage could leave the list unfiltered. The list now filters right away.
+## Added
+
+- A "View mode" button in the player (key V) with these modes: ordinary video; 3D film side by side, full side by side or top-bottom; VR 180°, including fisheye; VR 360°, including top-bottom and side by side. A new mode applies at once, also while paused.
+- Eye choice, left or right, for videos that hold a picture for each eye.
+- In VR modes, drag the picture to look around. Zoom with the mouse wheel, the on-screen buttons and slider or the + and − keys, from 10° to 150°. "Look ahead" (key 0) returns to the starting view.
+- A short click still pauses and a double click still opens full screen while you watch VR.
+- A 3D or VR badge shows the current mode and returns to the ordinary video in one click.
+- The mode, eye, zoom and view direction are remembered for each file.
+- A one-time hint explains how to look around, and a note appears when you look past the edge of a 180° picture.
+
+## Changed
+
+- Updated the video playback engine.
 
 ## Notes
 
+- The mode is not detected from the file: choose it once, and Nexa remembers it.
 - Installed copies update through the usual signed update. Settings, the catalog and your data carry over unchanged.

@@ -199,6 +199,162 @@ mod tracks {
     }
 }
 
+mod view_modes {
+    use cadence_gpui::cadence::{Camera, Eye, Projection, StereoLayout};
+    use gpui::{point, px};
+    use nexa_platform::config::{ViewChoice, ViewKind};
+
+    use super::super::{
+        view_mode::{
+            VrDrag, engine_view, fov_at, fov_ratio, has_eye, is_vr, saved_camera, shows_past_edge,
+            starting_camera,
+        },
+        vr::diagram_svg,
+    };
+
+    const KINDS: [ViewKind; 9] = [
+        ViewKind::Flat,
+        ViewKind::Sbs,
+        ViewKind::FullSbs,
+        ViewKind::TopBottom,
+        ViewKind::Vr180,
+        ViewKind::Fisheye,
+        ViewKind::Vr360,
+        ViewKind::Vr360TopBottom,
+        ViewKind::Vr360Sbs,
+    ];
+
+    fn choice(kind: ViewKind, right_eye: bool) -> ViewChoice {
+        ViewChoice { kind, right_eye }
+    }
+
+    #[test]
+    fn each_choice_asks_the_engine_for_its_projection_and_layout() {
+        let expected = [
+            (Projection::Flat, StereoLayout::Mono),
+            (Projection::Flat, StereoLayout::HalfSideBySide),
+            (Projection::Flat, StereoLayout::SideBySide),
+            (Projection::Flat, StereoLayout::HalfTopBottom),
+            (Projection::HalfEquirectangular, StereoLayout::SideBySide),
+            (Projection::Fisheye { fov: 180.0 }, StereoLayout::SideBySide),
+            (Projection::Equirectangular, StereoLayout::Mono),
+            (Projection::Equirectangular, StereoLayout::TopBottom),
+            (Projection::Equirectangular, StereoLayout::SideBySide),
+        ];
+
+        for (kind, (projection, layout)) in KINDS.into_iter().zip(expected) {
+            let view = engine_view(choice(kind, false), Some(16.0 / 9.0), Camera::default());
+
+            assert_eq!(view.projection, projection, "{kind:?}");
+            assert_eq!(view.layout, layout, "{kind:?}");
+            assert_eq!(view.eye, Eye::Left, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_tall_top_bottom_frame_holds_two_full_height_pictures() {
+        let layout = |aspect| {
+            engine_view(
+                choice(ViewKind::TopBottom, false),
+                aspect,
+                Camera::default(),
+            )
+            .layout
+        };
+
+        assert_eq!(layout(Some(1920.0 / 2160.0)), StereoLayout::TopBottom);
+        assert_eq!(layout(Some(16.0 / 9.0)), StereoLayout::HalfTopBottom);
+        assert_eq!(layout(None), StereoLayout::HalfTopBottom);
+    }
+
+    #[test]
+    fn the_eye_is_chosen_only_where_the_frame_holds_two() {
+        for kind in KINDS {
+            let view = engine_view(choice(kind, true), None, Camera::default());
+            let expected = if has_eye(kind) { Eye::Right } else { Eye::Left };
+
+            assert_eq!(view.eye, expected, "{kind:?}");
+        }
+
+        assert!(!has_eye(ViewKind::Flat));
+        assert!(!has_eye(ViewKind::Vr360));
+        assert!(!is_vr(ViewKind::FullSbs));
+        assert!(is_vr(ViewKind::Vr360));
+    }
+
+    #[test]
+    fn a_press_stays_a_click_until_it_travels() {
+        let mut drag = VrDrag::new(point(px(100.0), px(100.0)));
+
+        assert_eq!(drag.advance(point(px(102.0), px(102.0))), None);
+        assert!(!drag.moved());
+        assert_eq!(
+            drag.advance(point(px(110.0), px(100.0))),
+            Some(point(px(10.0), px(0.0)))
+        );
+        assert_eq!(
+            drag.advance(point(px(101.0), px(100.0))),
+            Some(point(px(-9.0), px(0.0)))
+        );
+        assert!(drag.moved());
+    }
+
+    #[test]
+    fn the_zoom_track_runs_from_the_widest_view_up_to_the_closest() {
+        assert_eq!(fov_at(0.0), Camera::MAX_FOV);
+        assert_eq!(fov_at(1.0), Camera::MIN_FOV);
+        assert_eq!(fov_at(7.0), Camera::MIN_FOV);
+        assert!((fov_at(fov_ratio(90.0)) - 90.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn only_a_half_sphere_has_an_edge_to_look_past() {
+        let looking = |kind, yaw| {
+            let camera = Camera {
+                yaw,
+                ..Camera::default()
+            };
+
+            shows_past_edge(engine_view(choice(kind, false), None, camera), 16.0 / 9.0)
+        };
+
+        assert!(!looking(ViewKind::Vr180, 0.0));
+        assert!(looking(ViewKind::Vr180, 90.0));
+        assert!(!looking(ViewKind::Vr360, 90.0));
+        assert!(!looking(ViewKind::Sbs, 0.0));
+    }
+
+    #[test]
+    fn only_a_moved_camera_is_kept_and_it_comes_back() {
+        assert_eq!(saved_camera(Camera::default()), None);
+        assert_eq!(starting_camera(None), Camera::default());
+
+        let zoomed = Camera {
+            fov: 60.0,
+            ..Camera::default()
+        };
+        let turned = Camera {
+            yaw: -35.0,
+            pitch: 10.0,
+            ..Camera::default()
+        };
+
+        for camera in [zoomed, turned] {
+            assert_eq!(starting_camera(saved_camera(camera)), camera);
+        }
+    }
+
+    #[test]
+    fn every_mode_has_a_drawable_diagram() {
+        for kind in KINDS {
+            let svg = diagram_svg(kind, "#ffffff", "#00ff00", "#0000ff");
+            let tree = resvg::usvg::Tree::from_data(svg.as_bytes(), &Default::default());
+
+            assert!(tree.is_ok(), "{kind:?}");
+        }
+    }
+}
+
 #[test]
 fn subtitle_cycle_walks_every_track_then_none_then_the_first_again() {
     use cadence_gpui::cadence::TrackId;

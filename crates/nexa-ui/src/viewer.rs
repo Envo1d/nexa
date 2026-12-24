@@ -22,6 +22,8 @@ mod reload;
 mod speed;
 mod tracks;
 mod video;
+mod view_mode;
+mod vr;
 
 const UNSUPPORTED: &str = "Этот формат или кодек не поддерживается просмотрщиком Nexa. Откройте файл во внешней программе.";
 
@@ -85,6 +87,15 @@ pub(super) struct Viewer {
     track_menu: Option<menus::TrackMenu>,
     subtitle_bounds: gpui::Bounds<gpui::Pixels>,
     audio_bounds: gpui::Bounds<gpui::Pixels>,
+    view_bounds: gpui::Bounds<gpui::Pixels>,
+    /// The press on a VR picture; it stays until the next one, so the click
+    /// after a release can tell that the camera was turned.
+    vr_drag: Option<view_mode::VrDrag>,
+    vr_pressed: bool,
+    fov_drag: bool,
+    fov_bounds: gpui::Bounds<gpui::Pixels>,
+    /// Counts camera moves, so only the last of a series is saved.
+    camera_moves: u64,
     subscriptions: Vec<Subscription>,
     tag_focused: bool,
     tag_active: Option<usize>,
@@ -150,6 +161,12 @@ impl Viewer {
             track_menu: None,
             subtitle_bounds: Default::default(),
             audio_bounds: Default::default(),
+            view_bounds: Default::default(),
+            vr_drag: None,
+            vr_pressed: false,
+            fov_drag: false,
+            fov_bounds: Default::default(),
+            camera_moves: 0,
             subscriptions: Vec::new(),
             tag_focused: false,
             tag_active: None,
@@ -297,6 +314,7 @@ impl Gallery {
     /// player is silenced first; and with a stalled disk it never finishes,
     /// so the release waits (off the UI thread) until the file answers.
     pub(crate) fn release_player(&mut self, cx: &mut Context<Self>) {
+        self.save_camera(cx);
         let Some(player) = self.player.take() else {
             return;
         };
@@ -322,6 +340,9 @@ impl Gallery {
         self.viewer_state.diagnostics = false;
         self.viewer_state.speed_open = false;
         self.viewer_state.track_menu = None;
+        self.viewer_state.vr_drag = None;
+        self.viewer_state.vr_pressed = false;
+        self.viewer_state.fov_drag = false;
         self.viewer_state.controls_until = Instant::now() + Duration::from_secs(2);
         self.viewer_state
             .tag_input

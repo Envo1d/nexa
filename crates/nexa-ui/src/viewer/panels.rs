@@ -296,7 +296,14 @@ impl Gallery {
                         ("M", nexa_util::i18n::text("Звук")),
                         ("R", nexa_util::i18n::text("Повтор видео")),
                         ("J", nexa_util::i18n::text("Субтитры по кругу")),
+                        ("V", nexa_util::i18n::text("Режим просмотра")),
                     ]);
+                    if self.watching_vr(cx) {
+                        rows.extend([
+                            ("+ −", nexa_util::i18n::text("Угол обзора")),
+                            ("0", nexa_util::i18n::text("Смотреть прямо")),
+                        ]);
+                    }
                 } else {
                     rows.extend([
                         ("+ −", nexa_util::i18n::text("Масштаб")),

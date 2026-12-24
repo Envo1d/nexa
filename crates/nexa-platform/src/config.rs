@@ -181,6 +181,8 @@ pub struct PlayerPrefs {
     pub repeat: bool,
     pub speed: f64,
     pub subtitles: SubtitleLook,
+    /// Set once the hint about dragging a VR picture has been answered.
+    pub vr_hint_seen: bool,
 }
 
 impl Default for PlayerPrefs {
@@ -190,6 +192,7 @@ impl Default for PlayerPrefs {
             repeat: false,
             speed: 1.0,
             subtitles: SubtitleLook::default(),
+            vr_hint_seen: false,
         }
     }
 }
@@ -233,14 +236,59 @@ pub enum SubtitlePosition {
     BottomOfPicture,
 }
 
-/// The audio track chosen for each file, kept across sessions.
+/// How a video's picture is laid out: flat, stereoscopic or surround.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ViewKind {
+    /// An ordinary video.
+    #[default]
+    Flat,
+    /// A 3D film with both eyes squeezed side by side.
+    Sbs,
+    /// A 3D film with two full-width eyes side by side.
+    FullSbs,
+    /// A 3D film with one eye above the other.
+    TopBottom,
+    /// VR 180 degrees, side by side.
+    Vr180,
+    /// VR 180 degrees from fisheye lenses, side by side.
+    Fisheye,
+    /// VR 360 degrees with one picture for both eyes.
+    Vr360,
+    /// VR 360 degrees, one eye above the other.
+    Vr360TopBottom,
+    /// VR 360 degrees, side by side.
+    Vr360Sbs,
+}
+
+/// The view mode of one video, and the eye that is shown.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ViewChoice {
+    pub kind: ViewKind,
+    pub right_eye: bool,
+}
+
+/// Where the user left the camera of a VR video, in degrees.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ViewCamera {
+    pub yaw: f32,
+    pub pitch: f32,
+    pub fov: f32,
+}
+
+/// The audio track, view mode and camera chosen for each file, kept across
+/// sessions.
 ///
 /// Files are identified by a hash of their path, so the file holds no paths.
 /// Only the most recent [`TrackMemory::LIMIT`] files are kept.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct TrackMemory {
     audio: Vec<(u64, usize)>,
+    views: Vec<(u64, ViewChoice)>,
+    cameras: Vec<(u64, ViewCamera)>,
 }
 
 impl TrackMemory {
@@ -273,6 +321,59 @@ impl TrackMemory {
             self.audio.drain(..surplus);
         }
     }
+
+    /// The view mode chosen earlier for the file; ordinary when none was.
+    pub fn view(&self, key: u64) -> ViewChoice {
+        self.views
+            .iter()
+            .find(|(known, _)| *known == key)
+            .map(|(_, choice)| *choice)
+            .unwrap_or_default()
+    }
+
+    /// Records the view mode. An ordinary video needs no entry. A camera
+    /// belongs to one kind of picture, so another kind forgets it.
+    pub fn remember_view(&mut self, key: u64, choice: ViewChoice) {
+        if self.view(key).kind != choice.kind {
+            self.remember_camera(key, None);
+        }
+
+        self.views.retain(|(known, _)| *known != key);
+
+        if choice.kind == ViewKind::Flat {
+            return;
+        }
+
+        self.views.push((key, choice));
+
+        if self.views.len() > Self::LIMIT {
+            let surplus = self.views.len() - Self::LIMIT;
+            self.views.drain(..surplus);
+        }
+    }
+
+    /// The camera the user left for the file, if it was ever moved.
+    pub fn camera(&self, key: u64) -> Option<ViewCamera> {
+        self.cameras
+            .iter()
+            .find(|(known, _)| *known == key)
+            .map(|(_, camera)| *camera)
+    }
+
+    /// Records where the camera was left; `None` forgets it.
+    pub fn remember_camera(&mut self, key: u64, camera: Option<ViewCamera>) {
+        self.cameras.retain(|(known, _)| *known != key);
+
+        let Some(camera) = camera else {
+            return;
+        };
+        self.cameras.push((key, camera));
+
+        if self.cameras.len() > Self::LIMIT {
+            let surplus = self.cameras.len() - Self::LIMIT;
+            self.cameras.drain(..surplus);
+        }
+    }
 }
 
 impl PlayerPrefs {
@@ -297,6 +398,7 @@ impl PlayerPrefs {
             repeat: self.repeat,
             speed,
             subtitles: self.subtitles,
+            vr_hint_seen: self.vr_hint_seen,
         }
     }
 }
@@ -859,7 +961,8 @@ mod tests {
     use super::{
         Config, FfmpegPrefs, LargeFilePrefs, Locale, Mode, PROJECT_APPLICATION,
         PROJECT_ORGANIZATION, PROJECT_QUALIFIER, Paths, PlayerPrefs, Store, SubtitleBackdrop,
-        SubtitleLook, SubtitlePosition, SubtitleSize, Theme, TrackMemory,
+        SubtitleLook, SubtitlePosition, SubtitleSize, Theme, TrackMemory, ViewCamera, ViewChoice,
+        ViewKind,
     };
 
     fn paths(directory: &std::path::Path) -> Paths {
@@ -1022,6 +1125,7 @@ mod tests {
                 size: SubtitleSize::Large,
                 position: SubtitlePosition::BottomOfPicture,
             },
+            vr_hint_seen: true,
         };
 
         let mut store = Store::load_at(paths.clone());
@@ -1187,6 +1291,86 @@ mod tests {
             .save_track_memory(memory)
             .unwrap();
         assert!(!demo_paths.track_memory().exists());
+    }
+
+    #[test]
+    fn remembers_a_view_mode_until_the_video_is_ordinary_again() {
+        let mut memory = TrackMemory::default();
+        let choice = ViewChoice {
+            kind: ViewKind::Vr180,
+            right_eye: true,
+        };
+
+        memory.remember_view(7, choice);
+        assert_eq!(memory.view(7), choice);
+        assert_eq!(memory.view(8), ViewChoice::default());
+
+        memory.remember_view(7, ViewChoice::default());
+        assert!(memory.views.is_empty());
+    }
+
+    #[test]
+    fn keeps_a_camera_until_the_kind_of_picture_changes() {
+        let mut memory = TrackMemory::default();
+        let sphere = ViewChoice {
+            kind: ViewKind::Vr360,
+            right_eye: false,
+        };
+        let camera = ViewCamera {
+            yaw: 40.0,
+            pitch: -5.0,
+            fov: 70.0,
+        };
+
+        memory.remember_view(7, sphere);
+        memory.remember_camera(7, Some(camera));
+        memory.remember_view(
+            7,
+            ViewChoice {
+                right_eye: true,
+                ..sphere
+            },
+        );
+        assert_eq!(memory.camera(7), Some(camera));
+
+        let text = serde_json::to_string(&memory).unwrap();
+        let reloaded: TrackMemory = serde_json::from_str(&text).unwrap();
+        assert_eq!(reloaded.camera(7), Some(camera));
+
+        memory.remember_view(
+            7,
+            ViewChoice {
+                kind: ViewKind::Vr180,
+                ..sphere
+            },
+        );
+        assert_eq!(memory.camera(7), None);
+    }
+
+    #[test]
+    fn keeps_only_the_most_recent_view_modes() {
+        let mut memory = TrackMemory::default();
+        let choice = ViewChoice {
+            kind: ViewKind::Sbs,
+            right_eye: false,
+        };
+
+        for key in 0..TrackMemory::LIMIT as u64 + 5 {
+            memory.remember_view(key, choice);
+        }
+
+        assert_eq!(memory.views.len(), TrackMemory::LIMIT);
+        assert_eq!(memory.view(0), ViewChoice::default());
+    }
+
+    #[test]
+    fn reads_player_files_written_before_view_modes() {
+        let memory: TrackMemory = serde_json::from_str(r#"{"audio":[[1,2]]}"#).unwrap();
+        let prefs: PlayerPrefs = serde_json::from_str(r#"{"volume":0.5}"#).unwrap();
+
+        assert_eq!(memory.audio_track(1), Some(2));
+        assert_eq!(memory.view(1), ViewChoice::default());
+        assert!(!prefs.vr_hint_seen);
     }
 
     #[test]

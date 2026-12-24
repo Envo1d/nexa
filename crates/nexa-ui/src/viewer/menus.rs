@@ -10,7 +10,9 @@ use gpui::{
     linear_color_stop, linear_gradient, point, prelude::*, px,
 };
 use nexa_appearance::{Role, paint, tint};
-use nexa_platform::config::{SubtitleBackdrop, SubtitleLook, SubtitlePosition, SubtitleSize};
+use nexa_platform::config::{
+    SubtitleBackdrop, SubtitleLook, SubtitlePosition, SubtitleSize, ViewKind,
+};
 
 use super::{
     Gallery,
@@ -21,6 +23,8 @@ use super::{
 use crate::{ACCENT, MUTED, TEXT, controls, motion, shell::icon};
 
 const POPUP_WIDTH: f32 = 360.0;
+/// The view mode menu holds three cards in a row.
+const VIEW_POPUP_WIDTH: f32 = 440.0;
 
 /// Which popup above the control bar is open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +32,7 @@ pub(super) enum TrackMenu {
     Subtitles,
     Audio,
     Style,
+    View,
 }
 
 impl TrackMenu {
@@ -49,8 +54,10 @@ impl Gallery {
         let player = player.read(cx);
         let subtitles_on = player.subtitle_track(cx).is_some();
         let several_audio = player.audio_tracks(cx).len() > 1;
+        let special_view = player.view_choice().kind != ViewKind::Flat;
         let gallery = cx.weak_entity();
         let audio_gallery = gallery.clone();
+        let view_gallery = gallery.clone();
         let open = self.viewer_state.track_menu;
         let subtitles_menu_open = open.is_some_and(|menu| menu.trigger() == TrackMenu::Subtitles);
 
@@ -108,9 +115,33 @@ impl Gallery {
                         ),
                 )
             })
+            .child(
+                div()
+                    .relative()
+                    .flex_shrink_0()
+                    .child(
+                        icon_button("video-view-mode", "glasses", special_view)
+                            .when(open == Some(TrackMenu::View), accent_fill)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.toggle_track_menu(TrackMenu::View, cx);
+                            })),
+                    )
+                    .child(
+                        gpui::canvas(
+                            |_, _, _| (),
+                            move |bounds, (), _, cx| {
+                                let _ = view_gallery.update(cx, |this, _| {
+                                    this.viewer_state.view_bounds = bounds;
+                                });
+                            },
+                        )
+                        .absolute()
+                        .inset_0(),
+                    ),
+            )
     }
 
-    fn toggle_track_menu(&mut self, menu: TrackMenu, cx: &mut Context<Self>) {
+    pub(super) fn toggle_track_menu(&mut self, menu: TrackMenu, cx: &mut Context<Self>) {
         let same = self.viewer_state.track_menu.map(TrackMenu::trigger) == Some(menu.trigger());
         self.viewer_state.speed_open = false;
         self.viewer_state.track_menu = (!same).then_some(menu);
@@ -123,10 +154,15 @@ impl Gallery {
         self.show_video_controls(cx);
     }
 
-    /// The audio, subtitle or subtitle look popup, placed over the video:
-    /// the menus end at the right edge of the control bar, the look panel
-    /// sits at the top right.
-    pub(super) fn video_track_popup(&self, width: f32, cx: &mut Context<Self>) -> Option<Deferred> {
+    /// The audio, subtitle, view mode or subtitle look popup, placed over the
+    /// video: the menus end at the right edge of the control bar, the look
+    /// panel sits at the top right. `height` is that of the video area.
+    pub(super) fn video_track_popup(
+        &self,
+        width: f32,
+        height: f32,
+        cx: &mut Context<Self>,
+    ) -> Option<Deferred> {
         let menu = self.viewer_state.track_menu?;
         let fullscreen = self.viewer_state.fullscreen;
         let panel = match menu {
@@ -134,7 +170,7 @@ impl Gallery {
                 .subtitle_style_panel(width, cx)
                 .right(px(20.0))
                 .top(px(if fullscreen { 20.0 } else { 68.0 })),
-            TrackMenu::Subtitles | TrackMenu::Audio => {
+            TrackMenu::Subtitles | TrackMenu::Audio | TrackMenu::View => {
                 let toolbar_width = if fullscreen {
                     width
                 } else {
@@ -149,10 +185,14 @@ impl Gallery {
                     (width - toolbar_width) / 2.0
                 };
                 let lift = if fullscreen { 0.0 } else { 24.0 } + toolbar_height + 10.0;
-                let panel = if menu == TrackMenu::Audio {
-                    self.audio_menu_panel(width, cx)
-                } else {
-                    self.subtitle_menu_panel(width, cx)
+                let panel = match menu {
+                    TrackMenu::Audio => self.audio_menu_panel(width, cx),
+                    TrackMenu::View => {
+                        // The rest of the video area, without the frame.
+                        let room = (height - lift - 36.0).max(120.0);
+                        self.view_menu_panel(width, room, cx)
+                    }
+                    _ => self.subtitle_menu_panel(width, cx),
                 };
 
                 panel.right(px(inset)).bottom(px(lift))
@@ -164,16 +204,22 @@ impl Gallery {
 
     /// The popup frame. Clicks outside close it, except on the control that
     /// opened it, which toggles the popup itself.
-    fn track_popup(
+    pub(super) fn track_popup(
         &self,
         menu: TrackMenu,
         width: f32,
         padding: f32,
         cx: &mut Context<Self>,
     ) -> Div {
+        let popup_width = if menu == TrackMenu::View {
+            VIEW_POPUP_WIDTH
+        } else {
+            POPUP_WIDTH
+        };
+
         div()
             .absolute()
-            .w(px(POPUP_WIDTH.min(width - 40.0)))
+            .w(px(popup_width.min(width - 40.0)))
             .p(px(padding))
             .flex()
             .flex_col()
@@ -194,6 +240,7 @@ impl Gallery {
                 cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
                     let bounds = match menu.trigger() {
                         TrackMenu::Audio => this.viewer_state.audio_bounds,
+                        TrackMenu::View => this.viewer_state.view_bounds,
                         _ => this.viewer_state.subtitle_bounds,
                     };
                     if !bounds.contains(&event.position) {
@@ -689,7 +736,7 @@ fn action_row(id: &'static str, glyph: &'static str, label: &str) -> motion::Mot
         .child(icon(glyph).size(px(16.0)).text_color(paint(MUTED)))
 }
 
-fn option_card(id: impl Into<gpui::ElementId>, selected: bool) -> motion::MotionDiv {
+pub(super) fn option_card(id: impl Into<gpui::ElementId>, selected: bool) -> motion::MotionDiv {
     motion::button(id)
         .keyboard_focus(true)
         .flex()
@@ -760,7 +807,7 @@ fn layered_word(word: &str, offsets: &[(f32, f32)]) -> Div {
 }
 
 /// The track of a segmented choice.
-fn segmented(items: impl IntoIterator<Item = motion::MotionDiv>) -> Div {
+pub(super) fn segmented(items: impl IntoIterator<Item = motion::MotionDiv>) -> Div {
     div()
         .flex()
         .p(px(3.0))
@@ -769,7 +816,11 @@ fn segmented(items: impl IntoIterator<Item = motion::MotionDiv>) -> Div {
         .children(items)
 }
 
-fn segment(id: impl Into<gpui::ElementId>, label: &str, selected: bool) -> motion::MotionDiv {
+pub(super) fn segment(
+    id: impl Into<gpui::ElementId>,
+    label: &str,
+    selected: bool,
+) -> motion::MotionDiv {
     motion::button(id)
         .keyboard_focus(true)
         .flex_1()

@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use gpui::{App, Context, Div, MouseButton, Point, Window, div, prelude::*, px};
 use nexa_appearance::{Role, paint, tint};
 
-use super::{Gallery, presentation::icon_button};
+use super::{Gallery, menus::TrackMenu, presentation::icon_button, view_mode::FOV_STEP};
 use crate::{ACCENT, MUTED, TEXT, motion, shell::icon};
 use nexa_platform::config::PlayerPrefs;
 
@@ -134,6 +134,10 @@ impl Gallery {
             "m" => self.mute_video(cx),
             "r" => self.toggle_video_repeat(cx),
             "j" | "о" => self.cycle_video_subtitles(cx),
+            "v" | "м" if self.player.is_some() => self.toggle_track_menu(TrackMenu::View, cx),
+            "+" | "=" if self.watching_vr(cx) => self.step_fov(-FOV_STEP, cx),
+            "-" if self.watching_vr(cx) => self.step_fov(FOV_STEP, cx),
+            "0" if self.watching_vr(cx) => self.look_straight(cx),
             "t" => {
                 self.viewer_state.diagnostics = !self.viewer_state.diagnostics;
             }
@@ -240,6 +244,23 @@ impl Gallery {
         self.show_video_controls(cx);
     }
 
+    /// Whether something keeps the controls up: a pause or an open popup.
+    fn video_controls_held(&self, cx: &App) -> bool {
+        let playing = self
+            .player
+            .as_ref()
+            .is_some_and(|player| player.read(cx).playing(cx));
+
+        !playing || self.viewer_state.speed_open || self.viewer_state.track_menu.is_some()
+    }
+
+    /// Controls hide only in full screen, after the pointer rests.
+    pub(super) fn video_controls_visible(&self, cx: &App) -> bool {
+        !self.viewer_state.fullscreen
+            || self.video_controls_held(cx)
+            || Instant::now() < self.viewer_state.controls_until
+    }
+
     pub(super) fn video_toolbar(
         &self,
         width: f32,
@@ -253,9 +274,8 @@ impl Gallery {
         let playing = video.playing(cx);
         let fullscreen = self.viewer_state.fullscreen;
         let speed = video.rate(cx);
-        let held =
-            !playing || self.viewer_state.speed_open || self.viewer_state.track_menu.is_some();
-        let visible = !fullscreen || held || Instant::now() < self.viewer_state.controls_until;
+        let held = self.video_controls_held(cx);
+        let visible = self.video_controls_visible(cx);
         if fullscreen && !held && visible {
             window.request_animation_frame();
         }

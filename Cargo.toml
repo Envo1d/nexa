@@ -9,7 +9,7 @@ resolver = "3"
 # The application release version: only `crates/nexa` inherits it; every other
 # crate declares its own version (ADR-179). The release
 # scripts read it from here.
-version = "3.14.2"
+version = "3.15.0"
 edition = "2024"
 publish = false
 
@@ -42,12 +42,12 @@ caseless = "=0.2.2"
 unicode-normalization = "=0.1.26"
 raw-window-handle = "0.6.2"
 windows-collections = "0.3.2"
-cadence-gpui = { git = "https://github.com/Envo1d/cadence-engine", rev = "e308e949aac35b7bb79dcf9ec64930e0b216aaff", default-features = false, features = ["ffmpeg"] }
+cadence-gpui = { git = "https://github.com/Envo1d/cadence-engine", rev = "38824ed5656f0cce6c289a3268782b6ca686af9f", default-features = false, features = ["ffmpeg"] }
 # AVIF stills: container parser plus the decoder and colour conversion cadence
 # already builds. Keep their versions equal to `cadence-gpui`'s.
 avif-parse = "2.1.0"
-engine-core = { git = "https://github.com/Envo1d/cadence-engine", rev = "e308e949aac35b7bb79dcf9ec64930e0b216aaff" }
-engine-video = { git = "https://github.com/Envo1d/cadence-engine", rev = "e308e949aac35b7bb79dcf9ec64930e0b216aaff" }
+engine-core = { git = "https://github.com/Envo1d/cadence-engine", rev = "38824ed5656f0cce6c289a3268782b6ca686af9f" }
+engine-video = { git = "https://github.com/Envo1d/cadence-engine", rev = "38824ed5656f0cce6c289a3268782b6ca686af9f" }
 libc = "0.2"
 rav1d = { version = "=1.1.0", default-features = false, features = ["bitdepth_8", "bitdepth_16", "asm"] }
 directories = "6.0.0"

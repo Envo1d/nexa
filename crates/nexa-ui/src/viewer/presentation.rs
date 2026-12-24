@@ -4,7 +4,7 @@ use gpui::{
 };
 use nexa_appearance::{Role, clear, paint, tint};
 
-use super::{Gallery, HEADER_HEIGHT, Panel, UNSUPPORTED, ViewerCommand};
+use super::{Gallery, HEADER_HEIGHT, Panel, UNSUPPORTED, ViewerCommand, view_mode::WHEEL_ZOOM};
 use crate::{ACCENT, LINE, MUTED, TEXT, controls, motion, shell::icon};
 
 pub(super) fn icon_button(
@@ -45,6 +45,7 @@ pub(super) fn sized_icon_button(
         "player-fullscreen-exit" => nexa_util::i18n::text("Выйти из полного экрана"),
         "captions" => nexa_util::i18n::text("Субтитры (J)"),
         "audio-lines" => nexa_util::i18n::text("Звуковая дорожка"),
+        "glasses" => nexa_util::i18n::text("Режим просмотра (V)"),
         "minus" => nexa_util::i18n::text("Уменьшить"),
         "plus" => nexa_util::i18n::text("Увеличить"),
         _ => "",
@@ -223,21 +224,54 @@ impl Gallery {
                 }),
             );
 
-        if let Some(player) = &self.player {
+        if let Some(player) = self.player.clone() {
+            let vr = self.watching_vr(cx);
+            let grabbing = self.viewer_state.vr_pressed;
+
             body = body.child(
                 div()
                     .id("viewer-video-surface")
                     .absolute()
                     .inset_0()
+                    .when(vr, |view| {
+                        view.cursor(if grabbing {
+                            gpui::CursorStyle::ClosedHand
+                        } else {
+                            gpui::CursorStyle::OpenHand
+                        })
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, event: &gpui::MouseDownEvent, _, _| {
+                                this.vr_press(event.position);
+                            }),
+                        )
+                        .on_scroll(cx.listener(
+                            |this, event: &gpui::ScrollEvent, _, cx| {
+                                let widen = event.delta.pixel_delta(px(16.0)).y < px(0.0);
+                                let factor = if widen { WHEEL_ZOOM } else { 1.0 / WHEEL_ZOOM };
+                                this.zoom_vr(factor, cx);
+                                cx.stop_propagation();
+                            },
+                        ))
+                    })
                     .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| {
+                        if this.watching_vr(cx) {
+                            // A press that turned the camera is not a click.
+                            if this.vr_dragged() {
+                                return;
+                            }
+                            this.finish_vr_hint(cx);
+                        }
+
                         if event.click_count() == 2 {
                             this.toggle_video_fullscreen(window, cx);
                         } else {
                             this.toggle_video(cx);
                         }
                     }))
-                    .child(player.clone()),
+                    .child(player),
             );
+            body = body.children(self.view_overlays(width, height, cx));
         } else if !video && self.viewer_state.error.is_none() {
             body = body.child(self.viewer_image_canvas(index, (left, top, w, h), cx));
         }
@@ -306,7 +340,7 @@ impl Gallery {
         }
         if video && self.player.is_some() {
             body = body.child(self.video_toolbar(width, window, cx));
-            body = body.children(self.video_track_popup(width, cx));
+            body = body.children(self.video_track_popup(width, height, cx));
         }
         if self.viewer_state.diagnostics && self.player.is_some() {
             body = body.child(self.video_diagnostics(cx));
@@ -387,6 +421,14 @@ impl Gallery {
                     if this.viewer_state.volume_drag {
                         this.volume_video_pointer(event.position, cx);
                     }
+                    if event.pressed_button != Some(MouseButton::Left) {
+                        this.viewer_state.fov_drag = false;
+                    }
+                    if this.viewer_state.fov_drag {
+                        this.fov_pointer(event.position, cx);
+                    }
+                    let pressed = event.pressed_button == Some(MouseButton::Left);
+                    this.vr_pointer(event.position, pressed, cx);
                     if !window.is_window_active() {
                         this.viewer_state.drag = None;
                     }
@@ -396,6 +438,11 @@ impl Gallery {
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
                     this.viewer_state.drag = None;
+                    this.viewer_state.fov_drag = false;
+                    if this.viewer_state.vr_pressed {
+                        this.viewer_state.vr_pressed = false;
+                        cx.notify();
+                    }
                     this.end_seek_drag(cx);
                     this.end_volume_drag(cx);
                 }),

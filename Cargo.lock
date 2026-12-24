@@ -410,7 +410,7 @@ checksum = "1254ebf6529f3763c491acfb5ab6e960809e3c75a38584cc664f8c5667fb7107"
 [[package]]
 name = "audio-output"
 version = "0.1.1"
-source = "git+https://github.com/Envo1d/cadence-engine?rev=e308e949aac35b7bb79dcf9ec64930e0b216aaff#e308e949aac35b7bb79dcf9ec64930e0b216aaff"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=38824ed5656f0cce6c289a3268782b6ca686af9f#38824ed5656f0cce6c289a3268782b6ca686af9f"
 dependencies = [
  "cpal",
  "engine-audio",
@@ -717,8 +717,8 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "cadence"
-version = "0.4.0"
-source = "git+https://github.com/Envo1d/cadence-engine?rev=e308e949aac35b7bb79dcf9ec64930e0b216aaff#e308e949aac35b7bb79dcf9ec64930e0b216aaff"
+version = "0.4.1"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=38824ed5656f0cce6c289a3268782b6ca686af9f#38824ed5656f0cce6c289a3268782b6ca686af9f"
 dependencies = [
  "codec-av1",
  "codec-ffmpeg",
@@ -738,8 +738,8 @@ dependencies = [
 
 [[package]]
 name = "cadence-gpui"
-version = "0.5.0"
-source = "git+https://github.com/Envo1d/cadence-engine?rev=e308e949aac35b7bb79dcf9ec64930e0b216aaff#e308e949aac35b7bb79dcf9ec64930e0b216aaff"
+version = "0.5.1"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=38824ed5656f0cce6c289a3268782b6ca686af9f#38824ed5656f0cce6c289a3268782b6ca686af9f"
 dependencies = [
  "async-channel",
  "cadence",
@@ -901,7 +901,7 @@ checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 [[package]]
 name = "codec-av1"
 version = "0.1.0"
-source = "git+https://github.com/Envo1d/cadence-engine?rev=e308e949aac35b7bb79dcf9ec64930e0b216aaff#e308e949aac35b7bb79dcf9ec64930e0b216aaff"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=38824ed5656f0cce6c289a3268782b6ca686af9f#38824ed5656f0cce6c289a3268782b6ca686af9f"
 dependencies = [
  "engine-codec",
  "engine-core",
@@ -914,7 +914,7 @@ dependencies = [
 [[package]]
 name = "codec-ffmpeg"
 version = "0.1.1"
-source = "git+https://github.com/Envo1d/cadence-engine?rev=e308e949aac35b7bb79dcf9ec64930e0b216aaff#e308e949aac35b7bb79dcf9ec64930e0b216aaff"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=38824ed5656f0cce6c289a3268782b6ca686af9f#38824ed5656f0cce6c289a3268782b6ca686af9f"
 dependencies = [
  "engine-codec",
  "engine-core",
@@ -928,7 +928,7 @@ dependencies = [
 [[package]]
 name = "codec-h264"
 version = "0.1.0"
-source = "git+https://github.com/Envo1d/cadence-engine?rev=e308e949aac35b7bb79dcf9ec64930e0b216aaff#e308e949aac35b7bb79dcf9ec64930e0b216aaff"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=38824ed5656f0cce6c289a3268782b6ca686af9f#38824ed5656f0cce6c289a3268782b6ca686af9f"
 dependencies = [
  "engine-codec",
  "engine-core",
@@ -941,7 +941,7 @@ dependencies = [
 [[package]]
 name = "codec-prores"
 version = "0.1.0"
-source = "git+https://github.com/Envo1d/cadence-engine?rev=e308e949aac35b7bb79dcf9ec64930e0b216aaff#e308e949aac35b7bb79dcf9ec64930e0b216aaff"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=38824ed5656f0cce6c289a3268782b6ca686af9f#38824ed5656f0cce6c289a3268782b6ca686af9f"
 dependencies = [
  "engine-codec",
  "engine-core",
@@ -954,7 +954,7 @@ dependencies = [
 [[package]]
 name = "codec-vp8"
 version = "0.1.0"
-source = "git+https://github.com/Envo1d/cadence-engine?rev=e308e949aac35b7bb79dcf9ec64930e0b216aaff#e308e949aac35b7bb79dcf9ec64930e0b216aaff"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=38824ed5656f0cce6c289a3268782b6ca686af9f#38824ed5656f0cce6c289a3268782b6ca686af9f"
 dependencies = [
  "engine-codec",
  "engine-core",
@@ -966,7 +966,7 @@ dependencies = [
 [[package]]
 name = "codec-vp9"
 version = "0.1.0"
-source = "git+https://github.com/Envo1d/cadence-engine?rev=e308e949aac35b7bb79dcf9ec64930e0b216aaff#e308e949aac35b7bb79dcf9ec64930e0b216aaff"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=38824ed5656f0cce6c289a3268782b6ca686af9f#38824ed5656f0cce6c289a3268782b6ca686af9f"
 dependencies = [
  "engine-codec",
  "engine-core",
@@ -1468,7 +1468,7 @@ checksum = "66b7e2430c6dff6a955451e2cfc438f09cea1965a9d6f87f7e3b90decc014099"
 [[package]]
 name = "engine-audio"
 version = "0.1.0"
-source = "git+https://github.com/Envo1d/cadence-engine?rev=e308e949aac35b7bb79dcf9ec64930e0b216aaff#e308e949aac35b7bb79dcf9ec64930e0b216aaff"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=38824ed5656f0cce6c289a3268782b6ca686af9f#38824ed5656f0cce6c289a3268782b6ca686af9f"
 dependencies = [
  "engine-core",
  "rubato",
@@ -1478,7 +1478,7 @@ dependencies = [
 [[package]]
 name = "engine-codec"
 version = "0.1.2"
-source = "git+https://github.com/Envo1d/cadence-engine?rev=e308e949aac35b7bb79dcf9ec64930e0b216aaff#e308e949aac35b7bb79dcf9ec64930e0b216aaff"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=38824ed5656f0cce6c289a3268782b6ca686af9f#38824ed5656f0cce6c289a3268782b6ca686af9f"
 dependencies = [
  "claxon",
  "engine-audio",
@@ -1495,12 +1495,12 @@ dependencies = [
 [[package]]
 name = "engine-core"
 version = "0.1.0"
-source = "git+https://github.com/Envo1d/cadence-engine?rev=e308e949aac35b7bb79dcf9ec64930e0b216aaff#e308e949aac35b7bb79dcf9ec64930e0b216aaff"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=38824ed5656f0cce6c289a3268782b6ca686af9f#38824ed5656f0cce6c289a3268782b6ca686af9f"
 
 [[package]]
 name = "engine-demux"
 version = "0.1.5"
-source = "git+https://github.com/Envo1d/cadence-engine?rev=e308e949aac35b7bb79dcf9ec64930e0b216aaff#e308e949aac35b7bb79dcf9ec64930e0b216aaff"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=38824ed5656f0cce6c289a3268782b6ca686af9f#38824ed5656f0cce6c289a3268782b6ca686af9f"
 dependencies = [
  "engine-core",
  "engine-io",
@@ -1512,12 +1512,12 @@ dependencies = [
 [[package]]
 name = "engine-io"
 version = "0.1.2"
-source = "git+https://github.com/Envo1d/cadence-engine?rev=e308e949aac35b7bb79dcf9ec64930e0b216aaff#e308e949aac35b7bb79dcf9ec64930e0b216aaff"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=38824ed5656f0cce6c289a3268782b6ca686af9f#38824ed5656f0cce6c289a3268782b6ca686af9f"
 
 [[package]]
 name = "engine-media"
 version = "0.1.0"
-source = "git+https://github.com/Envo1d/cadence-engine?rev=e308e949aac35b7bb79dcf9ec64930e0b216aaff#e308e949aac35b7bb79dcf9ec64930e0b216aaff"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=38824ed5656f0cce6c289a3268782b6ca686af9f#38824ed5656f0cce6c289a3268782b6ca686af9f"
 dependencies = [
  "engine-core",
 ]
@@ -1525,7 +1525,7 @@ dependencies = [
 [[package]]
 name = "engine-pipeline"
 version = "0.3.0"
-source = "git+https://github.com/Envo1d/cadence-engine?rev=e308e949aac35b7bb79dcf9ec64930e0b216aaff#e308e949aac35b7bb79dcf9ec64930e0b216aaff"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=38824ed5656f0cce6c289a3268782b6ca686af9f#38824ed5656f0cce6c289a3268782b6ca686af9f"
 dependencies = [
  "engine-audio",
  "engine-codec",
@@ -1542,7 +1542,7 @@ dependencies = [
 [[package]]
 name = "engine-player"
 version = "0.3.0"
-source = "git+https://github.com/Envo1d/cadence-engine?rev=e308e949aac35b7bb79dcf9ec64930e0b216aaff#e308e949aac35b7bb79dcf9ec64930e0b216aaff"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=38824ed5656f0cce6c289a3268782b6ca686af9f#38824ed5656f0cce6c289a3268782b6ca686af9f"
 dependencies = [
  "audio-output",
  "engine-audio",
@@ -1560,7 +1560,7 @@ dependencies = [
 [[package]]
 name = "engine-subtitle"
 version = "0.1.1"
-source = "git+https://github.com/Envo1d/cadence-engine?rev=e308e949aac35b7bb79dcf9ec64930e0b216aaff#e308e949aac35b7bb79dcf9ec64930e0b216aaff"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=38824ed5656f0cce6c289a3268782b6ca686af9f#38824ed5656f0cce6c289a3268782b6ca686af9f"
 dependencies = [
  "chardetng",
  "encoding_rs",
@@ -1572,15 +1572,15 @@ dependencies = [
 [[package]]
 name = "engine-sync"
 version = "0.1.0"
-source = "git+https://github.com/Envo1d/cadence-engine?rev=e308e949aac35b7bb79dcf9ec64930e0b216aaff#e308e949aac35b7bb79dcf9ec64930e0b216aaff"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=38824ed5656f0cce6c289a3268782b6ca686af9f#38824ed5656f0cce6c289a3268782b6ca686af9f"
 dependencies = [
  "engine-core",
 ]
 
 [[package]]
 name = "engine-video"
-version = "0.1.0"
-source = "git+https://github.com/Envo1d/cadence-engine?rev=e308e949aac35b7bb79dcf9ec64930e0b216aaff#e308e949aac35b7bb79dcf9ec64930e0b216aaff"
+version = "0.1.1"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=38824ed5656f0cce6c289a3268782b6ca686af9f#38824ed5656f0cce6c289a3268782b6ca686af9f"
 dependencies = [
  "engine-core",
 ]
@@ -1649,7 +1649,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3948,7 +3948,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "nexa"
-version = "3.14.2"
+version = "3.15.0"
 dependencies = [
  "gpui",
  "gpui-component",
@@ -4045,7 +4045,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-platform"
-version = "3.9.0"
+version = "3.10.0"
 dependencies = [
  "chrono",
  "directories",
@@ -4069,7 +4069,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-ui"
-version = "3.13.2"
+version = "3.14.0"
 dependencies = [
  "async-channel",
  "cadence-gpui",
@@ -4118,7 +4118,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-util"
-version = "3.4.8"
+version = "3.4.9"
 dependencies = [
  "caseless",
  "gpui-component",
@@ -5039,7 +5039,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 [[package]]
 name = "platform-windows"
 version = "0.1.3"
-source = "git+https://github.com/Envo1d/cadence-engine?rev=e308e949aac35b7bb79dcf9ec64930e0b216aaff#e308e949aac35b7bb79dcf9ec64930e0b216aaff"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=38824ed5656f0cce6c289a3268782b6ca686af9f#38824ed5656f0cce6c289a3268782b6ca686af9f"
 dependencies = [
  "engine-codec",
  "engine-core",
@@ -6526,7 +6526,7 @@ dependencies = [
  "getrandom 0.4.4",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -7150,8 +7150,8 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "video-renderer"
-version = "0.1.1"
-source = "git+https://github.com/Envo1d/cadence-engine?rev=e308e949aac35b7bb79dcf9ec64930e0b216aaff#e308e949aac35b7bb79dcf9ec64930e0b216aaff"
+version = "0.1.2"
+source = "git+https://github.com/Envo1d/cadence-engine?rev=38824ed5656f0cce6c289a3268782b6ca686af9f#38824ed5656f0cce6c289a3268782b6ca686af9f"
 dependencies = [
  "engine-video",
  "platform-windows",
@@ -7613,7 +7613,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
