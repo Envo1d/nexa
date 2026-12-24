@@ -2,7 +2,8 @@
 //! active-mode catalog through the reference workflows; the demo catalog keeps
 //! session-only changes.
 
-use std::{collections::BTreeSet, path::PathBuf};
+use super::closing::Closing;
+use std::{collections::BTreeSet, collections::HashMap, path::PathBuf};
 
 use gpui::{AppContext, Context, Entity, FocusHandle, Window};
 use gpui_component::input::InputState;
@@ -60,9 +61,9 @@ pub(super) struct OrderFile {
     entry: Option<usize>,
 }
 
-pub(super) struct Draft {
+pub(crate) struct Draft {
     action: Action,
-    indices: Vec<usize>,
+    pub(crate) indices: Vec<usize>,
     paths: Vec<PathBuf>,
     stage: bool,
     order: Vec<usize>,
@@ -100,6 +101,45 @@ pub(super) struct Draft {
 }
 
 impl Draft {
+    /// Positions in the collection of the files the dialog draws.
+    fn shown_entries(&self) -> Vec<usize> {
+        let mut shown = self.indices.clone();
+        match &self.native_order {
+            // `order` then counts the files of the group, not the collection.
+            Some(native) => shown.extend(native.files.iter().filter_map(|file| file.entry)),
+            None => shown.extend(&self.order),
+        }
+        if let Some(dates) = &self.date_order {
+            shown.extend(dates.entries.values());
+        }
+
+        shown
+    }
+
+    /// Points the dialog at a snapshot holding the files of `shown_entries`.
+    fn move_entries(&mut self, places: &HashMap<usize, usize>) {
+        for index in &mut self.indices {
+            *index = places[index];
+        }
+        match &mut self.native_order {
+            Some(native) => {
+                for file in &mut native.files {
+                    file.entry = file.entry.map(|index| places[&index]);
+                }
+            }
+            None => {
+                for index in &mut self.order {
+                    *index = places[index];
+                }
+            }
+        }
+        if let Some(dates) = &mut self.date_order {
+            for index in dates.entries.values_mut() {
+                *index = places[index];
+            }
+        }
+    }
+
     /// Whether the edited order differs from the loaded one.
     fn order_changed(&self) -> bool {
         if self.native_order.is_some() {
@@ -681,6 +721,7 @@ impl Gallery {
         cx.notify();
     }
 
+    /// Closes the dialog, which fades out with the files it was showing.
     pub(super) fn close_file_operation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self
             .file_operation
@@ -689,14 +730,27 @@ impl Gallery {
         {
             return;
         }
-        if let Some(draft) = self.file_operation.take() {
-            draft
-                .return_focus
-                .as_ref()
-                .unwrap_or(&self.focus)
-                .focus(window, cx);
-            tracing::debug!(action = ?draft.action, "File action draft closed");
-            cx.notify();
+        let Some(mut draft) = self.file_operation.take() else {
+            return;
+        };
+        draft
+            .return_focus
+            .as_ref()
+            .unwrap_or(&self.focus)
+            .focus(window, cx);
+        tracing::debug!(action = ?draft.action, "File action draft closed");
+        cx.notify();
+
+        // A list that has already changed cannot be shown any more.
+        let current = draft
+            .indices
+            .iter()
+            .zip(&draft.paths)
+            .all(|(&index, path)| self.entries.get(index).is_some_and(|e| &e.path == path));
+        if current && let Some((snapshot, places)) = self.snapshot(&draft.shown_entries(), false) {
+            draft.move_entries(&places);
+            draft.suggestions_open = false;
+            self.leave(Closing::FileOperation(Box::new(draft), snapshot));
         }
     }
 

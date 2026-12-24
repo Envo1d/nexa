@@ -3967,7 +3967,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-appearance"
-version = "3.6.1"
+version = "3.7.0"
 dependencies = [
  "gpui",
  "gpui-component",
@@ -4025,7 +4025,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-media"
-version = "3.4.0"
+version = "3.5.0"
 dependencies = [
  "avif-parse",
  "engine-core",

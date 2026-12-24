@@ -177,7 +177,7 @@ pub(crate) fn page_panel() -> Div {
         .rounded(px(radius::LG))
         .border_1()
         .border_color(paint(Role::Line))
-        .bg(paint(Role::Surface))
+        .bg(nexa_appearance::pane(Role::Surface))
 }
 
 /// Body of a full-page screen beside the sidebar.

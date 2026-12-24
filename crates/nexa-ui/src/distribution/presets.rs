@@ -2,6 +2,7 @@ use gpui::{AppContext, Context, Entity, Focusable, Window};
 use gpui_component::input::{InputEvent, InputState};
 
 use super::{Gallery, metadata_options::ranked};
+use crate::closing::Closing;
 use crate::reported_input::ReportedValue;
 use nexa_util::naming::name_key;
 
@@ -69,7 +70,15 @@ pub(super) struct State {
     picker_scroll: scrolling::ScrollState,
 }
 
-pub(super) struct Editor {
+impl Editor {
+    /// Deferred lists would be drawn outside the fading layer.
+    fn close_popups(&mut self) {
+        self.focused = None;
+        self.assignment = None;
+    }
+}
+
+pub(crate) struct Editor {
     selected: Option<usize>,
     name: Entity<InputState>,
     artist: Entity<InputState>,
@@ -340,12 +349,16 @@ impl Gallery {
 
     fn close_preset_manager(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let state = &mut self.distribution.as_mut().unwrap().preset_state;
-        state.editor = None;
+        let editor = state.editor.take();
         state
             .return_focus
             .as_ref()
             .unwrap_or(&state.trigger_focus)
             .focus(window, cx);
+        if let Some(mut editor) = editor {
+            editor.close_popups();
+            self.leave(Closing::Presets(Box::new(editor)));
+        }
         tracing::debug!(operation = "metadata_presets", "Demo preset manager closed");
         cx.notify();
     }

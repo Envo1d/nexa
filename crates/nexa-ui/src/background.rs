@@ -5,6 +5,16 @@ use image::{Frame, Rgba, RgbaImage};
 
 use nexa_appearance::Role;
 
+/// The colors the shell texture is made of; it is rebuilt when they change,
+/// including on every step of a theme crossfade.
+pub(super) fn shell_key() -> (u32, u32, u32) {
+    (
+        nexa_appearance::value(Role::Shell),
+        nexa_appearance::value(Role::Glow),
+        nexa_appearance::shell_glow_strength().to_bits(),
+    )
+}
+
 /// One normalized, opaque texture behind both titlebar and workspace. The
 /// reference ellipse's percentage center/radii scale with the shell, so resizing
 /// only stretches this cached smooth gradient rather than regenerating pixels.

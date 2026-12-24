@@ -1,6 +1,7 @@
 //! Side-by-side comparison of two files, from Library or Incoming, with
 //! synchronized playback for videos.
 
+use super::closing::Closing;
 use std::{
     sync::atomic::{AtomicU64, Ordering},
     time::Duration,
@@ -22,7 +23,7 @@ pub(super) struct Side {
     pub(super) stage: bool,
 }
 
-pub(super) struct Compare {
+pub(crate) struct Compare {
     sides: [Side; 2],
     focus: FocusHandle,
     return_focus: Option<FocusHandle>,
@@ -327,8 +328,24 @@ impl Gallery {
         cx.notify();
     }
 
+    /// Closes a comparison the user dismissed, which fades out. Videos are
+    /// released at once, so their thumbnails stand in for them.
+    pub(super) fn cancel_compare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(mut compare) = self.take_compare(window, cx) {
+            compare.players = Default::default();
+            compare._subscriptions.clear();
+            self.leave(Closing::Compare(Box::new(compare)));
+        }
+    }
+
+    /// Closes at once, for an action that opens its own dialog next.
     pub(super) fn close_compare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(compare) = self.compare.take() {
+        self.take_compare(window, cx);
+    }
+
+    fn take_compare(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Compare> {
+        let compare = self.compare.take()?;
+        {
             // Dropping a player joins its decoder threads, which a stalled
             // disk never lets finish; they are released once it answers.
             let players: Vec<_> = compare.players.iter().flatten().cloned().collect();
@@ -341,6 +358,8 @@ impl Gallery {
             tracing::debug!(operation = "file_compare", "Comparison closed");
             cx.notify();
         }
+
+        Some(compare)
     }
 
     /// Plays or pauses the controlled files; `side` limits it to one picture.

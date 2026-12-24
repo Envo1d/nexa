@@ -7,18 +7,50 @@ use nexa_appearance::{Role, clear, paint};
 
 use super::{Gallery, MUTED, TEXT, button_with_hover, motion};
 
+/// Height of a sidebar entry.
+const ENTRY_HEIGHT: f32 = 36.0;
+/// Distance between the tops of two sidebar entries.
+pub(super) const ENTRY_STEP: f32 = ENTRY_HEIGHT + 4.0;
+
+/// The selection mark that slides between sidebar entries, `top` below the
+/// start of the column. It is drawn before the entries, so it lies under them.
+pub(super) fn navigation_marker(top: f32) -> Div {
+    div()
+        .absolute()
+        .left_0()
+        .right(px(8.0))
+        .top(px(top))
+        .h(px(ENTRY_HEIGHT))
+        .rounded(px(nexa_appearance::radius::MD))
+        .bg(gpui::linear_gradient(
+            140.0,
+            gpui::linear_color_stop(paint(Role::AccentFill), 0.0),
+            gpui::linear_color_stop(paint(Role::AccentEnd), 1.0),
+        ))
+}
+
+/// How much of the marker at `marker` covers the entry at `top`, from 0 to 1.
+pub(super) fn marker_cover(marker: f32, top: f32) -> f32 {
+    (1.0 - (marker - top).abs() / ENTRY_STEP).clamp(0.0, 1.0)
+}
+
+/// `cover` is the part of the sliding marker under this entry; the label
+/// color follows it.
 pub(super) fn navigation_button(
     id: &'static str,
     label: &str,
     name: &'static str,
     active: bool,
+    cover: f32,
     count: Option<usize>,
 ) -> motion::MotionDiv {
+    let color = motion::mix_color(paint(MUTED), paint(Role::OnAccent), cover);
+
     motion::button(id)
         .flex()
         .items_center()
         .w_full()
-        .h(px(36.0))
+        .h(px(ENTRY_HEIGHT))
         .flex_shrink_0()
         .px(px(12.0))
         .gap(px(10.0))
@@ -26,7 +58,7 @@ pub(super) fn navigation_button(
         .overflow_hidden()
         .text_size(px(nexa_appearance::text::BODY))
         .line_height(px(18.0))
-        .text_color(paint(if active { Role::OnAccent } else { MUTED }))
+        .text_color(color)
         .cursor_pointer()
         .when(!active, |view| {
             view.hover_colors(
@@ -35,14 +67,7 @@ pub(super) fn navigation_button(
                 None,
             )
         })
-        .when(active, |view| {
-            view.bg(motion::Surface::gradient(
-                140.0,
-                paint(Role::AccentFill),
-                paint(Role::AccentEnd),
-            ))
-            .font_weight(gpui::FontWeight::SEMIBOLD)
-        })
+        .when(active, |view| view.font_weight(gpui::FontWeight::SEMIBOLD))
         .child(icon(name).size(px(18.0)).flex_shrink_0())
         .child(
             div()
@@ -249,6 +274,19 @@ impl Gallery {
         [entries.len(), favorites]
     }
 
+    /// Position of the open section among the sidebar entries.
+    pub(super) fn navigation_index(&self) -> usize {
+        match () {
+            () if self.taxonomy_open => 3,
+            () if self.health_open => 4,
+            () if self.duplicates_open => 5,
+            () if self.large_files_open => 6,
+            () if self.stage => 2,
+            () if self.favorites_only => 1,
+            () => 0,
+        }
+    }
+
     pub(super) fn navigation(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         // Settings replaces the application sidebar with its own section list.
         if self.settings_open {
@@ -264,8 +302,11 @@ impl Gallery {
         let [library_count, favorite_count] = self.library_nav_counts();
         // The first-run board shows the sidebar without counters.
         let first_run = self.first_run();
+        let marker = self.navigation_marker.current();
+        let cover = |index: usize| marker_cover(marker, index as f32 * ENTRY_STEP);
 
         div()
+            .relative()
             .flex()
             .flex_col()
             .min_h_0()
@@ -276,12 +317,14 @@ impl Gallery {
             .pr(px(8.0))
             .pb(px(4.0))
             .gap(px(4.0))
+            .child(navigation_marker(marker))
             .child(
                 navigation_button(
                     "gallery",
                     nexa_util::i18n::text("Библиотека"),
                     "folder",
                     library && !self.favorites_only,
+                    cover(0),
                     (!first_run).then_some(library_count),
                 )
                 .on_click(cx.listener(|this, _, window, cx| {
@@ -296,6 +339,7 @@ impl Gallery {
                     nexa_util::i18n::text("Избранное"),
                     "nav-star",
                     library && self.favorites_only,
+                    cover(1),
                     (!first_run).then_some(favorite_count),
                 )
                 .on_click(cx.listener(|this, _, window, cx| {
@@ -310,6 +354,7 @@ impl Gallery {
                     nexa_util::i18n::text("Входящие"),
                     "inbox",
                     !other_view && self.stage,
+                    cover(2),
                     (!first_run).then_some(self.stage_queue_total()),
                 )
                 .on_click(
@@ -322,6 +367,7 @@ impl Gallery {
                     nexa_util::i18n::text("Словари"),
                     "tag",
                     self.taxonomy_open,
+                    cover(3),
                     None,
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.open_taxonomy(window, cx))),
@@ -332,6 +378,7 @@ impl Gallery {
                     nexa_util::i18n::text("Проверка"),
                     "warning",
                     self.health_open,
+                    cover(4),
                     Some(self.health_issue_count()).filter(|&count| count > 0),
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.open_health(window, cx))),
@@ -342,6 +389,7 @@ impl Gallery {
                     nexa_util::i18n::text("Дубликаты"),
                     "copy",
                     self.duplicates_open,
+                    cover(5),
                     None,
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.open_duplicates(window, cx))),
@@ -352,6 +400,7 @@ impl Gallery {
                     nexa_util::i18n::text("Большие файлы"),
                     "hard-drive",
                     self.large_files_open,
+                    cover(6),
                     Some(self.large_files_count()).filter(|&count| count > 0),
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.open_large_files(window, cx))),
@@ -372,6 +421,7 @@ impl Gallery {
                     nexa_util::i18n::text("Настройки"),
                     "nav-settings",
                     self.settings_open,
+                    0.0,
                     None,
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx))),

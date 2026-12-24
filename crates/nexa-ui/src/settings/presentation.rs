@@ -17,6 +17,12 @@ const SECTION_LINKS: [&str; 6] = [
     "settings-section-5",
 ];
 
+/// Top of a section entry in the Settings sidebar, below the back control
+/// (40 px, its 8 px margin and the column gap).
+pub(crate) fn section_top(index: usize) -> f32 {
+    52.0 + index as f32 * crate::shell::ENTRY_STEP
+}
+
 /// A muted 13 px line.
 pub(super) fn small(value: impl Into<String>) -> Div {
     div()
@@ -72,7 +78,7 @@ pub(super) fn panel() -> Div {
         .border_1()
         .border_color(paint(LINE))
         .rounded(px(radius::LG))
-        .bg(paint(SURFACE))
+        .bg(nexa_appearance::pane(SURFACE))
 }
 
 /// A secondary button with an optional glyph; `title` is a text key.
@@ -289,7 +295,9 @@ impl Gallery {
                 this.favorites_only = false;
                 this.refilter(true, cx);
             }));
+        let marker = self.section_marker.current();
         let mut navigation = div()
+            .relative()
             .flex()
             .flex_col()
             .min_h_0()
@@ -298,6 +306,7 @@ impl Gallery {
             .pr(px(8.0))
             .pb(px(12.0))
             .gap(px(4.0))
+            .child(crate::shell::navigation_marker(marker))
             .child(back);
 
         for (index, (name, glyph, _)) in SECTIONS.iter().copied().enumerate() {
@@ -307,6 +316,7 @@ impl Gallery {
                     text(name),
                     glyph,
                     active == index,
+                    crate::shell::marker_cover(marker, section_top(index)),
                     None,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {

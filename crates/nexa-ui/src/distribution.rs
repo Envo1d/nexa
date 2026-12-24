@@ -1,3 +1,4 @@
+use super::closing::Closing;
 use gpui::{Context, Div, Entity, Focusable, Window, div, prelude::*, px};
 use gpui_component::input::{Input, InputEvent, InputState};
 use nexa_appearance::{Role, paint, tint};
@@ -11,6 +12,8 @@ mod fields;
 mod input;
 mod metadata;
 mod presets;
+
+pub(crate) use presets::Editor as PresetEditor;
 mod screen;
 mod workflow;
 
@@ -28,10 +31,10 @@ const TITLE: usize = 4;
 /// Rows of a shared batch that get a thumbnail; the card cache holds 256.
 const BATCH_THUMBNAILS: usize = 200;
 
-pub(super) struct Wizard {
+pub(crate) struct Wizard {
     editing: bool,
-    health_target: bool,
-    queue: Vec<usize>,
+    pub(crate) health_target: bool,
+    pub(crate) queue: Vec<usize>,
     position: usize,
     done: bool,
     completed: usize,
@@ -112,6 +115,13 @@ impl Gallery {
 
     pub(super) fn edit_health_metadata(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.start_metadata_wizard(vec![0], true, true, window, cx);
+    }
+
+    /// Where the preset manager of the open wizard lives.
+    pub(super) fn preset_editor_slot(&mut self) -> Option<&mut Option<PresetEditor>> {
+        let wizard = self.distribution.as_mut()?;
+
+        Some(&mut wizard.preset_state.editor)
     }
 
     fn wizard_entry(&self, health: bool, index: usize) -> &nexa_catalog::catalog::Entry {
@@ -461,11 +471,26 @@ impl Gallery {
         if self.distribution.as_ref().is_some_and(|w| w.saving) {
             return;
         }
-        if let Some(w) = self.distribution.take() {
-            // The dialog's focus handles are gone; without a focused element
-            // the collection shortcuts would not be dispatched.
-            self.focus.focus(window, cx);
+        let Some(mut wizard) = self.distribution.take() else {
+            return;
+        };
+        // The dialog's focus handles are gone; without a focused element
+        // the collection shortcuts would not be dispatched.
+        self.focus.focus(window, cx);
+        // Taken before closing moves or reloads the files the wizard shows.
+        let snapshot = self.snapshot(&wizard.queue, wizard.health_target);
+        self.finish_distribution(&mut wizard, cx);
 
+        if let Some((snapshot, places)) = snapshot {
+            wizard.queue = wizard.queue.iter().map(|index| places[index]).collect();
+            wizard.presets = false;
+            wizard.preset_state.editor = None;
+            self.leave(Closing::Distribution(Box::new(wizard), snapshot));
+        }
+    }
+
+    fn finish_distribution(&mut self, w: &mut Wizard, cx: &mut Context<Self>) {
+        {
             if self.native_catalog {
                 if w.dirty {
                     self.reload_catalog(cx);
@@ -473,7 +498,7 @@ impl Gallery {
                         self.request_disk_sync(cx);
                     } else {
                         // Files stay where they are while Undo is offered.
-                        self.offer_distribution_undo(w.undo, cx);
+                        self.offer_distribution_undo(std::mem::take(&mut w.undo), cx);
                     }
                 }
                 if w.health_target {

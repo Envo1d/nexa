@@ -5,7 +5,7 @@ use gpui::{
 use gpui_component::{Selectable, popover::Popover};
 use nexa_appearance::{Role, paint, tint};
 
-use super::{ACCENT, Gallery, LANGUAGES, MUTED, TEXT, THEMES, icon, text};
+use super::{ACCENT, Gallery, LANGUAGES, MUTED, TEXT, THEMES, icon, motion, text};
 
 impl Gallery {
     pub(super) fn settings_selector(
@@ -186,7 +186,7 @@ impl Gallery {
                             state.dismiss(window, cx);
                         }))
                 }))
-                .into_any_element()
+                .map(|menu| motion::menu_in(menu, "settings-select-entrance", 0.0))
         })
     }
 }

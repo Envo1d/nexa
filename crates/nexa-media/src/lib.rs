@@ -2,6 +2,7 @@
 //! preview cache.
 
 pub mod avif;
+pub mod backdrop;
 pub mod media_metadata;
 pub mod media_thumbnail;
 pub mod preview_cache;

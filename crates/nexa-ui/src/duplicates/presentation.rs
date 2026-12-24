@@ -138,7 +138,7 @@ impl Gallery {
             .px(px(14.0))
             .py(px(12.0))
             .rounded(px(nexa_appearance::radius::LG))
-            .bg(paint(SURFACE))
+            .bg(nexa_appearance::pane(SURFACE))
             .border_1()
             .border_color(paint(if state.running {
                 Role::AccentLine

@@ -28,7 +28,7 @@ pub(super) struct DateOrderState {
     direction: DateDirection,
     groups: Vec<DateOrderGroup>,
     /// Position of each group file in the Library list, for its picture.
-    entries: HashMap<i64, usize>,
+    pub(super) entries: HashMap<i64, usize>,
 }
 
 impl DateOrderState {
@@ -271,44 +271,52 @@ impl Gallery {
                     .items_center()
                     .gap(px(8.0))
                     .child(div().text_color(paint(MUTED)).child(translated("Дата")))
-                    .child(segmented([
-                        choice(
-                            cx,
-                            "date-field-modified",
-                            "Изменения",
-                            state.field == DateField::Modified,
-                            busy,
-                            |state| state.field = DateField::Modified,
-                        ),
-                        choice(
-                            cx,
-                            "date-field-created",
-                            "Создания",
-                            state.field == DateField::Created,
-                            busy,
-                            |state| state.field = DateField::Created,
-                        ),
-                    ])),
+                    .child(segmented(
+                        "date-field",
+                        usize::from(state.field == DateField::Created),
+                        [
+                            choice(
+                                cx,
+                                "date-field-modified",
+                                "Изменения",
+                                state.field == DateField::Modified,
+                                busy,
+                                |state| state.field = DateField::Modified,
+                            ),
+                            choice(
+                                cx,
+                                "date-field-created",
+                                "Создания",
+                                state.field == DateField::Created,
+                                busy,
+                                |state| state.field = DateField::Created,
+                            ),
+                        ],
+                    )),
             )
             .child(div().flex_1())
-            .child(segmented([
-                choice(
-                    cx,
-                    "date-direction-old",
-                    "Сначала старые",
-                    state.direction == DateDirection::OldestFirst,
-                    busy,
-                    |state| state.direction = DateDirection::OldestFirst,
-                ),
-                choice(
-                    cx,
-                    "date-direction-new",
-                    "Сначала новые",
-                    state.direction == DateDirection::NewestFirst,
-                    busy,
-                    |state| state.direction = DateDirection::NewestFirst,
-                ),
-            ]))
+            .child(segmented(
+                "date-direction",
+                usize::from(state.direction == DateDirection::NewestFirst),
+                [
+                    choice(
+                        cx,
+                        "date-direction-old",
+                        "Сначала старые",
+                        state.direction == DateDirection::OldestFirst,
+                        busy,
+                        |state| state.direction = DateDirection::OldestFirst,
+                    ),
+                    choice(
+                        cx,
+                        "date-direction-new",
+                        "Сначала новые",
+                        state.direction == DateDirection::NewestFirst,
+                        busy,
+                        |state| state.direction = DateDirection::NewestFirst,
+                    ),
+                ],
+            ))
             .into_any_element();
 
         let mut list = div()
@@ -556,17 +564,20 @@ fn group_head(group: &DateOrderGroup) -> Div {
 }
 
 /// The track of a two-way choice.
-fn segmented(items: impl IntoIterator<Item = motion::MotionDiv>) -> Div {
-    div()
-        .flex()
+fn segmented(
+    id: &'static str,
+    selected: usize,
+    options: impl IntoIterator<Item = motion::MotionDiv>,
+) -> motion::Segmented {
+    let track = div()
         .flex_shrink_0()
         .gap(px(2.0))
-        .p(px(3.0))
         .rounded(px(nexa_appearance::radius::MD))
         .border_1()
         .border_color(paint(LINE))
-        .bg(paint(Role::SurfaceRaised))
-        .children(items)
+        .bg(paint(Role::SurfaceRaised));
+
+    motion::segmented(id, track, Some(selected), options)
 }
 
 /// One option of a segmented choice; `apply` records it in the dialog state.
@@ -607,8 +618,7 @@ fn segment(id: &'static str, label: &str, selected: bool, busy: bool) -> motion:
         .cursor_pointer()
         .opacity(if busy { 0.5 } else { 1.0 })
         .when(selected, |view| {
-            view.bg(paint(Role::AccentSoft))
-                .text_color(paint(Role::TextAccent))
+            view.text_color(paint(Role::TextAccent))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
         })
         .when(!selected, |view| {

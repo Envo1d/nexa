@@ -1,24 +1,26 @@
 ## Highlights
 
-The video player can now show 3D films and VR video on an ordinary screen.
+Nexa moves more smoothly and can now use a translucent window background.
 
-- **3D and VR viewing:** watch side-by-side and top-bottom 3D films, or look around inside VR 180° and 360° video.
+- **Window background:** choose Solid, Acrylic or Mica to suit your desktop.
+- **Smoother interface:** menus, dialogs, notifications and selections are now animated.
 
 ## Added
 
-- A "View mode" button in the player (key V) with these modes: ordinary video; 3D film side by side, full side by side or top-bottom; VR 180°, including fisheye; VR 360°, including top-bottom and side by side. A new mode applies at once, also while paused.
-- Eye choice, left or right, for videos that hold a picture for each eye.
-- In VR modes, drag the picture to look around. Zoom with the mouse wheel, the on-screen buttons and slider or the + and − keys, from 10° to 150°. "Look ahead" (key 0) returns to the starting view.
-- A short click still pauses and a double click still opens full screen while you watch VR.
-- A 3D or VR badge shows the current mode and returns to the ordinary video in one click.
-- The mode, eye, zoom and view direction are remembered for each file.
-- A one-time hint explains how to look around, and a note appears when you look past the edge of a 180° picture.
+- A "Window background" setting in Appearance with three options: Solid (default), Acrylic and Mica. The new background applies after you save. Mica needs Windows 11 22H2 or newer.
+- The sidebar highlight and segmented switches slide to the selected item.
+- Notifications slide in and show the time left before they close.
+- File cards lift under the pointer and show an animated check mark when selected.
+- Dialogs and menus fade in, and fade out when they close. Drop-down lists still close at once.
+- Buttons darken while pressed.
 
 ## Changed
 
-- Updated the video playback engine.
+- Switching the color theme now blends the colors instead of changing them at once.
+- Dialogs open faster.
+- Animations are turned off when animation effects are turned off in Windows.
 
 ## Notes
 
-- The mode is not detected from the file: choose it once, and Nexa remembers it.
-- Installed copies update through the usual signed update. Settings, the catalog and your data carry over unchanged.
+- Installed copies update through the usual signed update. Settings, the catalog and your data carry over.
+- If you go back to version 3.15 or earlier, it starts with default settings, and saving them there replaces your current ones.

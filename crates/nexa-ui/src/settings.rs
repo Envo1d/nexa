@@ -7,7 +7,7 @@ use super::{ACCENT, Gallery, LINE, MUTED, SURFACE, TEXT, motion, shell::icon};
 use crate::reported_input::ReportedValue;
 use nexa_library::indexing::{ScanStatus, SourceKind};
 use nexa_media::preview_cache::CacheUsage;
-use nexa_platform::config::{Config, Locale, Store, Theme};
+use nexa_platform::config::{Config, Locale, Store, Theme, WindowBackground};
 
 mod backup;
 mod cards;
@@ -18,6 +18,7 @@ mod select;
 mod text;
 
 pub use dialogs::run_update_window;
+pub(crate) use presentation::section_top;
 use text::text;
 
 const SECTIONS: [(&str, &str, &str); 6] = [
@@ -63,6 +64,8 @@ pub(super) struct Settings {
     fields: [Entity<InputState>; 3],
     language: usize,
     theme: usize,
+    /// Index into `WindowBackground::ALL`, saved outside `settings.json`.
+    background: usize,
     saved_appearance: [usize; 2],
     select_open: [bool; 2],
     select_active: [usize; 2],
@@ -71,7 +74,7 @@ pub(super) struct Settings {
     saved: bool,
     cache_message: Option<String>,
     scroll: ScrollHandle,
-    section: usize,
+    pub(super) section: usize,
     pub(super) scan: ScanStatus,
     _subscriptions: Vec<Subscription>,
 }
@@ -112,8 +115,10 @@ impl Settings {
         ];
         let language = config.locale.index();
         let theme = config.theme.index();
+        let background = config.window_background.index();
 
         Self {
+            background,
             store,
             cache,
             cache_usage: None,
@@ -141,6 +146,18 @@ impl Settings {
             scan: ScanStatus::default(),
             _subscriptions: subscriptions,
         }
+    }
+
+    /// The window background of the draft.
+    pub(super) fn window_background(&self) -> WindowBackground {
+        WindowBackground::ALL[self.background]
+    }
+}
+
+impl Settings {
+    /// The backup awaiting confirmation, as the settings page shows it.
+    pub(super) fn restore_summary(&self) -> Option<crate::closing::RestoreSummary> {
+        self.workflow.summary()
     }
 }
 
@@ -179,9 +196,13 @@ impl Gallery {
     ) {
         self.settings.saved_appearance = [self.settings.language, self.settings.theme];
         let locale = nexa_util::i18n::apply(self.settings.language);
-        nexa_appearance::apply(self.settings.theme, cx);
+        if motion::enabled() {
+            nexa_appearance::crossfade(self.settings.theme, cx);
+        } else {
+            nexa_appearance::apply(self.settings.theme, cx);
+        }
         crate::sync_window_icon(window);
-        self.shell_background = super::background::shell_image();
+        crate::window_material::apply(window, self.settings.window_background(), cx);
         self.search.update(cx, |state, cx| {
             state.set_placeholder(
                 nexa_util::i18n::text("Метаданные через точку с запятой"),
@@ -218,6 +239,7 @@ impl Gallery {
             auto_update_check: self.settings.toggles[4],
             locale: Locale::from_index(self.settings.language),
             theme: Theme::from_index(self.settings.theme),
+            window_background: self.settings.window_background(),
         }
     }
 
@@ -227,7 +249,8 @@ impl Gallery {
         }
         let config = self.settings_draft(cx);
         let before = self.settings.store.config().clone();
-        match self.settings.store.save(config) {
+        let saved = self.settings.store.save(config);
+        match saved {
             Ok(()) => {
                 self.settings.saved_paths = self.settings.paths.clone();
                 self.apply_interface_preferences(window, cx);
@@ -534,6 +557,7 @@ impl Gallery {
         self.settings.language = config.locale.index();
         self.settings.theme = config.theme.index();
         self.settings.saved_appearance = [self.settings.language, self.settings.theme];
+        self.settings.background = config.window_background.index();
     }
 
     pub(super) fn settings_scan(&mut self, kind: SourceKind, cx: &mut Context<Self>) {

@@ -2,12 +2,13 @@
 //! never enumerate/capture displays, other applications or persistent files.
 
 use std::{
-    sync::Arc,
+    sync::{Arc, Mutex, PoisonError},
     time::{Duration, Instant},
 };
 
 use gpui::{Div, RenderImage, div, img, prelude::*, px};
 use nexa_appearance::Role;
+use nexa_media::backdrop::{self, DOWNSCALE, Look};
 use windows::{
     Graphics::{
         Capture::{Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession},
@@ -20,7 +21,8 @@ use windows::{
             Direct3D11::{
                 D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_MAP_READ,
                 D3D11_MAPPED_SUBRESOURCE, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC,
-                D3D11_USAGE_STAGING, D3D11CreateDevice, ID3D11Texture2D,
+                D3D11_USAGE_STAGING, D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext,
+                ID3D11Texture2D,
             },
             Dxgi::IDXGIDevice,
         },
@@ -58,10 +60,6 @@ impl Drop for Capture {
     }
 }
 
-/// The backdrop is blurred anyway, so it is processed at a quarter of the
-/// window size to keep dialog opening responsive.
-const DOWNSCALE: u32 = 4;
-
 /// How far the backdrop picture extends past every window edge.
 const BLEED: f32 = 2.;
 
@@ -96,6 +94,13 @@ pub(super) fn capture(scale: f32) -> Option<Arc<RenderImage>> {
         );
         return None;
     }
+    if crate::motion::leaving_visible() {
+        tracing::debug!(
+            operation = "modal_backdrop",
+            "A closing dialog or menu is still on screen; using tint fallback"
+        );
+        return None;
+    }
     let started = Instant::now();
     let hwnd = window.0 as usize;
     let result = std::thread::spawn(move || capture_pixels(hwnd)).join();
@@ -117,20 +122,17 @@ pub(super) fn capture(scale: f32) -> Option<Arc<RenderImage>> {
             return None;
         }
     };
-    let sigma = (5. * scale / DOWNSCALE as f32).max(0.1);
-    let mut pixels = image::imageops::fast_blur(&downscale(&pixels), sigma);
-    let [_, red, green, blue] = nexa_appearance::value(Role::Backdrop).to_be_bytes();
-    let strength = nexa_appearance::backdrop_strength();
-    for pixel in pixels.pixels_mut() {
-        // GPU frames and RenderImage use BGRA.
-        for (channel, tint) in pixel.0[..3].iter_mut().zip([blue, green, red]) {
-            let dimmed = f32::from(*channel) * (1. - strength) + f32::from(tint) * strength;
-            *channel = dimmed.round() as u8;
-        }
-        pixel.0[3] = 255;
-    }
-    tracing::debug!(
+    let captured_ms = started.elapsed().as_millis() as u64;
+    let look = Look {
+        base: nexa_appearance::value(Role::Surface),
+        tint: nexa_appearance::value(Role::Backdrop),
+        strength: nexa_appearance::backdrop_strength(),
+        sigma: (5. * scale / DOWNSCALE as f32).max(0.1),
+    };
+    let pixels = backdrop::prepare(pixels, &look);
+    tracing::info!(
         operation = "modal_backdrop",
+        captured_ms,
         elapsed_ms = started.elapsed().as_millis() as u64,
         "Prepared own-window modal backdrop"
     );
@@ -138,25 +140,31 @@ pub(super) fn capture(scale: f32) -> Option<Arc<RenderImage>> {
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])))
 }
 
-/// Averages four samples of every `DOWNSCALE` sized block.
-fn downscale(source: &image::RgbaImage) -> image::RgbaImage {
-    let width = (source.width() / DOWNSCALE).max(1);
-    let height = (source.height() / DOWNSCALE).max(1);
+/// The Direct3D device of the last successful capture.
+static DEVICE: Mutex<Option<(ID3D11Device, ID3D11DeviceContext)>> = Mutex::new(None);
 
-    image::RgbaImage::from_fn(width, height, |x, y| {
-        let mut sum = [0_u16; 4];
-        for (dx, dy) in [(1, 1), (3, 1), (1, 3), (3, 3)] {
-            let sample = source.get_pixel(
-                (x * DOWNSCALE + dx).min(source.width() - 1),
-                (y * DOWNSCALE + dy).min(source.height() - 1),
-            );
-            for (total, channel) in sum.iter_mut().zip(sample.0) {
-                *total += u16::from(channel);
-            }
-        }
+fn create_device() -> windows::core::Result<(ID3D11Device, ID3D11DeviceContext)> {
+    let mut device = None;
+    let mut context = None;
+    // SAFETY: both out parameters are live locals.
+    unsafe {
+        D3D11CreateDevice(
+            None,
+            D3D_DRIVER_TYPE_HARDWARE,
+            HMODULE::default(),
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+            None,
+            D3D11_SDK_VERSION,
+            Some(&mut device),
+            None,
+            Some(&mut context),
+        )
+    }?;
 
-        image::Rgba(sum.map(|total| (total / 4) as u8))
-    })
+    Ok((
+        device.ok_or_else(windows::core::Error::from_thread)?,
+        context.ok_or_else(windows::core::Error::from_thread)?,
+    ))
 }
 
 fn capture_pixels(hwnd: usize) -> windows::core::Result<image::RgbaImage> {
@@ -186,23 +194,12 @@ fn capture_pixels(hwnd: usize) -> windows::core::Result<image::RgbaImage> {
             0x80070057_u32 as i32,
         )));
     }
-    let mut device = None;
-    let mut context = None;
-    unsafe {
-        D3D11CreateDevice(
-            None,
-            D3D_DRIVER_TYPE_HARDWARE,
-            HMODULE::default(),
-            D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-            None,
-            D3D11_SDK_VERSION,
-            Some(&mut device),
-            None,
-            Some(&mut context),
-        )
-    }?;
-    let device = device.ok_or_else(windows::core::Error::from_thread)?;
-    let context = context.ok_or_else(windows::core::Error::from_thread)?;
+    // The lock also serializes the immediate context, which is not thread-safe.
+    let mut kept = DEVICE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (device, context) = match kept.take() {
+        Some(pair) => pair,
+        None => create_device()?,
+    };
     let dxgi: IDXGIDevice = device.cast()?;
     let runtime_device: IDirect3DDevice =
         unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi) }?.cast()?;
@@ -276,6 +273,8 @@ fn capture_pixels(hwnd: usize) -> windows::core::Result<image::RgbaImage> {
     }
     unsafe { context.Unmap(&staging, 0) };
     let _ = frame.Close();
+
+    *kept = Some((device, context));
 
     image::RgbaImage::from_raw(width, height, bytes).ok_or_else(windows::core::Error::from_thread)
 }

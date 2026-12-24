@@ -2,9 +2,9 @@
 
 use gpui::{BoxShadow, Context, Div, FontWeight, Stateful, div, point, prelude::*, px};
 use gpui_component::tooltip::Tooltip;
-use nexa_appearance::{Role, paint, radius, text, tint};
+use nexa_appearance::{Role, paint, pane, radius, text, tint};
 
-use crate::{Gallery, shell::icon};
+use crate::{Gallery, motion, shell::icon};
 
 /// Label drawn over a preview.
 pub(super) fn badge() -> Div {
@@ -112,24 +112,24 @@ impl Gallery {
                 )
             })
             .when(selected, |view| {
-                view.child(
-                    div()
-                        .absolute()
-                        .top(px(8.0))
-                        .right(px(8.0))
-                        .size(px(26.0))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .bg(gpui::linear_gradient(
-                            140.0,
-                            gpui::linear_color_stop(paint(Role::AccentFill), 0.0),
-                            gpui::linear_color_stop(paint(Role::AccentEnd), 1.0),
-                        ))
-                        .text_color(paint(Role::OnAccent))
-                        .child(icon("check").size(px(15.0))),
-                )
+                let check = div()
+                    .absolute()
+                    .top(px(8.0))
+                    .right(px(8.0))
+                    .size(px(26.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(gpui::linear_gradient(
+                        140.0,
+                        gpui::linear_color_stop(paint(Role::AccentFill), 0.0),
+                        gpui::linear_color_stop(paint(Role::AccentEnd), 1.0),
+                    ))
+                    .text_color(paint(Role::OnAccent))
+                    .child(icon("check").size(px(15.0)));
+
+                view.child(motion::mark_in(check, "card-check"))
             })
             .when(!selected, |view| {
                 view.child(
@@ -207,15 +207,16 @@ impl Gallery {
                     }),
             );
 
-        self.collection_item(index, cx)
-            .group("card")
+        // The visible card moves on its own, so the item keeps its place for
+        // clicks and dragging.
+        let surface = div()
             .flex()
             .flex_col()
-            .h_full()
+            .size_full()
             .rounded(px(radius::MD))
             .border_1()
             .border_color(paint(if selected { Role::Accent } else { Role::Line }))
-            .bg(paint(Role::Surface))
+            .bg(pane(Role::Surface))
             .when(selected, |view| {
                 view.shadow(vec![BoxShadow {
                     color: tint(Role::Shadow, 0x8c).into(),
@@ -225,7 +226,7 @@ impl Gallery {
                     inset: false,
                 }])
             })
-            .hover(move |view| {
+            .group_hover("card", move |view| {
                 view.border_color(paint(if selected {
                     Role::Accent
                 } else {
@@ -233,7 +234,17 @@ impl Gallery {
                 }))
             })
             .child(preview)
-            .child(body)
+            .child(body);
+
+        let mut item = self
+            .collection_item(index, cx)
+            .group("card")
+            .h_full()
+            .child(motion::lift(surface));
+        // The lifted card and its shadow reach outside the item.
+        item.style().overflow = Default::default();
+
+        item
     }
 
     /// Selection, opening and the context menu shared by cards and list rows.

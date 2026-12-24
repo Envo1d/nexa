@@ -137,6 +137,7 @@ pub struct Config {
     pub auto_update_check: bool,
     pub locale: Locale,
     pub theme: Theme,
+    pub window_background: WindowBackground,
 }
 
 impl Default for Config {
@@ -154,6 +155,7 @@ impl Default for Config {
             auto_update_check: false,
             locale: Locale::default(),
             theme: Theme::default(),
+            window_background: WindowBackground::default(),
         }
     }
 }
@@ -550,6 +552,29 @@ impl Paths {
     }
 }
 
+/// What shows behind the interface.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WindowBackground {
+    #[default]
+    Solid,
+    Acrylic,
+    Mica,
+}
+
+impl WindowBackground {
+    pub const ALL: [Self; 3] = [Self::Solid, Self::Acrylic, Self::Mica];
+
+    /// Position in `ALL`, as the settings selector lists them.
+    pub fn index(self) -> usize {
+        match self {
+            Self::Solid => 0,
+            Self::Acrylic => 1,
+            Self::Mica => 2,
+        }
+    }
+}
+
 /// Owns the loaded preferences for the lifetime of the main window.
 pub struct Store {
     paths: Paths,
@@ -898,6 +923,7 @@ impl Store {
     pub fn save(&mut self, config: Config) -> ConfigResult<()> {
         let locale_changed = self.config.locale != config.locale;
         let theme_changed = self.config.theme != config.theme;
+        let background_changed = self.config.window_background != config.window_background;
 
         if self.persistent {
             Self::write(&self.paths, &config, true)?;
@@ -910,6 +936,12 @@ impl Store {
         }
         if theme_changed {
             tracing::info!(theme = ?self.config.theme, "Interface theme changed");
+        }
+        if background_changed {
+            tracing::info!(
+                window_background = ?self.config.window_background,
+                "Window background changed"
+            );
         }
 
         Ok(())
@@ -962,7 +994,7 @@ mod tests {
         Config, FfmpegPrefs, LargeFilePrefs, Locale, Mode, PROJECT_APPLICATION,
         PROJECT_ORGANIZATION, PROJECT_QUALIFIER, Paths, PlayerPrefs, Store, SubtitleBackdrop,
         SubtitleLook, SubtitlePosition, SubtitleSize, Theme, TrackMemory, ViewCamera, ViewChoice,
-        ViewKind,
+        ViewKind, WindowBackground,
     };
 
     fn paths(directory: &std::path::Path) -> Paths {
@@ -1133,6 +1165,25 @@ mod tests {
         store.save_player_prefs(prefs).unwrap();
 
         assert_eq!(Store::load_at(paths).player_prefs(), prefs);
+    }
+
+    #[test]
+    fn window_background_persists_in_the_settings_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let paths = paths(directory.path());
+
+        let mut store = Store::load_at(paths.clone());
+        assert_eq!(store.config().window_background, WindowBackground::Solid);
+        let mut config = store.config().clone();
+        config.window_background = WindowBackground::Mica;
+        store.save(config).unwrap();
+
+        let settings = std::fs::read_to_string(&paths.config).unwrap();
+        assert!(settings.contains("\"windowBackground\": \"mica\""));
+        assert_eq!(
+            Store::load_at(paths).config().window_background,
+            WindowBackground::Mica
+        );
     }
 
     #[test]

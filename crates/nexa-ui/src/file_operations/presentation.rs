@@ -29,7 +29,11 @@ fn translated(label: &str) -> String {
 }
 
 impl Gallery {
-    pub(crate) fn file_operation_dialog(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn file_operation_dialog(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
         let draft = self.file_operation.as_ref().unwrap();
         let (preferred, content) = match draft.action {
             Action::Delete => (460.0, self.delete_content(cx)),
@@ -84,7 +88,7 @@ impl Gallery {
             }))
             .children(content);
 
-        div()
+        let layer = div()
             .absolute()
             .inset_0()
             .occlude()
@@ -102,7 +106,9 @@ impl Gallery {
             .when_some(draft.backdrop.clone(), |d, image| {
                 d.child(super::super::modal_backdrop::layer(image))
             })
-            .child(panel)
+            .child(motion::rise_in(panel, "file-operation-window", self.exit));
+
+        motion::dim_in(layer, "file-operation-dim", self.exit)
     }
 
     fn delete_content(&self, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {

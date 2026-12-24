@@ -9,7 +9,11 @@ use super::{
 };
 
 impl Gallery {
-    pub(crate) fn distribution_dialog(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn distribution_dialog(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
         let w = self.distribution.as_ref().expect("open wizard");
         let height = (f32::from(window.viewport_size().height) - 24.).min(820.);
         let width = (f32::from(window.viewport_size().width) - 48.).min(1080.);
@@ -31,7 +35,7 @@ impl Gallery {
                 .into_any_element()
         };
 
-        div()
+        let layer = div()
             .absolute()
             .inset_0()
             .bg(tint(Role::Backdrop, 0xad))
@@ -42,7 +46,7 @@ impl Gallery {
             .when_some(w.backdrop.clone(), |d, backdrop| {
                 d.child(crate::modal_backdrop::layer(backdrop))
             })
-            .child(
+            .child(motion::rise_in(
                 div()
                     .w(px(width))
                     .h(px(height))
@@ -91,10 +95,14 @@ impl Gallery {
                         )
                     })
                     .child(self.wizard_footer(cx)),
-            )
+                "distribution-window",
+                self.exit,
+            ))
             .when(w.preset_state.editor.is_some(), |d| {
                 d.child(self.preset_manager(window, cx))
-            })
+            });
+
+        motion::dim_in(layer, "distribution-dim", self.exit)
     }
 
     fn wizard_header(&self, window: &Window, cx: &mut Context<Self>) -> Div {

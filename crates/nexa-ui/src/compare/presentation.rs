@@ -271,7 +271,11 @@ impl Gallery {
             .child(mode("compare-actual", "1:1", false))
     }
 
-    pub(crate) fn compare_dialog(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn compare_dialog(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
         let compare = self.compare.as_ref().expect("comparison is open");
         let [left, right] = &compare.sides;
         let viewport = window.viewport_size();
@@ -335,7 +339,7 @@ impl Gallery {
             .child(controls::key_hint("Esc"))
             .child(
                 controls::icon_button("compare-close", "close", "Закрыть")
-                    .on_click(cx.listener(|this, _, window, cx| this.close_compare(window, cx))),
+                    .on_click(cx.listener(|this, _, window, cx| this.cancel_compare(window, cx))),
             );
 
         let action = if compare.cross() {
@@ -434,7 +438,7 @@ impl Gallery {
             )
             .child(footer);
 
-        div()
+        let layer = div()
             .absolute()
             .inset_0()
             .occlude()
@@ -445,6 +449,12 @@ impl Gallery {
                 view.child(img(backdrop).absolute().inset_0().size_full())
             })
             .child(div().absolute().inset_0().bg(tint(Role::Backdrop, 0xad)))
-            .child(div().relative().child(panel))
+            .child(motion::rise_in(
+                div().relative().child(panel),
+                "compare-window",
+                self.exit,
+            ));
+
+        motion::dim_in(layer, "compare-dim", self.exit)
     }
 }

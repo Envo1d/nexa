@@ -125,7 +125,7 @@ impl Gallery {
                     ),
             );
 
-        backdrop(content).into_any_element()
+        backdrop(content, self.exit).into_any_element()
     }
 }
 

@@ -45,7 +45,7 @@ impl Gallery {
             .items_center()
             .h(px(36.0))
             .rounded(px(nexa_appearance::radius::MD))
-            .bg(paint(Role::Surface))
+            .bg(nexa_appearance::pane(Role::Surface))
             .border_1()
             .border_color(paint(LINE))
             .focus(|style| style.border_color(paint(ACCENT)))
@@ -86,9 +86,10 @@ impl Gallery {
                     .text_size(px(nexa_appearance::text::SMALL))
                     .suffix(crate::controls::key_hint("Ctrl F")),
             )
-            .when(hidden > 0 && self.filters_popover, |view| {
-                view.child(self.filters_panel(&chips, cx))
-            })
+            .when_some(
+                self.popovers.filters.shown().filter(|_| hidden > 0),
+                |view, (_, exit)| view.child(self.filters_panel(&chips, exit, cx)),
+            )
             .when(!self.stage && self.search_suggestions.open, |d| {
                 d.children(self.search_suggestion_popup(cx))
             })
@@ -124,7 +125,7 @@ impl Gallery {
     }
 
     /// Every applied filter, shown when the field cannot hold them all.
-    fn filters_panel(&self, chips: &[String], cx: &mut Context<Self>) -> gpui::Deferred {
+    fn filters_panel(&self, chips: &[String], exit: f32, cx: &mut Context<Self>) -> gpui::Deferred {
         let count = chips.len();
         let heading = if nexa_util::i18n::english() {
             format!("All filters: {count}")
@@ -132,7 +133,7 @@ impl Gallery {
             format!("Все фильтры: {count}")
         };
 
-        gpui::deferred(
+        gpui::deferred(motion::menu_in(
             div()
                 .id("filters-panel")
                 .absolute()
@@ -191,7 +192,9 @@ impl Gallery {
                             .map(|(position, term)| self.search_chip(position, term.clone(), cx)),
                     ),
                 ),
-        )
+            "filters-panel-in",
+            exit,
+        ))
         .with_priority(40)
     }
 

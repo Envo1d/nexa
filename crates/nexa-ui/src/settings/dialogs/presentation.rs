@@ -101,7 +101,7 @@ impl Gallery {
                 }
             }));
 
-        div()
+        let layer = div()
             .absolute()
             .inset_0()
             .size_full()
@@ -115,11 +115,17 @@ impl Gallery {
                 gpui::MouseButton::Left,
                 cx.listener(|this, _, window, cx| this.settings_close_modal(window, cx)),
             )
-            .child(panel.on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation()))
+            .child(motion::rise_in(
+                panel.on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation()),
+                "update-window",
+                self.exit,
+            ));
+
+        motion::dim_in(layer, "update-dim", self.exit)
     }
 
     pub(crate) fn settings_restore_preview(&self, cx: &mut Context<Self>) -> Div {
-        let Some(preview) = &self.settings.workflow.preview else {
+        let Some((preview, exit)) = self.popovers.restore.shown() else {
             return div();
         };
         let count = preview.media_count;
@@ -131,7 +137,7 @@ impl Gallery {
                     .to_string()
             })
             .unwrap_or_else(|| "—".into());
-        let confirmed = self.settings.workflow.confirmed;
+        let confirmed = preview.confirmed;
         let mut panel = div()
             .p(px(16.))
             .border_t_1()
@@ -254,5 +260,12 @@ impl Gallery {
             )
             .child(confirmation)
             .child(footer)
+            // Cancelled or confirmed, it fades out in place.
+            .when(exit > 0.0, |view| {
+                view.relative()
+                    .top(px(6. * exit))
+                    .opacity(1. - exit)
+                    .child(motion::blocker())
+            })
     }
 }

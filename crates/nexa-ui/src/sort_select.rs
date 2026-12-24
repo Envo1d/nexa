@@ -1,6 +1,6 @@
 use gpui::{
-    Animation, AnimationExt, App, BoxShadow, Context, Focusable, IntoElement, RenderOnce,
-    WeakEntity, Window, div, point, prelude::*, px,
+    App, BoxShadow, Context, Focusable, IntoElement, RenderOnce, WeakEntity, Window, div, point,
+    prelude::*, px,
 };
 use gpui_component::{Selectable, popover::Popover};
 use nexa_appearance::{Role, paint, tint};
@@ -158,15 +158,7 @@ impl Gallery {
                                 state.dismiss(window, cx);
                             }))
                     }))
-                    .with_animation(
-                        "sort-entrance",
-                        Animation::new(std::time::Duration::from_millis(
-                            if super::motion::enabled() { 150 } else { 1 },
-                        ))
-                        .with_easing(super::motion::ease),
-                        |view, progress| view.opacity(progress).top(px(-4.0 * (1.0 - progress))),
-                    )
-                    .into_any_element()
+                    .map(|menu| super::motion::menu_in(menu, "sort-entrance", 0.0))
             })
     }
 }

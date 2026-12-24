@@ -28,7 +28,7 @@ const VIEW_POPUP_WIDTH: f32 = 440.0;
 
 /// Which popup above the control bar is open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum TrackMenu {
+pub(crate) enum TrackMenu {
     Subtitles,
     Audio,
     Style,
@@ -42,6 +42,12 @@ impl TrackMenu {
             Self::Style => Self::Subtitles,
             other => other,
         }
+    }
+}
+
+impl super::Viewer {
+    pub(crate) fn track_menu(&self) -> Option<TrackMenu> {
+        self.track_menu
     }
 }
 
@@ -163,7 +169,7 @@ impl Gallery {
         height: f32,
         cx: &mut Context<Self>,
     ) -> Option<Deferred> {
-        let menu = self.viewer_state.track_menu?;
+        let (menu, exit) = self.popovers.tracks.shown()?;
         let fullscreen = self.viewer_state.fullscreen;
         let panel = match menu {
             TrackMenu::Style => self
@@ -199,7 +205,9 @@ impl Gallery {
             }
         };
 
-        Some(deferred(panel))
+        let panel = panel.when(exit > 0.0, |panel| panel.child(motion::blocker()));
+
+        Some(deferred(motion::menu_in(panel, "video-track-menu", exit)))
     }
 
     /// The popup frame. Clicks outside close it, except on the control that
@@ -243,7 +251,9 @@ impl Gallery {
                         TrackMenu::View => this.viewer_state.view_bounds,
                         _ => this.viewer_state.subtitle_bounds,
                     };
-                    if !bounds.contains(&event.position) {
+                    // A popup that is fading out has nothing left to close.
+                    let open = this.viewer_state.track_menu.is_some();
+                    if open && !bounds.contains(&event.position) {
                         this.viewer_state.track_menu = None;
                         // The dismissing click must not also toggle playback.
                         cx.stop_propagation();
@@ -423,18 +433,24 @@ impl Gallery {
                 )),
             )
             .child(
-                style_section("Размер").child(segmented(sizes.into_iter().map(
-                    |(size, name)| {
+                style_section("Размер").child(segmented(
+                    "video-subtitle-sizes",
+                    sizes.iter().position(|(size, _)| *size == look.size),
+                    sizes.into_iter().map(|(size, name)| {
                         segment(("video-subtitle-size", size as usize), name, look.size == size)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.change_subtitle_look(|look| look.size = size, cx);
                             }))
-                    },
-                ))),
+                    }),
+                )),
             )
             .child(
-                style_section("Положение").child(segmented(positions.into_iter().map(
-                    |(position, name)| {
+                style_section("Положение").child(segmented(
+                    "video-subtitle-positions",
+                    positions
+                        .iter()
+                        .position(|(position, _)| *position == look.position),
+                    positions.into_iter().map(|(position, name)| {
                         segment(
                             ("video-subtitle-position", position as usize),
                             name,
@@ -443,8 +459,8 @@ impl Gallery {
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.change_subtitle_look(|look| look.position = position, cx);
                         }))
-                    },
-                ))),
+                    }),
+                )),
             )
             .child(
                 style_section("Задержка").child(
@@ -807,13 +823,16 @@ fn layered_word(word: &str, offsets: &[(f32, f32)]) -> Div {
 }
 
 /// The track of a segmented choice.
-pub(super) fn segmented(items: impl IntoIterator<Item = motion::MotionDiv>) -> Div {
-    div()
-        .flex()
-        .p(px(3.0))
+pub(super) fn segmented(
+    id: &'static str,
+    selected: Option<usize>,
+    options: impl IntoIterator<Item = motion::MotionDiv>,
+) -> motion::Segmented {
+    let track = div()
         .rounded(px(nexa_appearance::radius::MD))
-        .bg(paint(Role::SurfaceRaised))
-        .children(items)
+        .bg(paint(Role::SurfaceRaised));
+
+    motion::segmented(id, track, selected, options)
 }
 
 pub(super) fn segment(
@@ -831,8 +850,7 @@ pub(super) fn segment(
         .text_size(px(nexa_appearance::text::CAPTION))
         .cursor_pointer()
         .when(selected, |view| {
-            view.bg(paint(Role::AccentSoft))
-                .text_color(paint(Role::TextAccent))
+            view.text_color(paint(Role::TextAccent))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
         })
         .when(!selected, |view| {

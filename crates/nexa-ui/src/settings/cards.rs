@@ -2,8 +2,9 @@ use gpui::{Context, Div, FontWeight, div, img, prelude::*, px};
 use nexa_appearance::{Role, paint, radius};
 
 use super::presentation::{action, badge, described, label, notice, panel, row, small, track};
-use super::{ACCENT, Gallery, LINE, SettingsAction, THEMES, icon, text};
+use super::{ACCENT, Gallery, LINE, MUTED, SettingsAction, THEMES, icon, motion, text};
 use crate::controls;
+use nexa_platform::config::WindowBackground;
 
 fn scan_summary(status: &nexa_library::indexing::ScanStatus) -> String {
     if status.message.is_empty() {
@@ -660,6 +661,76 @@ impl Gallery {
                     )
                     .child(swatches),
             )
+            .child(
+                row(true)
+                    .border_t_1()
+                    .border_color(paint(LINE))
+                    .child(described(
+                        nexa_util::i18n::text("Фон окна"),
+                        nexa_util::i18n::text(
+                            "Материал окна. Акрил и Мика работают только в Windows 11.",
+                        ),
+                    ))
+                    .child(self.settings_background_choice(locked, cx)),
+            )
+    }
+
+    fn settings_background_choice(
+        &self,
+        locked: bool,
+        cx: &mut Context<Self>,
+    ) -> motion::Segmented {
+        let current = self.settings.window_background();
+        let mica = nexa_platform::window_backdrop::mica_supported();
+        let options = WindowBackground::ALL.map(|background| {
+            let (id, label) = match background {
+                WindowBackground::Solid => ("settings-background-solid", "Сплошной"),
+                WindowBackground::Acrylic => ("settings-background-acrylic", "Акрил"),
+                WindowBackground::Mica => ("settings-background-mica", "Мика"),
+            };
+            let unavailable = locked || (background == WindowBackground::Mica && !mica);
+            let selected = background == current;
+
+            motion::button(id)
+                .keyboard_focus(true)
+                .flex()
+                .items_center()
+                .h(px(28.0))
+                .px(px(12.0))
+                .rounded(px(6.0))
+                .text_size(px(nexa_appearance::text::SMALL))
+                .whitespace_nowrap()
+                .cursor_pointer()
+                .when(unavailable, |view| view.opacity(0.35).cursor_default())
+                .when(selected, |view| {
+                    view.text_color(paint(Role::TextAccent))
+                        .font_weight(FontWeight::SEMIBOLD)
+                })
+                .when(!selected, |view| {
+                    view.text_color(paint(MUTED)).hover_colors(
+                        Some(paint(Role::SurfaceHover).into()),
+                        None,
+                        None,
+                    )
+                })
+                .child(nexa_util::i18n::text(label))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if this.dialog_open || unavailable {
+                        return;
+                    }
+                    this.settings.background = background.index();
+                    cx.notify();
+                }))
+        });
+        let frame = div()
+            .flex_shrink_0()
+            .gap(px(2.0))
+            .rounded(px(radius::MD))
+            .border_1()
+            .border_color(paint(LINE))
+            .bg(paint(Role::SurfaceRaised));
+
+        motion::segmented("settings-background", frame, Some(current.index()), options)
     }
 }
 

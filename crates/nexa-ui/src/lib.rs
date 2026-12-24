@@ -17,6 +17,7 @@ use crate::reported_input::ReportedValue;
 
 mod assets;
 mod background;
+mod closing;
 mod collection;
 mod compare;
 mod compression;
@@ -49,6 +50,7 @@ mod taxonomy;
 mod toasts;
 mod toolbar;
 mod viewer;
+mod window_material;
 pub mod window_state;
 
 pub use assets::Assets;
@@ -112,7 +114,6 @@ pub fn init(cx: &mut App) {
 use nexa_catalog::catalog::{self, Entry};
 
 const BACKGROUND: Role = Role::Background;
-const SHELL: Role = Role::Shell;
 const SURFACE: Role = Role::Surface;
 const LINE: Role = Role::Line;
 const TEXT: Role = Role::Text;
@@ -143,6 +144,11 @@ pub struct Gallery {
     /// Number of catalog issues shown in the sidebar.
     health_count: usize,
     filters_popover: bool,
+    /// The cancelled dialog or menu that is still fading out.
+    leaving: motion::Leaving<closing::Closing>,
+    popovers: closing::Popovers,
+    /// Exit progress of the element being built; zero for anything open.
+    exit: f32,
     taxonomy_open: bool,
     taxonomy: taxonomy::Editor,
     stage: bool,
@@ -186,6 +192,8 @@ pub struct Gallery {
     disk_sync_status: nexa_library::disk_sync::Status,
     disk_sync_error: Option<String>,
     shell_background: Arc<RenderImage>,
+    /// The colors `shell_background` was made from.
+    shell_key: (u32, u32, u32),
     search: Entity<InputState>,
     /// Placeholder currently set on the search input.
     search_placeholder: &'static str,
@@ -209,6 +217,9 @@ pub struct Gallery {
     details_open: bool,
     drawer_transition: motion::Transition,
     sort_transition: motion::Transition,
+    /// Tops of the sliding marks of the application and Settings sidebars.
+    navigation_marker: motion::Transition,
+    section_marker: motion::Transition,
     loading: bool,
     dialog_open: bool,
     /// Identifies the newest background catalog reload.
@@ -218,7 +229,8 @@ pub struct Gallery {
     player: Option<Entity<viewer::Player>>,
     toasts: toasts::Toasts,
     ffmpeg: ffmpeg::State,
-    toast_timer_pending: bool,
+    /// When the earliest running toast timer fires.
+    toast_timer_due: Option<std::time::Instant>,
     collection_focus: FocusHandle,
     _search_subscription: Subscription,
 }
@@ -446,6 +458,9 @@ impl Gallery {
             health: health::Health::new(),
             health_count: 0,
             filters_popover: false,
+            leaving: Default::default(),
+            popovers: Default::default(),
+            exit: 0.0,
             taxonomy_open: false,
             taxonomy: taxonomy::Editor::new(window, cx),
             stage: false,
@@ -492,6 +507,7 @@ impl Gallery {
             disk_sync_status: nexa_library::disk_sync::Status::default(),
             disk_sync_error: None,
             shell_background: background::shell_image(),
+            shell_key: background::shell_key(),
             search,
             search_placeholder: "",
             stage_search: Default::default(),
@@ -512,8 +528,11 @@ impl Gallery {
             sort_focus: cx.focus_handle(),
             type_counts,
             details_open: false,
-            drawer_transition: motion::Transition::new(0.0, 220),
+            drawer_transition: motion::Transition::new(0.0, 180),
             sort_transition: motion::Transition::new(0.0, 150),
+            navigation_marker: motion::Transition::new(0.0, 200).with_curve(motion::SLIDE),
+            section_marker: motion::Transition::new(settings::section_top(0), 200)
+                .with_curve(motion::SLIDE),
             loading: false,
             dialog_open: false,
             reload_generation: 0,
@@ -522,10 +541,14 @@ impl Gallery {
             player: None,
             toasts,
             ffmpeg,
-            toast_timer_pending: false,
+            toast_timer_due: None,
             collection_focus: cx.focus_handle(),
             _search_subscription: subscription,
         };
+        window_material::apply(window, gallery.settings.window_background(), cx);
+        // GPUI puts the frame back into the Windows theme when that changes.
+        cx.observe_window_appearance(window, |_, window, _| window_material::sync_frame(window))
+            .detach();
         gallery.refresh_health_count(cx);
         gallery.refresh_large_files(cx);
         gallery.recover_compression(cx);
@@ -797,6 +820,8 @@ impl Render for Gallery {
         }
         self.schedule_toasts(cx);
         self.sync_search_placeholder(window, cx);
+        self.follow_popovers(window);
+        let closing = self.closing_layer(window, cx);
         let now = std::time::Instant::now();
         self.drawer_transition.retarget(
             if self.details_open && !self.viewer {
@@ -817,6 +842,20 @@ impl Render for Gallery {
             window.request_animation_frame();
         }
 
+        let entry_top = self.navigation_index() as f32 * shell::ENTRY_STEP;
+        self.navigation_marker.retarget(entry_top, now);
+        self.section_marker
+            .retarget(settings::section_top(self.settings.section), now);
+        self.navigation_marker.animate(window);
+        self.section_marker.animate(window);
+
+        let shell_key = background::shell_key();
+        if shell_key != self.shell_key {
+            let previous = std::mem::replace(&mut self.shell_background, background::shell_image());
+            cx.drop_image(previous, Some(window));
+            self.shell_key = shell_key;
+        }
+
         if self.viewer {
             return nexa_appearance::in_dark(|| self.viewer_workspace(window, cx))
                 .into_any_element();
@@ -833,7 +872,7 @@ impl Render for Gallery {
                     view.rounded(px(nexa_appearance::radius::LG))
                         .border_1()
                         .border_color(paint(LINE))
-                        .bg(paint(SURFACE))
+                        .bg(nexa_appearance::pane(SURFACE))
                         .overflow_hidden()
                         .child(self.list_header())
                 })
@@ -901,7 +940,7 @@ impl Render for Gallery {
                     return;
                 }
                 if this.compare.is_some() {
-                    this.close_compare(window, cx);
+                    this.cancel_compare(window, cx);
                     return;
                 }
                 if this.settings.workflow.modal {
@@ -943,24 +982,30 @@ impl Render for Gallery {
             .overflow_hidden()
             .flex()
             .flex_col()
-            .bg(paint(SHELL))
+            .bg(nexa_appearance::window_fill())
             .text_color(paint(TEXT))
             .text_size(px(13.0))
             .font_family("Segoe UI")
-            // Stretched edge texels mix with neighboring pictures of GPUI's
-            // texture atlas, so the gradient is oversized to keep them off screen.
-            .child(
-                div()
-                    .absolute()
-                    .top(gpui::relative(-0.01))
-                    .left(gpui::relative(-0.01))
-                    .w(gpui::relative(1.02))
-                    .h(gpui::relative(1.02))
-                    .child(
-                        img(self.shell_background.clone())
-                            .size_full()
-                            .object_fit(ObjectFit::Fill),
-                    ),
+            // A window material replaces the gradient. Stretched edge texels
+            // mix with neighboring pictures of GPUI's texture atlas, so the
+            // gradient is oversized to keep them off screen.
+            .when(
+                nexa_appearance::material() == nexa_appearance::Material::Solid,
+                |view| {
+                    view.child(
+                        div()
+                            .absolute()
+                            .top(gpui::relative(-0.01))
+                            .left(gpui::relative(-0.01))
+                            .w(gpui::relative(1.02))
+                            .h(gpui::relative(1.02))
+                            .child(
+                                img(self.shell_background.clone())
+                                    .size_full()
+                                    .object_fit(ObjectFit::Fill),
+                            ),
+                    )
+                },
             )
             .child(self.titlebar(window, cx))
             .child(
@@ -1053,7 +1098,14 @@ impl Render for Gallery {
                                         cx.notify();
                                     })),
                             )
-                            .child(div().relative().child(self.details(window, cx))),
+                            .child(
+                                // Rises into place, and sinks a shorter way out.
+                                div()
+                                    .relative()
+                                    .top(px((1.0 - drawer_amount)
+                                        * if self.details_open { 10.0 } else { 6.0 }))
+                                    .child(self.details(window, cx)),
+                            ),
                     )
                 },
             )
@@ -1081,6 +1133,7 @@ impl Render for Gallery {
             .when(self.context_menu.is_some(), |view| {
                 view.child(self.card_context_menu(window, cx))
             })
+            .children(closing)
             // Last, so a notice raised under an open dialog stays visible.
             .child(self.toasts_layer(cx))
             .into_any_element()

@@ -3,19 +3,20 @@
 //! The stack shows the indexing and disk-synchronization operation cards
 //! followed by queued result toasts (oldest first, at most five). Toasts
 //! expire after 4.5 s, or 10 s when they carry an action; hovering the stack
-//! pauses every timer.
+//! pauses every timer. A toast slides in from the right, shows its remaining
+//! lifetime as a bar and slides out before it is removed.
 
 use std::time::{Duration, Instant};
 
 use gpui::{
-    Animation, AnimationExt, Context, Div, SharedString, Stateful, Transformation, div, percentage,
-    prelude::*, px, relative,
+    Animation, AnimationExt, AnyElement, Context, Div, SharedString, Stateful, Transformation, div,
+    percentage, prelude::*, px, relative,
 };
 use nexa_appearance::{Role, paint, tint};
 use nexa_library::library_metadata::Undo;
 
 use super::{
-    Gallery,
+    Gallery, motion,
     settings::{DATA_SECTION, INDEXING_SECTION, UPDATES_SECTION},
     shell::icon,
 };
@@ -24,6 +25,9 @@ const DURATION: Duration = Duration::from_millis(4500);
 const ACTION_DURATION: Duration = Duration::from_millis(10_000);
 const LIMIT: usize = 5;
 const TOAST_WIDTH: f32 = 390.0;
+/// Time a toast takes to slide in or out.
+const SLIDE_DURATION: Duration = Duration::from_millis(180);
+const SLIDE_DISTANCE: f32 = 40.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ToastKind {
@@ -67,6 +71,18 @@ struct Toast {
     remaining: Duration,
     persistent: bool,
     started: Instant,
+    /// Set once the toast is closed and only its exit is still shown.
+    leaving: Option<Instant>,
+}
+
+impl Toast {
+    fn lifetime(&self) -> Duration {
+        if self.action.is_some() {
+            ACTION_DURATION
+        } else {
+            DURATION
+        }
+    }
 }
 
 #[derive(Default)]
@@ -137,20 +153,33 @@ impl Toasts {
                 DURATION
             },
             started: Instant::now(),
+            leaving: None,
         });
         if self.items.len() > LIMIT {
-            self.items.remove(0);
+            let closing = self.items.iter().position(|toast| toast.leaving.is_some());
+            self.items.remove(closing.unwrap_or(0));
         }
 
         id
     }
 
+    /// The toast is still open; one that is sliding out counts as closed.
     fn contains(&self, id: u64) -> bool {
-        self.items.iter().any(|toast| toast.id == id)
+        self.items
+            .iter()
+            .any(|toast| toast.id == id && toast.leaving.is_none())
     }
 
     pub(super) fn dismiss(&mut self, id: u64) {
-        self.items.retain(|toast| toast.id != id);
+        self.close(id, Instant::now(), exit_duration());
+    }
+
+    fn close(&mut self, id: u64, now: Instant, exit: Duration) {
+        if exit.is_zero() {
+            self.items.retain(|toast| toast.id != id);
+        } else if let Some(toast) = self.items.iter_mut().find(|toast| toast.id == id) {
+            toast.leaving.get_or_insert(now);
+        }
     }
 
     /// `pauseToasts`: freezes the remaining time of every toast.
@@ -171,31 +200,61 @@ impl Toasts {
         self.paused = paused;
     }
 
-    fn expire(&mut self, now: Instant) -> bool {
-        if self.paused {
-            return false;
-        }
+    /// Removes toasts whose exit has finished and closes the ones whose time
+    /// is up. Returns whether the stack changed.
+    fn expire(&mut self, now: Instant, exit: Duration) -> bool {
         let before = self.items.len();
         self.items.retain(|toast| {
-            toast.persistent || now.saturating_duration_since(toast.started) < toast.remaining
+            toast
+                .leaving
+                .is_none_or(|since| now.saturating_duration_since(since) < exit)
         });
+        let mut changed = before != self.items.len();
 
-        before != self.items.len()
+        if self.paused {
+            return changed;
+        }
+
+        let expired: Vec<u64> = self
+            .items
+            .iter()
+            .filter(|toast| !toast.persistent && toast.leaving.is_none())
+            .filter(|toast| now.saturating_duration_since(toast.started) >= toast.remaining)
+            .map(|toast| toast.id)
+            .collect();
+        for id in expired {
+            self.close(id, now, exit);
+            changed = true;
+        }
+
+        changed
     }
 
-    fn next_delay(&self, now: Instant) -> Option<Duration> {
-        if self.paused {
-            return None;
-        }
+    fn next_delay(&self, now: Instant, exit: Duration) -> Option<Duration> {
         self.items
             .iter()
-            .filter(|toast| !toast.persistent)
-            .map(|toast| {
-                toast
-                    .remaining
-                    .saturating_sub(now.saturating_duration_since(toast.started))
+            .filter_map(|toast| {
+                if let Some(since) = toast.leaving {
+                    return Some(exit.saturating_sub(now.saturating_duration_since(since)));
+                }
+
+                let counting = !self.paused && !toast.persistent;
+                counting.then(|| {
+                    toast
+                        .remaining
+                        .saturating_sub(now.saturating_duration_since(toast.started))
+                })
             })
             .min()
+    }
+}
+
+/// Zero when Windows animations are turned off, so toasts close at once.
+fn exit_duration() -> Duration {
+    if motion::enabled() {
+        SLIDE_DURATION
+    } else {
+        Duration::ZERO
     }
 }
 
@@ -291,20 +350,25 @@ impl Gallery {
     }
 
     pub(super) fn schedule_toasts(&mut self, cx: &mut Context<Self>) {
-        if self.toast_timer_pending {
-            return;
-        }
-        let Some(delay) = self.toasts.next_delay(Instant::now()) else {
+        let now = Instant::now();
+        let Some(delay) = self.toasts.next_delay(now, exit_duration()) else {
             return;
         };
+        // A later timer does not cover an exit that ends sooner; the replaced
+        // one fires harmlessly.
+        let due = now + delay;
+        if self.toast_timer_due.is_some_and(|pending| pending <= due) {
+            return;
+        }
 
-        self.toast_timer_pending = true;
+        self.toast_timer_due = Some(due);
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(delay).await;
             let _ = this.update(cx, |this, cx| {
-                this.toast_timer_pending = false;
-                let now = Instant::now();
-                if this.toasts.expire(now) {
+                if this.toast_timer_due == Some(due) {
+                    this.toast_timer_due = None;
+                }
+                if this.toasts.expire(Instant::now(), exit_duration()) {
                     this.settle_distribution_undo(cx);
                     cx.notify();
                 }
@@ -348,13 +412,19 @@ impl Gallery {
                 };
                 let group: SharedString = format!("toast-{id}").into();
 
-                toast_card(("toast", id as usize))
+                let lifetime = (!toast.persistent).then(|| life_bar(toast, self.toasts.paused));
+
+                let card = toast_card(("toast", id as usize))
                     .group(group.clone())
+                    .children(lifetime.flatten())
                     .child(mark(icon(name).size(px(18.0)).text_color(paint(color))))
                     .child(toast_content(&toast.message, toast.description.clone()))
                     .children(toast.action.map(|action| {
                         toast_action(("toast-action", id as usize), action.label()).on_click(
                             cx.listener(move |this, _, window, cx| {
+                                if !this.toasts.contains(id) {
+                                    return;
+                                }
                                 // Taken first: dismissing settles an unused offer.
                                 let undo = (action == ToastAction::UndoDistribution)
                                     .then(|| this.distribution_undo.take())
@@ -429,7 +499,9 @@ impl Gallery {
                                         cx.notify();
                                     })),
                             ),
-                    )
+                    );
+
+                slide(card, id, toast.leaving.is_some())
             }))
     }
 
@@ -527,6 +599,66 @@ impl Gallery {
                 )
             })
     }
+}
+
+/// The slide from the right edge on the way in, and back on the way out.
+fn slide(card: Stateful<Div>, id: u64, leaving: bool) -> AnyElement {
+    if !motion::enabled() {
+        return card.into_any_element();
+    }
+
+    let name = if leaving { "toast-out" } else { "toast-in" };
+    card.with_animation(
+        SharedString::from(format!("{name}-{id}")),
+        Animation::new(SLIDE_DURATION)
+            .with_easing(|progress| motion::bezier(motion::ENTER, progress)),
+        move |card, progress| {
+            let shown = if leaving { 1.0 - progress } else { progress };
+            card.left(px(SLIDE_DISTANCE * (1.0 - shown))).opacity(shown)
+        },
+    )
+    .into_any_element()
+}
+
+/// The auto-close bar along the bottom edge of a toast. It stands still while
+/// the stack is hovered and is left out when Windows animations are off.
+fn life_bar(toast: &Toast, paused: bool) -> Option<AnyElement> {
+    if !motion::enabled() {
+        return None;
+    }
+
+    let total = toast.lifetime().as_secs_f32();
+    let (remaining, started) = (toast.remaining, toast.started);
+    let passed = move |elapsed: Duration| {
+        let left = remaining.saturating_sub(elapsed).as_secs_f32();
+        (1.0 - left / total).clamp(0.0, 1.0)
+    };
+    let bar = div().h_full().rounded(px(1.5)).bg(paint(Role::AccentFill));
+    let bar = if paused {
+        bar.w(relative(passed(Duration::ZERO))).into_any_element()
+    } else {
+        // The width follows the clock; the animation only asks for frames, so
+        // redrawing the stack never restarts the bar.
+        bar.with_animation(
+            SharedString::from(format!("toast-life-{}", toast.id)),
+            Animation::new(Duration::from_secs(1))
+                .repeat()
+                .with_max_fps(30.0),
+            move |bar, _| bar.w(relative(passed(started.elapsed()))),
+        )
+        .into_any_element()
+    };
+
+    Some(
+        div()
+            .absolute()
+            .left(px(12.0))
+            .right(px(12.0))
+            .bottom_0()
+            .h(px(3.0))
+            .child(bar)
+            .into_any_element(),
+    )
 }
 
 /// `.toast-card`
@@ -671,3 +803,6 @@ fn progress(id: &'static str, value: Option<f32>) -> Div {
         ),
     }
 }
+
+#[cfg(test)]
+mod tests;

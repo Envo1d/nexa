@@ -5,6 +5,7 @@
 //! the files and the catalog. Nothing replaces an original without the user's
 //! choice in the review.
 
+use super::closing::Closing;
 use std::{
     path::{Path, PathBuf},
     sync::{
@@ -47,7 +48,7 @@ struct Item {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Select {
+pub(crate) enum Select {
     Encoder,
     Audio,
 }
@@ -69,7 +70,7 @@ enum Stage {
     Starting,
 }
 
-struct Dialog {
+pub(crate) struct Dialog {
     generation: u64,
     ids: Vec<i64>,
     stage: Stage,
@@ -108,7 +109,7 @@ struct Entry {
     status: Status,
 }
 
-struct Review {
+pub(crate) struct Review {
     job: Box<Job>,
     /// Frames of the original and the result, when they could be extracted.
     frames: [Option<PathBuf>; 2],
@@ -118,8 +119,8 @@ struct Review {
 
 #[derive(Default)]
 pub(super) struct State {
-    dialog: Option<Dialog>,
-    review: Option<Review>,
+    pub(crate) dialog: Option<Dialog>,
+    pub(crate) review: Option<Review>,
     entries: Vec<Entry>,
     /// The last selection, so the dialog opens without trial encodes.
     probed: Option<(Vec<PathBuf>, Selection)>,
@@ -133,6 +134,14 @@ pub(super) struct State {
 }
 
 impl State {
+    /// The drop-down list that is open in the form.
+    pub(super) fn open_select(&self) -> Option<Select> {
+        match self.dialog.as_ref().map(|dialog| &dialog.stage) {
+            Some(Stage::Form(form)) => form.open,
+            _ => None,
+        }
+    }
+
     pub(super) fn dialog_shown(&self) -> bool {
         self.dialog.is_some()
     }
@@ -416,11 +425,14 @@ impl Gallery {
     pub(super) fn close_compression(&mut self, cx: &mut Context<Self>) {
         if self.compression.confirm_close {
             self.compression.confirm_close = false;
+            self.leave(Closing::CompressionClose);
         } else if let Some(review) = &mut self.compression.review {
             if review.comparing {
                 review.comparing = false;
-            } else if !review.busy {
-                self.compression.review = None;
+            } else if !review.busy
+                && let Some(review) = self.compression.review.take()
+            {
+                self.leave(Closing::CompressionReview(Box::new(review)));
             }
         } else if let Some(dialog) = &mut self.compression.dialog {
             if let Stage::Form(form) = &mut dialog.stage
@@ -430,8 +442,10 @@ impl Gallery {
                 return;
             }
             // Jobs being registered appear in the queue on their own.
-            if !matches!(dialog.stage, Stage::Starting) {
-                self.compression.dialog = None;
+            if !matches!(dialog.stage, Stage::Starting)
+                && let Some(dialog) = self.compression.dialog.take()
+            {
+                self.leave(Closing::Compression(Box::new(dialog)));
             }
         }
         cx.notify();

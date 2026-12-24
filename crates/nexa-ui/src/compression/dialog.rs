@@ -22,8 +22,8 @@ const SETUP_WIDTH: f32 = 560.0;
 type Choose = Box<dyn Fn(&mut Form)>;
 
 /// The dimmed layer every compression window sits on.
-pub(super) fn backdrop(content: Div) -> Div {
-    div()
+pub(super) fn backdrop(content: Div, exit: f32) -> AnyElement {
+    let layer = div()
         .absolute()
         .top(px(crate::layout::TITLEBAR_HEIGHT))
         .left_0()
@@ -34,7 +34,9 @@ pub(super) fn backdrop(content: Div) -> Div {
         .justify_center()
         .occlude()
         .bg(tint(Role::Backdrop, 0xad))
-        .child(content)
+        .child(motion::rise_in(content, "compression-window", exit));
+
+    motion::dim_in(layer, "compression-dim", exit)
 }
 
 /// Title, the files it concerns and a close button.
@@ -106,15 +108,19 @@ fn field(label: &str, content: impl IntoElement) -> Div {
         )
 }
 
-fn segmented() -> Div {
-    div()
-        .flex()
-        .p(px(3.0))
+fn segmented(
+    id: &'static str,
+    selected: Option<usize>,
+    options: impl IntoIterator<Item = motion::MotionDiv>,
+) -> motion::Segmented {
+    let track = div()
         .gap(px(2.0))
         .rounded(px(radius::MD))
         .border_1()
         .border_color(paint(Role::Line))
-        .bg(paint(Role::SurfaceRaised))
+        .bg(paint(Role::SurfaceRaised));
+
+    motion::segmented(id, track, selected, options)
 }
 
 fn segment(
@@ -131,11 +137,7 @@ fn segment(
         .px(px(12.0))
         .rounded(px(6.0))
         .text_size(px(text::SMALL))
-        .bg(if selected {
-            paint(Role::AccentSoft)
-        } else {
-            clear()
-        })
+        .bg(clear())
         .text_color(paint(if selected { Role::Accent } else { Role::Text }))
         .when(selected, |view| view.font_weight(FontWeight::SEMIBOLD))
         .when(enabled, |view| view.cursor_pointer())
@@ -182,7 +184,7 @@ impl Gallery {
             Stage::Form(form) => self.compression_form(dialog, form, window, cx),
         };
 
-        backdrop(content).into_any_element()
+        backdrop(content, self.exit).into_any_element()
     }
 
     fn compression_setup(
@@ -302,24 +304,26 @@ impl Gallery {
             .iter()
             .any(|item| item.encoder == choices.encoder && item.ten_bit);
 
-        let codecs = segmented().children(
-            [Codec::Av1, Codec::Hevc]
-                .into_iter()
-                .filter(|&option| has_codec(&form.selection.encoders, option))
-                .enumerate()
-                .map(|(index, option)| {
-                    segment(
-                        ("compression-codec", index),
-                        option.label().to_owned(),
-                        codec == option,
-                        true,
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.edit_form(cx, |form| {
-                            form.choices.set_codec(option, &form.selection.encoders);
-                        });
-                    }))
-                }),
+        let offered: Vec<Codec> = [Codec::Av1, Codec::Hevc]
+            .into_iter()
+            .filter(|&option| has_codec(&form.selection.encoders, option))
+            .collect();
+        let codecs = segmented(
+            "compression-codecs",
+            offered.iter().position(|&option| option == codec),
+            offered.into_iter().enumerate().map(|(index, option)| {
+                segment(
+                    ("compression-codec", index),
+                    option.label().to_owned(),
+                    codec == option,
+                    true,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.edit_form(cx, |form| {
+                        form.choices.set_codec(option, &form.selection.encoders);
+                    });
+                }))
+            }),
         );
         let software_hevc = form
             .selection
@@ -344,7 +348,7 @@ impl Gallery {
             .collect();
         let encoder_select = self.select(
             Select::Encoder,
-            form.open == Some(Select::Encoder),
+            self.popovers.compression.shown().map(|shown| shown.0) == Some(Select::Encoder),
             encoder_label(choices.encoder),
             encoders
                 .into_iter()
@@ -359,29 +363,38 @@ impl Gallery {
             cx,
         );
 
-        let resolutions = segmented().children(Resolution::ALL.into_iter().enumerate().map(
-            |(index, option)| {
-                let enabled = option <= largest;
+        let resolutions = segmented(
+            "compression-resolutions",
+            Resolution::ALL
+                .into_iter()
+                .position(|option| option == choices.resolution),
+            Resolution::ALL
+                .into_iter()
+                .enumerate()
+                .map(|(index, option)| {
+                    let enabled = option <= largest;
 
-                segment(
-                    ("compression-resolution", index),
-                    option.label().to_owned(),
-                    choices.resolution == option,
-                    enabled,
-                )
-                .when(enabled, |view| {
-                    view.on_click(cx.listener(move |this, _, _, cx| {
-                        this.edit_form(cx, |form| form.choices.resolution = option);
-                    }))
-                })
-            },
-        ));
+                    segment(
+                        ("compression-resolution", index),
+                        option.label().to_owned(),
+                        choices.resolution == option,
+                        enabled,
+                    )
+                    .when(enabled, |view| {
+                        view.on_click(cx.listener(move |this, _, _, cx| {
+                            this.edit_form(cx, |form| form.choices.resolution = option);
+                        }))
+                    })
+                }),
+        );
 
-        let rates = STANDARD_FPS
+        let rates: Vec<FpsChoice> = STANDARD_FPS
             .into_iter()
             .map(FpsChoice::Standard)
-            .chain([FpsChoice::Custom]);
-        let fps = segmented().children(rates.enumerate().map(|(index, option)| {
+            .chain([FpsChoice::Custom])
+            .collect();
+        let fps_selected = rates.iter().position(|&option| option == choices.fps);
+        let fps_options = rates.into_iter().enumerate().map(|(index, option)| {
             let label = match option {
                 FpsChoice::Standard(value) => value.to_string(),
                 FpsChoice::Custom => message("Свой"),
@@ -396,7 +409,8 @@ impl Gallery {
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.edit_form(cx, |form| form.choices.fps = option);
             }))
-        }));
+        });
+        let fps = segmented("compression-rates", fps_selected, fps_options);
         let requested = choices.requested_fps(&custom);
         let decimal = if nexa_util::i18n::english() { '.' } else { ',' };
         let warning = match (requested, source_fps) {
@@ -438,7 +452,7 @@ impl Gallery {
         };
         let audio_select = self.select(
             Select::Audio,
-            form.open == Some(Select::Audio),
+            self.popovers.compression.shown().map(|shown| shown.0) == Some(Select::Audio),
             audio_label(choices.audio),
             [AudioMode::CopyOrOpus, AudioMode::Opus]
                 .into_iter()
@@ -452,7 +466,11 @@ impl Gallery {
             cx,
         );
 
-        let containers = segmented().children(
+        let containers = segmented(
+            "compression-containers",
+            [Container::Mp4, Container::WebM]
+                .into_iter()
+                .position(|option| option == choices.container),
             [Container::Mp4, Container::WebM]
                 .into_iter()
                 .enumerate()
@@ -621,14 +639,23 @@ impl Gallery {
                         }))
                 });
 
+            let menu = controls::dialog()
+                .mt(px(4.0))
+                .p(px(4.0))
+                .min_w(px(220.0))
+                .children(items);
+
+            let exit = self
+                .popovers
+                .compression
+                .shown()
+                .map_or(0.0, |shown| shown.1);
+            let menu = menu.when(exit > 0.0, |menu| menu.child(motion::blocker()));
+
             deferred(
-                anchored().snap_to_window_with_margin(px(8.0)).child(
-                    controls::dialog()
-                        .mt(px(4.0))
-                        .p(px(4.0))
-                        .min_w(px(220.0))
-                        .children(items),
-                ),
+                anchored()
+                    .snap_to_window_with_margin(px(8.0))
+                    .child(div().child(motion::menu_in(menu, "compression-options", exit))),
             )
         });
 

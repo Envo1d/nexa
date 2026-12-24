@@ -21,6 +21,35 @@ fn contrast(first: u32, second: u32) -> f32 {
 }
 
 #[test]
+fn fading_colors_run_from_one_theme_to_the_other() {
+    assert_eq!(mix(0x102030, 0x50a0f0, 0.0), 0x102030);
+    assert_eq!(mix(0x102030, 0x50a0f0, 0.5), 0x306090);
+    assert_eq!(mix(0x102030, 0x50a0f0, 1.0), 0x50a0f0);
+}
+
+#[test]
+fn text_stays_readable_on_window_materials() {
+    for theme in 0..THEMES {
+        for material in [Material::Acrylic, Material::Mica] {
+            let [window, pane] = material_alphas(material, is_light(theme));
+            // The material may blur anything behind the window.
+            for behind in [0x000000, 0xffffff] {
+                let shell = mix(behind, value_in(theme, Role::Surface), window);
+                let raised = mix(shell, value_in(theme, Role::SurfaceRaised), pane);
+
+                for surface in [shell, raised] {
+                    let text = contrast(value_in(theme, Role::Text), surface);
+                    let muted = contrast(value_in(theme, Role::Muted), surface);
+
+                    assert!(text >= 4.5, "text on theme {theme} {material:?}: {text}");
+                    assert!(muted >= 3.0, "muted on theme {theme} {material:?}: {muted}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn text_stays_readable_on_every_theme() {
     let pairs = [
         (Role::Text, Role::Surface, 4.5),

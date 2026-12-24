@@ -138,7 +138,7 @@ impl Gallery {
                 .child(head("Сравнить кадры", review.job.source.name(), cx))
                 .child(div().p(px(20.0)).child(columns(review, COMPARE_HEIGHT)));
 
-            return backdrop(content).into_any_element();
+            return backdrop(content, self.exit).into_any_element();
         }
 
         let job = &review.job;
@@ -224,6 +224,6 @@ impl Gallery {
                     .child(replace),
             );
 
-        backdrop(content).into_any_element()
+        backdrop(content, self.exit).into_any_element()
     }
 }

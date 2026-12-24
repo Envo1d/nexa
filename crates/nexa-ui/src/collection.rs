@@ -39,6 +39,9 @@ pub(super) fn back_to_top_bounds(
     Bounds::new(origin, extent)
 }
 
+/// Height a card rises under the pointer.
+const LIFT_ROOM: f32 = 3.0;
+
 pub(super) fn first_visible_position(offset_y: f32, columns: usize, row_height: f32) -> usize {
     if row_height <= 0.0 {
         return 0;
@@ -170,7 +173,13 @@ impl Gallery {
                             .w_full()
                             .h(px(layout.row_height))
                             .pb(px(layout.row_gap))
-                            .when(!this.list_mode, |view| view.px(px(1.95)))
+                            // Part of the gap moves above the cards, so a lifted
+                            // card of the top row is not clipped by the list.
+                            .when(!this.list_mode, |view| {
+                                view.px(px(1.95))
+                                    .pt(px(LIFT_ROOM))
+                                    .pb(px(layout.row_gap - LIFT_ROOM))
+                            })
                             .gap(px(super::layout::GAP))
                             .children((0..columns).filter_map(|column| {
                                 let &index = this.visible.get(row * columns + column)?;

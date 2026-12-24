@@ -547,12 +547,22 @@ impl Gallery {
                             .child(nexa_util::i18n::text("Глаз").to_owned()),
                     )
                     .child(
-                        segmented(eyes.into_iter().map(|(right, name)| {
-                            segment(("video-view-eye", right as usize), name, right_eye == right)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.choose_eye(right, cx);
-                                }))
-                        }))
+                        segmented(
+                            "video-view-eyes",
+                            Some(usize::from(right_eye)),
+                            eyes.into_iter().map(|(right, name)| {
+                                segment(
+                                    ("video-view-eye", right as usize),
+                                    name,
+                                    right_eye == right,
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        this.choose_eye(right, cx);
+                                    },
+                                ))
+                            }),
+                        )
                         .w(px(200.0)),
                     ),
             )

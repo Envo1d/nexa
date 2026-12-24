@@ -10,6 +10,12 @@ pub(super) fn label(speed: f64) -> String {
     format!("{speed}×")
 }
 
+impl super::Viewer {
+    pub(crate) fn speed_open(&self) -> bool {
+        self.speed_open
+    }
+}
+
 impl Gallery {
     pub(super) fn video_speed_control(&self, speed: f64, cx: &mut Context<Self>) -> Div {
         let open = self.viewer_state.speed_open;
@@ -47,14 +53,16 @@ impl Gallery {
                 this.show_video_controls(cx);
             }));
 
-        div()
-            .relative()
-            .flex_shrink_0()
-            .child(trigger)
-            .when(open, |view| {
+        div().relative().flex_shrink_0().child(trigger).when_some(
+            self.popovers.speed.shown(),
+            |view, (_, exit)| {
                 // Deferred, or the toolbar border paints across the menu.
-                view.child(deferred(self.video_speed_menu(speed, cx)))
-            })
+                let menu = self
+                    .video_speed_menu(speed, cx)
+                    .when(exit > 0.0, |menu| menu.child(motion::blocker()));
+                view.child(deferred(motion::menu_in(menu, "video-speed-menu", exit)))
+            },
+        )
     }
 
     fn video_speed_menu(&self, current: f64, cx: &mut Context<Self>) -> Div {
@@ -81,7 +89,8 @@ impl Gallery {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down_out(cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
                 // The trigger toggles the menu itself.
-                if !this.viewer_state.speed_bounds.contains(&event.position) {
+                let outside = !this.viewer_state.speed_bounds.contains(&event.position);
+                if this.viewer_state.speed_open && outside {
                     this.viewer_state.speed_open = false;
                     // The dismissing click must not also toggle playback.
                     cx.stop_propagation();

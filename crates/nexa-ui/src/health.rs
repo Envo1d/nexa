@@ -190,7 +190,7 @@ fn panel() -> Div {
         .rounded(px(nexa_appearance::radius::LG))
         .border_1()
         .border_color(paint(LINE))
-        .bg(paint(SURFACE))
+        .bg(nexa_appearance::pane(SURFACE))
 }
 
 fn empty() -> Div {

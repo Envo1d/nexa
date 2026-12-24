@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use crate::closing::Closing;
+use crate::closing::RestoreSummary;
 use gpui::{Context, FocusHandle, PathPromptOptions, Window};
 
 use super::{Gallery, backup};
@@ -17,7 +19,7 @@ pub(crate) struct Workflow {
     pending_update: Option<nexa_updater::PendingUpdate>,
     pub(super) update_busy: bool,
     pub(super) update_percent: Option<u8>,
-    pub(super) update_confirmation: Option<String>,
+    pub(crate) update_confirmation: Option<String>,
     startup_update_checked: bool,
     pub(super) catalog_busy: bool,
     pub(super) catalog_message: Option<String>,
@@ -78,6 +80,18 @@ impl Workflow {
             install: cx.focus_handle().tab_stop(true),
             return_focus: None,
         }
+    }
+}
+
+impl Workflow {
+    pub(super) fn summary(&self) -> Option<RestoreSummary> {
+        self.preview.as_ref().map(|preview| RestoreSummary {
+            media_count: preview.media_count,
+            created_at: preview.created_at,
+            path: preview.path.clone(),
+            roots: preview.roots.clone(),
+            confirmed: self.confirmed,
+        })
     }
 }
 
@@ -526,13 +540,16 @@ impl Gallery {
 
     pub(crate) fn settings_close_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let workflow = &mut self.settings.workflow;
-        workflow.modal = false;
-        workflow.update_confirmation = None;
+        let was_open = std::mem::replace(&mut workflow.modal, false);
+        let version = workflow.update_confirmation.take();
         workflow
             .return_focus
             .as_ref()
             .unwrap_or(&self.focus)
             .focus(window, cx);
+        if was_open {
+            self.leave(Closing::Update(version));
+        }
         cx.notify();
     }
 

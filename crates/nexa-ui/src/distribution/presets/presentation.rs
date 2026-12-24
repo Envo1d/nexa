@@ -21,7 +21,10 @@ impl Gallery {
             .relative()
             .flex_shrink_0()
             .on_mouse_down_out(cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
-                let w = this.distribution.as_mut().unwrap();
+                // Also fires while a closed dialog fades out.
+                let Some(w) = this.distribution.as_mut() else {
+                    return;
+                };
                 if w.preset_state.picker_bounds.get().contains(&event.position) {
                     return;
                 }
@@ -847,11 +850,11 @@ impl Gallery {
             )
     }
 
-    pub(in crate::distribution) fn preset_manager(
+    pub(crate) fn preset_manager(
         &self,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> gpui::AnyElement {
         let state = &self.distribution.as_ref().unwrap().preset_state;
         let e = state.editor.as_ref().unwrap();
         let compact = f32::from(window.viewport_size().width) <= 680.;
@@ -923,15 +926,13 @@ impl Gallery {
             .shadow(reference_shadow())
             .on_mouse_down_out(
                 cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
-                    let e = this
-                        .distribution
-                        .as_ref()
-                        .unwrap()
-                        .preset_state
-                        .editor
-                        .as_ref()
-                        .unwrap();
-                    let state = &this.distribution.as_ref().unwrap().preset_state;
+                    // Also fires while a closed manager fades out.
+                    let Some(state) = this.distribution.as_ref().map(|w| &w.preset_state) else {
+                        return;
+                    };
+                    let Some(e) = state.editor.as_ref() else {
+                        return;
+                    };
                     let popup_open = e.assignment.is_some()
                         || e.focused.is_some_and(|field| {
                             let input = if field == 3 {
@@ -952,7 +953,7 @@ impl Gallery {
             .child(body)
             .child(footer);
 
-        div()
+        let layer = div()
             .absolute()
             .inset_0()
             .bg(tint(Role::Backdrop, 0xad))
@@ -967,7 +968,9 @@ impl Gallery {
             .when_some(state.backdrop.clone(), |d, backdrop| {
                 d.child(crate::modal_backdrop::layer(backdrop))
             })
-            .child(panel)
+            .child(motion::rise_in(panel, "preset-window", self.exit));
+
+        motion::dim_in(layer, "preset-dim", self.exit)
     }
 }
 

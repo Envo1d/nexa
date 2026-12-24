@@ -25,6 +25,8 @@ mod video;
 mod view_mode;
 mod vr;
 
+pub(super) use menus::TrackMenu;
+
 const UNSUPPORTED: &str = "Этот формат или кодек не поддерживается просмотрщиком Nexa. Откройте файл во внешней программе.";
 
 /// Height of the viewer header.

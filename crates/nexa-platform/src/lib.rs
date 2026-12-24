@@ -4,6 +4,7 @@
 pub mod config;
 pub mod logging;
 pub mod single_instance;
+pub mod window_backdrop;
 pub mod window_icon;
 #[cfg(windows)]
 pub mod windows_com;

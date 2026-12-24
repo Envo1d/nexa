@@ -1,12 +1,13 @@
 use std::{collections::BTreeSet, path::PathBuf};
 
+use super::closing::Closing;
 use gpui::{
     BoxShadow, Context, FocusHandle, IntoElement, MouseButton, Pixels, Point, Size, Window,
     anchored, deferred, div, point, prelude::*, px,
 };
 use nexa_appearance::{Role, paint, tint};
 
-use super::{Gallery, TEXT, file_operations::Action, shell::icon};
+use super::{Gallery, TEXT, file_operations::Action, motion, shell::icon};
 
 gpui::actions!(
     card_context,
@@ -27,9 +28,9 @@ pub(super) fn init(cx: &mut gpui::App) {
     ]);
 }
 
-pub(super) struct Menu {
-    index: usize,
-    source: PathBuf,
+pub(crate) struct Menu {
+    pub(crate) index: usize,
+    pub(crate) source: PathBuf,
     stage: bool,
     position: Point<Pixels>,
     viewport: Size<Pixels>,
@@ -365,7 +366,7 @@ impl Gallery {
         }
         let options = self.menu_items(menu.index, menu.stage);
         if key == "escape" {
-            self.dismiss_card_context_menu(window, cx);
+            self.cancel_card_context_menu(window, cx);
         } else if key == "enter" {
             self.choose_context_command(options[menu.active].command, window, cx);
         } else if let Some(menu) = self.context_menu.as_mut() {
@@ -431,14 +432,28 @@ impl Gallery {
         cx.notify();
     }
 
-    fn dismiss_card_context_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(menu) = self.context_menu.take()
-            && menu.focus.is_focused(window)
-            && let Some(focus) = menu.return_focus
+    /// Closes a menu the user dismissed, which fades out.
+    fn cancel_card_context_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(menu) = self.dismiss_card_context_menu(window, cx) {
+            self.leave(Closing::CardMenu(Box::new(menu)));
+        }
+    }
+
+    /// Closes the menu at once, so that it is not on screen for what follows.
+    fn dismiss_card_context_menu(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Menu> {
+        let menu = self.context_menu.take()?;
+        if menu.focus.is_focused(window)
+            && let Some(focus) = &menu.return_focus
         {
             focus.focus(window, cx);
         }
         cx.notify();
+
+        Some(menu)
     }
 
     fn choose_context_command(
@@ -532,15 +547,18 @@ impl Gallery {
             || self.compare.is_some()
             || self.settings.workflow.modal
             || self.viewer;
-        let valid = !modal_open
-            && menu.stage == self.stage
-            && window.is_window_active()
-            && menu.viewport == window.viewport_size()
-            && menu.focus.is_focused(window)
-            && self
-                .entries
-                .get(menu.index)
-                .is_some_and(|entry| entry.path == menu.source);
+        // A menu that is fading out has already given up the focus.
+        let leaving = self.exit > 0.0;
+        let valid = leaving
+            || !modal_open
+                && menu.stage == self.stage
+                && window.is_window_active()
+                && menu.viewport == window.viewport_size()
+                && menu.focus.is_focused(window)
+                && self
+                    .entries
+                    .get(menu.index)
+                    .is_some_and(|entry| entry.path == menu.source);
         if !valid {
             self.dismiss_card_context_menu(window, cx);
             return div().into_any_element();
@@ -562,7 +580,7 @@ impl Gallery {
             anchored()
                 .position(position)
                 .snap_to_window_with_margin(px(8.))
-                .child(
+                .child(motion::menu_in(
                     div()
                         .id("card-context-menu")
                         .key_context("NexaCardContextMenu")
@@ -613,10 +631,10 @@ impl Gallery {
                             inset: false,
                         }])
                         .on_mouse_down_out(cx.listener(|this, _, window, cx| {
-                            this.dismiss_card_context_menu(window, cx)
+                            this.cancel_card_context_menu(window, cx)
                         }))
                         .on_scroll(cx.listener(|this, _, window, cx| {
-                            this.dismiss_card_context_menu(window, cx)
+                            this.cancel_card_context_menu(window, cx)
                         }))
                         .when_some(heading, |view, heading| {
                             view.child(
@@ -688,8 +706,11 @@ impl Gallery {
                                 );
 
                             rule.into_iter().chain([row.into_any_element()])
-                        })),
-                ),
+                        }))
+                        .when(leaving, |view| view.child(motion::blocker())),
+                    "card-context-menu-in",
+                    self.exit,
+                )),
         )
         .with_priority(50)
         .into_any_element()

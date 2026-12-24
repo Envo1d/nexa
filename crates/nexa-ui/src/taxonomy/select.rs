@@ -184,7 +184,7 @@ impl Gallery {
                         ),
                     )
                     .child(rows)
-                    .into_any_element()
+                    .map(|menu| motion::menu_in(menu, "copyright-options-entrance", 0.0))
             })
     }
 }
