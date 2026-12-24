@@ -105,8 +105,19 @@ impl Gallery {
             )
             .when_some(draft.backdrop.clone(), |d, image| {
                 d.child(super::super::modal_backdrop::layer(image))
+                    // The comparison dims its picture once more; keep that
+                    // shade, so taking the picture over does not brighten it.
+                    .when(draft.inherited_backdrop, |d| {
+                        d.child(div().absolute().inset_0().bg(tint(Role::Backdrop, 0xad)))
+                    })
             })
             .child(motion::rise_in(panel, "file-operation-window", self.exit));
+
+        // Fading in would show the bare window for a moment between the two
+        // dialogs; leaving still fades.
+        if draft.inherited_backdrop && self.exit == 0.0 {
+            return layer.into_any_element();
+        }
 
         motion::dim_in(layer, "file-operation-dim", self.exit)
     }

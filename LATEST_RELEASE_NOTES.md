@@ -1,24 +1,15 @@
 ## Highlights
 
-Nexa moves more smoothly and can now use a translucent window background.
+This release tidies up the collection view and fixes the dialogs opened from the comparison.
 
-- **Window background:** choose Solid, Acrylic or Mica to suit your desktop.
-- **Smoother interface:** menus, dialogs, notifications and selections are now animated.
+- **Cleaner collection:** no scrollbar and no loading message at the bottom.
+- **Steady dialogs:** replacing or deleting a compared file no longer makes the window blink.
 
-## Added
+## Fixed
 
-- A "Window background" setting in Appearance with three options: Solid (default), Acrylic and Mica. The new background applies after you save. Mica needs Windows 11 22H2 or newer.
-- The sidebar highlight and segmented switches slide to the selected item.
-- Notifications slide in and show the time left before they close.
-- File cards lift under the pointer and show an animated check mark when selected.
-- Dialogs and menus fade in, and fade out when they close. Drop-down lists still close at once.
-- Buttons darken while pressed.
-
-## Changed
-
-- Switching the color theme now blends the colors instead of changing them at once.
-- Dialogs open faster.
-- Animations are turned off when animation effects are turned off in Windows.
+- The window blinked when you chose "Replace in Main Library…" in the comparison, and the comparison stayed visible behind the new dialog. Deleting a file from the comparison did the same. The new dialog now opens at once over a clean background.
+- A scrollbar showed up in the Library, Favorites and Incoming. It is gone; scroll with the wheel or keyboard, and use the back-to-top button to return to the start.
+- A "Reading saved file information…" bar appeared at the bottom while files loaded. It no longer appears; a failed load still shows the error with "Retry".
 
 ## Notes
 

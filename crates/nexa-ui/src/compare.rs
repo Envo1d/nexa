@@ -10,7 +10,7 @@ use std::{
 use gpui::{Bounds, Context, Entity, FocusHandle, Pixels, Point, Subscription, Window};
 use nexa_catalog::catalog::Entry;
 
-use super::{Gallery, details, viewer::Player};
+use super::{Gallery, details, file_operations::Backdrop, viewer::Player};
 
 mod presentation;
 
@@ -338,9 +338,19 @@ impl Gallery {
         }
     }
 
-    /// Closes at once, for an action that opens its own dialog next.
-    pub(super) fn close_compare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.take_compare(window, cx);
+    /// Closes at once, for an action that opens its own dialog next. That
+    /// dialog takes over the backdrop: a new capture would still show the
+    /// comparison, and fading a new layer in would blink the window.
+    fn close_compare_for_dialog(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Backdrop {
+        let backdrop = self
+            .take_compare(window, cx)
+            .and_then(|compare| compare.backdrop);
+
+        Backdrop::Inherited(backdrop)
     }
 
     fn take_compare(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Compare> {
@@ -488,7 +498,7 @@ impl Gallery {
             return;
         };
 
-        self.close_compare(window, cx);
+        let backdrop = self.close_compare_for_dialog(window, cx);
         let Some(index) = self.locate_compared(&target, window, cx) else {
             self.toast_notice(nexa_util::i18n::text(
                 "Не удалось открыть вкладку этого файла.",
@@ -505,7 +515,14 @@ impl Gallery {
         self.selection = [index].into_iter().collect();
         self.selected = Some(index);
         self.selection_anchor = Some(index);
-        self.run_file_action(index, super::file_operations::Action::Delete, window, cx);
+        self.run_file_action_with(
+            index,
+            super::file_operations::Action::Delete,
+            None,
+            backdrop,
+            window,
+            cx,
+        );
     }
 
     /// Replaces the Library file with the Incoming one.
@@ -523,7 +540,7 @@ impl Gallery {
             .and_then(|compare| compare.sides.iter().find(|side| !side.stage))
             .map(|side| side.entry.clone());
 
-        self.close_compare(window, cx);
+        let backdrop = self.close_compare_for_dialog(window, cx);
         let Some(index) = self.locate_compared(&target, window, cx) else {
             self.toast_notice(nexa_util::i18n::text(
                 "Не удалось открыть вкладку этого файла.",
@@ -539,6 +556,7 @@ impl Gallery {
             index,
             super::file_operations::Action::Replace,
             main,
+            backdrop,
             window,
             cx,
         );

@@ -366,7 +366,6 @@ impl Gallery {
                         .bg(tint(Role::Accent, 0x2e)),
                 )
             })
-            .child(gpui_component::scroll::Scrollbar::vertical(&self.scroll))
             .when(show_back_to_top, |view| {
                 view.child(
                     // `.back-to-top`: 40px circle on the accent wash.
@@ -408,18 +407,13 @@ impl Gallery {
             })
     }
 
-    /// `.collection-status` below the collection while loading or failed.
+    /// `.collection-status` below the collection after a failed load.
     pub(super) fn collection_status(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let loading = self.announces_loading();
         let error = if self.stage {
             self.stage_browse.error.clone()
         } else {
             self.library_error.clone()
-        };
-        if !loading && error.is_none() {
-            return None;
-        }
-        let failed = error.is_some();
+        }?;
 
         Some(
             div()
@@ -430,25 +424,21 @@ impl Gallery {
                 .p(px(10.0))
                 .text_size(px(nexa_appearance::text::CAPTION))
                 .text_color(paint(MUTED))
-                .child(error.unwrap_or_else(|| {
-                    nexa_util::i18n::text("Чтение сохранённой информации о файлах…").to_owned()
-                }))
-                .when(failed, |view| {
-                    view.child(
-                        div()
-                            .id("collection-status-retry")
-                            .text_color(paint(ACCENT))
-                            .cursor_pointer()
-                            .child(nexa_util::i18n::text("Повторить"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if this.stage {
-                                    this.retry_stage(cx);
-                                } else {
-                                    this.retry_library(cx);
-                                }
-                            })),
-                    )
-                }),
+                .child(error)
+                .child(
+                    div()
+                        .id("collection-status-retry")
+                        .text_color(paint(ACCENT))
+                        .cursor_pointer()
+                        .child(nexa_util::i18n::text("Повторить"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if this.stage {
+                                this.retry_stage(cx);
+                            } else {
+                                this.retry_library(cx);
+                            }
+                        })),
+                ),
         )
     }
 

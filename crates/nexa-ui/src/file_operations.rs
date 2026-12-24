@@ -61,6 +61,14 @@ pub(super) struct OrderFile {
     entry: Option<usize>,
 }
 
+/// Where a file dialog gets the picture of the window behind it.
+pub(super) enum Backdrop {
+    /// Captured as the dialog opens.
+    Capture,
+    /// Taken over from the dialog this one replaces, so it appears at once.
+    Inherited(Option<std::sync::Arc<gpui::RenderImage>>),
+}
+
 pub(crate) struct Draft {
     action: Action,
     pub(crate) indices: Vec<usize>,
@@ -90,6 +98,8 @@ pub(crate) struct Draft {
     suggestion_active: Option<usize>,
     catalog: nexa_library::taxonomy::Catalog,
     backdrop: Option<std::sync::Arc<gpui::RenderImage>>,
+    /// The backdrop came from the dialog this one replaced.
+    inherited_backdrop: bool,
     preview_return: Option<(Vec<Entry>, Vec<usize>, Option<usize>)>,
     _subscription: gpui::Subscription,
     pub(super) focus: FocusHandle,
@@ -185,7 +195,7 @@ impl Gallery {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.run_file_action_with(index, action, None, window, cx);
+        self.run_file_action_with(index, action, None, Backdrop::Capture, window, cx);
     }
 
     /// Like [`Self::run_file_action`]; `preferred_main` pre-selects the Main
@@ -195,6 +205,7 @@ impl Gallery {
         index: usize,
         action: Action,
         preferred_main: Option<Entry>,
+        backdrop: Backdrop,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -324,6 +335,10 @@ impl Gallery {
             );
             let focus = cx.focus_handle();
             let catalog = self.suggestion_catalog();
+            let (backdrop, inherited_backdrop) = match backdrop {
+                Backdrop::Capture => (super::modal_backdrop::capture(window.scale_factor()), false),
+                Backdrop::Inherited(image) => (image, true),
+            };
             let source =
                 (action == Action::Replace).then(|| Choice::demo(self.entries[indices[0]].clone()));
             self.file_operation = Some(Draft {
@@ -361,7 +376,8 @@ impl Gallery {
                 suggestions_open: false,
                 suggestion_active: None,
                 catalog,
-                backdrop: super::modal_backdrop::capture(window.scale_factor()),
+                backdrop,
+                inherited_backdrop,
                 preview_return: None,
                 _subscription: subscription,
                 focus: focus.clone(),
