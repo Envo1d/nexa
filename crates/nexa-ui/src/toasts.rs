@@ -46,6 +46,8 @@ pub(super) enum ToastAction {
     UndoDistribution,
     InstallFfmpeg,
     ReviewCompression(i64),
+    /// Carries the video's file key, so a stale card restarts nothing else.
+    RestartVideo(u64),
 }
 
 impl ToastAction {
@@ -57,6 +59,7 @@ impl ToastAction {
             Self::UndoDistribution => nexa_util::i18n::text("Отменить"),
             Self::InstallFfmpeg => nexa_util::i18n::text("Установить"),
             Self::ReviewCompression(_) => nexa_util::i18n::text("Результат"),
+            Self::RestartVideo(_) => nexa_util::i18n::text("Сначала"),
         }
     }
 }
@@ -459,6 +462,7 @@ impl Gallery {
                                     ToastAction::ReviewCompression(id) => {
                                         this.open_review(id, cx);
                                     }
+                                    ToastAction::RestartVideo(key) => this.restart_video(key, cx),
                                 }
                                 this.settle_distribution_undo(cx);
                                 cx.notify();

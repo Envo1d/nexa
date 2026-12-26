@@ -16,9 +16,11 @@ pub(crate) use video::time;
 mod disk;
 mod menus;
 mod panels;
+mod playback;
 mod player;
 mod presentation;
 mod reload;
+mod slideshow;
 mod speed;
 mod tracks;
 mod video;
@@ -26,6 +28,7 @@ mod view_mode;
 mod vr;
 
 pub(super) use menus::TrackMenu;
+pub(crate) use slideshow::{DEFAULT_INTERVAL, Slideshow};
 
 const UNSUPPORTED: &str = "Этот формат или кодек не поддерживается просмотрщиком Nexa. Откройте файл во внешней программе.";
 
@@ -98,6 +101,8 @@ pub(super) struct Viewer {
     fov_bounds: gpui::Bounds<gpui::Pixels>,
     /// Counts camera moves, so only the last of a series is saved.
     camera_moves: u64,
+    /// Where the open video was last recorded to be.
+    saved_position: Duration,
     subscriptions: Vec<Subscription>,
     tag_focused: bool,
     tag_active: Option<usize>,
@@ -169,6 +174,7 @@ impl Viewer {
             fov_drag: false,
             fov_bounds: Default::default(),
             camera_moves: 0,
+            saved_position: Duration::ZERO,
             subscriptions: Vec::new(),
             tag_focused: false,
             tag_active: None,
@@ -317,6 +323,7 @@ impl Gallery {
     /// so the release waits (off the UI thread) until the file answers.
     pub(crate) fn release_player(&mut self, cx: &mut Context<Self>) {
         self.save_camera(cx);
+        self.remember_playback(cx);
         let Some(player) = self.player.take() else {
             return;
         };
@@ -371,6 +378,7 @@ impl Gallery {
                     nexa_util::i18n::text("Воспроизведение видео доступно для реальных файлов в настольном приложении.")
                         .into(),
                 );
+                self.slide_past_error(cx);
             } else {
                 let path = entry.path.clone();
                 player::open(self, path, cx);
@@ -383,7 +391,7 @@ impl Gallery {
             // deleted one, so a cached decode under this path may belong to a
             // file that no longer exists. Opening always reads the file again.
             crate::media_image::forget(&path, cx);
-            cx.spawn(async move |this, cx| {
+            cx.spawn_in(window, async move |this, cx| {
                 let dimensions = cx
                     .background_executor()
                     .spawn(async move {
@@ -398,7 +406,7 @@ impl Gallery {
                             .map_err(|_| ())
                     })
                     .await;
-                let _ = this.update(cx, |this, cx| {
+                let _ = this.update_in(cx, |this, window, cx| {
                     if generation != this.viewer_state.generation || !this.viewer {
                         return;
                     }
@@ -410,6 +418,7 @@ impl Gallery {
                                 operation = "media_viewer",
                                 "Image source ready for GPUI rendering"
                             );
+                            this.schedule_slide(window, cx);
                         }
                         Err(()) => {
                             this.viewer_state.error =
@@ -418,6 +427,7 @@ impl Gallery {
                                 operation = "media_viewer",
                                 "Image header could not be read"
                             );
+                            this.schedule_slide(window, cx);
                         }
                     }
                     cx.notify();
@@ -433,10 +443,14 @@ impl Gallery {
         self.viewer_state.seek_started = None;
         self.viewer_state
             .subscriptions
-            .push(cx.observe(&player, |_, _, cx| cx.notify()));
+            .push(cx.observe(&player, |this, _, cx| {
+                this.track_playback(cx);
+                cx.notify();
+            }));
+        let window = self.viewer_state.window;
         self.viewer_state.subscriptions.push(cx.subscribe(
             &player,
-            |this, entity, event: &VideoPlayerEvent, cx| {
+            move |this, entity, event: &VideoPlayerEvent, cx| {
                 match event {
                     VideoPlayerEvent::Warning(_)
                     | VideoPlayerEvent::AudioLost(_)
@@ -462,6 +476,23 @@ impl Gallery {
                         this.toast_error(nexa_util::i18n::text(
                             "Не удалось загрузить файл субтитров.",
                         ));
+                    }
+                    VideoPlayerEvent::Ended if this.slideshow.is_some() => {
+                        // Opening the next file needs the window, which this
+                        // event does not carry.
+                        let generation = this.viewer_state.generation;
+                        let gallery = cx.weak_entity();
+                        if let Some(window) = window {
+                            cx.defer(move |cx| {
+                                let _ = window.update(cx, |_, window, cx| {
+                                    let _ = gallery.update(cx, |this, cx| {
+                                        if this.viewer_state.generation == generation {
+                                            this.advance_slide(window, cx);
+                                        }
+                                    });
+                                });
+                            });
+                        }
                     }
                     VideoPlayerEvent::Ended if this.viewer_state.repeat => {
                         this.viewer_state.seek_started = Some(Instant::now());
@@ -503,6 +534,7 @@ impl Gallery {
             self.viewer_state.error = Some(nexa_util::i18n::text(UNSUPPORTED).into());
             tracing::error!(operation = "media_viewer", "Video playback failed");
         }
+        self.slide_past_error(cx);
         cx.notify();
     }
 
@@ -513,6 +545,7 @@ impl Gallery {
         self.release_player(cx);
         self.viewer_state.subscriptions.clear();
         self.viewer_state.generation += 1;
+        self.slideshow = None;
         self.viewer_state.panel = None;
         self.viewer_state.speed_open = false;
         self.viewer_state.track_menu = None;
@@ -543,6 +576,7 @@ impl Gallery {
                     favorites_only: !self.stage && self.favorites_only,
                     tagged_only: !self.stage && self.untagged_filter_active(),
                     sort: self.sort,
+                    facets: self.facets,
                 },
             );
         }

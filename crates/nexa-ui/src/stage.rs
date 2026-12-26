@@ -416,6 +416,7 @@ impl Gallery {
                 Kind::All
             },
             sort: self.sort,
+            facets: self.facets,
         }
     }
 

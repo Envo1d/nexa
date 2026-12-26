@@ -296,6 +296,7 @@ impl Gallery {
                         ("M", nexa_util::i18n::text("Звук")),
                         ("R", nexa_util::i18n::text("Повтор видео")),
                         ("J", nexa_util::i18n::text("Субтитры по кругу")),
+                        ("Home", nexa_util::i18n::text("Сначала")),
                         ("V", nexa_util::i18n::text("Режим просмотра")),
                     ]);
                     if self.watching_vr(cx) {
@@ -308,9 +309,11 @@ impl Gallery {
                     rows.extend([
                         ("+ −", nexa_util::i18n::text("Масштаб")),
                         ("0", nexa_util::i18n::text("Вписать")),
+                        ("F", nexa_util::i18n::text("Во весь экран")),
                     ]);
                 }
                 rows.extend([
+                    ("S", nexa_util::i18n::text("Слайд-шоу")),
                     ("I", nexa_util::i18n::text("Сведения")),
                     ("Del", nexa_util::i18n::text("Удалить")),
                     ("Esc", nexa_util::i18n::text("Закрыть панель или просмотр")),

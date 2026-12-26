@@ -215,6 +215,11 @@ pub struct Gallery {
     show_previews: bool,
     list_mode: bool,
     sort: catalog::SortMode,
+    facets: nexa_catalog::facets::Facets,
+    facets_open: bool,
+    slideshow: Option<viewer::Slideshow>,
+    /// Seconds an image stays on screen in a slideshow.
+    slideshow_interval: u64,
     sort_open: bool,
     sort_active: usize,
     sort_focus: FocusHandle,
@@ -533,6 +538,10 @@ impl Gallery {
             show_previews: true,
             list_mode: false,
             sort: catalog::SortMode::Newest,
+            facets: Default::default(),
+            facets_open: false,
+            slideshow: None,
+            slideshow_interval: viewer::DEFAULT_INTERVAL,
             sort_open: false,
             sort_active: 0,
             sort_focus: cx.focus_handle(),
@@ -639,6 +648,7 @@ impl Gallery {
                 favorites_only: !self.stage && self.favorites_only,
                 tagged_only: !self.stage && self.untagged_filter_active(),
                 sort: self.sort,
+                facets: self.facets,
             },
         );
         let scroll_row = if scroll == Some(false) {

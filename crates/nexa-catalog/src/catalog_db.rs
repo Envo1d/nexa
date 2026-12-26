@@ -8,6 +8,7 @@
 //! preset writes and the Stage search-key backfill are the writers.
 
 use std::{
+    borrow::Cow,
     collections::HashMap,
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -16,8 +17,9 @@ use std::{
 use rusqlite::{Connection, OpenFlags, params, params_from_iter, types::Value};
 
 use crate::{
-    catalog::{Entry, EntryDetails, SortMode},
+    catalog::{Entry, EntryDetails, SortMode, shuffle_factors},
     category::Category,
+    facets::Facets,
 };
 use nexa_platform::config::{Config, Mode, Paths};
 use nexa_util::naming;
@@ -83,16 +85,18 @@ pub struct BrowseQuery {
     pub kind: Kind,
     pub sort: SortMode,
     pub tagged: bool,
+    pub facets: Facets,
 }
 
 impl BrowseQuery {
     /// Stable signature used by the UI to skip redundant catalog requests.
     pub fn signature(&self, config: &Config) -> String {
         format!(
-            "{:?}\u{1f}{:?}\u{1f}{:?}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}",
+            "{:?}\u{1f}{:?}\u{1f}{:?}\u{1f}{:?}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}",
             self.scope,
             self.kind,
             self.sort,
+            self.facets,
             self.tagged,
             self.search.trim(),
             config.library_path.as_deref().unwrap_or_default(),
@@ -107,15 +111,17 @@ pub struct StageQuery {
     pub search: String,
     pub kind: Kind,
     pub sort: SortMode,
+    pub facets: Facets,
 }
 
 impl StageQuery {
     /// Stable signature used by the UI to skip redundant catalog requests.
     pub fn signature(&self, config: &Config) -> String {
         format!(
-            "{:?}\u{1f}{:?}\u{1f}{}\u{1f}{}",
+            "{:?}\u{1f}{:?}\u{1f}{:?}\u{1f}{}\u{1f}{}",
             self.kind,
             self.sort,
+            self.facets,
             self.search.trim(),
             config.staging_path.as_deref().unwrap_or_default(),
         )
@@ -487,8 +493,8 @@ fn browse_with(
 /// Animated GIF files are images with a `.gif` extension.
 const GIF_PREDICATE: &str = "lower(m.relative_path) LIKE '%.gif'";
 
-fn order_by(sort: SortMode) -> &'static str {
-    match sort {
+fn order_by(sort: SortMode) -> Cow<'static, str> {
+    Cow::Borrowed(match sort {
         SortMode::Newest => "m.file_modified_at DESC,m.id ASC",
         SortMode::Oldest => "m.file_modified_at ASC,m.id ASC",
         SortMode::NameAscending => concat!(
@@ -499,7 +505,17 @@ fn order_by(sort: SortMode) -> &'static str {
             "(m.kind='image' AND lower(m.relative_path) LIKE '%.gif') ASC,",
             "m.relative_path COLLATE NEXA_FILENAME DESC,m.id ASC",
         ),
-    }
+        SortMode::LargestFirst => "m.size_bytes DESC NULLS LAST,m.id ASC",
+        SortMode::SmallestFirst => "m.size_bytes ASC NULLS LAST,m.id ASC",
+        SortMode::LongestFirst => "v.duration_ms DESC NULLS LAST,m.id ASC",
+        SortMode::ShortestFirst => "v.duration_ms ASC NULLS LAST,m.id ASC",
+        SortMode::Random(seed) => {
+            let (factor, offset) = shuffle_factors(seed);
+            let mixed = format!("((m.id%2147483647*{factor}+{offset})%2147483647)");
+
+            return Cow::Owned(format!("{mixed}*{mixed}%2147483647,m.id ASC"));
+        }
+    })
 }
 
 struct Base {
@@ -575,11 +591,40 @@ impl Base {
             .map(str::trim)
             .filter(|value| !value.is_empty())
         {
-            push_search_term(&mut filtered.sql, &mut filtered.values, value);
+            push_query_term(&mut filtered.sql, &mut filtered.values, value);
         }
+
+        filtered.sql.push_str(&query.facets.sql(SystemTime::now()));
 
         filtered
     }
+}
+
+/// Appends one term of the Library search. `-term` excludes the files that
+/// match `term`, unless a name itself is spelled with that hyphen.
+fn push_query_term(sql: &mut String, values: &mut Vec<Value>, term: &str) {
+    let Some(excluded) = term.strip_prefix('-').filter(|rest| !rest.is_empty()) else {
+        push_search_term(sql, values, term);
+        return;
+    };
+
+    values.push(Value::Text(naming::name_key(term)));
+    let index = values.len();
+    let mut literal = String::new();
+    push_search_term(&mut literal, values, term);
+    let mut other = String::new();
+    push_search_term(&mut other, values, excluded.trim_start());
+
+    sql.push_str(&format!(
+        concat!(
+            " AND CASE WHEN EXISTS(SELECT 1 FROM artists WHERE name_key=?{0} ",
+            "UNION ALL SELECT 1 FROM copyrights WHERE name_key=?{0} ",
+            "UNION ALL SELECT 1 FROM characters WHERE name_key=?{0} ",
+            "UNION ALL SELECT 1 FROM tags WHERE name_key=?{0}) ",
+            "THEN 1{1} ELSE NOT (1{2}) END",
+        ),
+        index, literal, other,
+    ));
 }
 
 /// Appends one `AND (...)` search condition. A term matches an artist,
@@ -806,8 +851,9 @@ fn stage_page_with(
     let search_index = base_values.len() + 1;
     let mut count_values = base_values.clone();
     count_values.push(Value::Text(search.clone()));
+    let facets = query.facets.sql(SystemTime::now());
     let (queue_total, all_count, video_count, image_count, gif_count) =
-        query_stage_counts(connection, &base_sql, search_index, &count_values)?;
+        query_stage_counts(connection, &base_sql, search_index, &facets, &count_values)?;
     let type_counts = [all_count, video_count, image_count, gif_count];
     let total = match query.kind {
         Kind::Video => video_count,
@@ -824,6 +870,7 @@ fn stage_page_with(
         concat!("{0}{1}{2} AND (?{3} = '' OR instr(m.stage_search_key,?{3})>0)",),
         MEDIA_SELECT, STAGE_FROM, base_sql, search_index,
     );
+    sql.push_str(&facets);
     match query.kind {
         Kind::All => {}
         Kind::Video => {
@@ -884,19 +931,21 @@ fn query_stage_counts(
     connection: &Connection,
     base_sql: &str,
     search_index: usize,
+    facets: &str,
     values: &[Value],
 ) -> Result<(usize, usize, usize, usize, usize), String> {
     let sql = format!(
         concat!(
-            "SELECT count(*),coalesce(sum(?{0} = '' OR instr(m.stage_search_key,?{0})>0),0),",
-            "coalesce(sum((?{0} = '' OR instr(m.stage_search_key,?{0})>0) ",
+            "SELECT count(*),coalesce(sum((?{0} = '' OR instr(m.stage_search_key,?{0})>0)",
+            "{3}),0),",
+            "coalesce(sum((?{0} = '' OR instr(m.stage_search_key,?{0})>0){3} ",
             "AND m.kind='video'),0),",
-            "coalesce(sum((?{0} = '' OR instr(m.stage_search_key,?{0})>0) ",
+            "coalesce(sum((?{0} = '' OR instr(m.stage_search_key,?{0})>0){3} ",
             "AND m.kind='image' AND NOT lower(m.relative_path) LIKE '%.gif'),0),",
-            "coalesce(sum((?{0} = '' OR instr(m.stage_search_key,?{0})>0) ",
+            "coalesce(sum((?{0} = '' OR instr(m.stage_search_key,?{0})>0){3} ",
             "AND m.kind='image' AND lower(m.relative_path) LIKE '%.gif'),0){1}{2}",
         ),
-        search_index, STAGE_FROM, base_sql
+        search_index, STAGE_FROM, base_sql, facets
     );
     connection
         .query_row(&sql, params_from_iter(values.iter()), |row| {
@@ -1405,6 +1454,7 @@ mod tests {
 
     use super::{BrowseQuery, Kind, Scope, StageQuery, format_duration};
     use crate::catalog::SortMode;
+    use crate::facets::{Facets, Orientation};
     use nexa_platform::config::{Config, Mode, Paths};
 
     fn paths(database: PathBuf) -> Paths {
@@ -1517,6 +1567,81 @@ mod tests {
                 ("Elsewhere\\delta.mp4", "video", Some(400), true),
             ],
         );
+    }
+
+    fn names(paths: &Paths, config: &Config, query: &BrowseQuery) -> Vec<String> {
+        super::browse(paths, config, query, 0, 100)
+            .unwrap()
+            .entries
+            .into_iter()
+            .map(|entry| entry.details.filename)
+            .collect()
+    }
+
+    #[test]
+    fn technical_filters_sorting_and_exclusion_shape_the_library() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = directory.path().join("vault.db");
+        fixture(
+            &database,
+            &[
+                ("a.jpg", "image", Some(1)),
+                ("b.mp4", "video", Some(2)),
+                ("c.jpg", "image", Some(3)),
+            ],
+        );
+        Connection::open(&database)
+            .unwrap()
+            .execute_batch(concat!(
+                "UPDATE media SET extension='jpg' WHERE kind='image';",
+                "UPDATE media SET width=720,height=1280,size_bytes=10 WHERE id=1;",
+                "UPDATE media SET size_bytes=NULL,width=NULL,height=NULL WHERE id=3;",
+                "DELETE FROM media_tags WHERE media_id<>1;",
+            ))
+            .unwrap();
+        let config = Config {
+            library_path: Some("C:/Library".into()),
+            ..Default::default()
+        };
+        let paths = paths(database);
+        let query = |search: &str, sort, facets| BrowseQuery {
+            search: search.into(),
+            sort,
+            facets,
+            ..Default::default()
+        };
+
+        let largest = query("", SortMode::LargestFirst, Facets::default());
+        assert_eq!(
+            names(&paths, &config, &largest),
+            ["b.mp4", "a.jpg", "c.jpg"]
+        );
+
+        let excluded = query("-tagged", SortMode::Oldest, Facets::default());
+        assert_eq!(names(&paths, &config, &excluded), ["b.mp4", "c.jpg"]);
+
+        let mut portrait = Facets::default();
+        portrait.orientation = Orientation::Portrait;
+        let filtered = query("", SortMode::Oldest, portrait);
+        let page = super::browse(&paths, &config, &filtered, 0, 100).unwrap();
+        assert_eq!((page.total, page.type_counts), (1, [1, 0, 1, 0]));
+
+        let mut videos = Facets::default();
+        videos.toggle_format(6);
+        let filtered = query("", SortMode::Oldest, videos);
+        assert_eq!(names(&paths, &config, &filtered), ["b.mp4"]);
+
+        // Pages of a random order join into the same whole.
+        let random = query("", SortMode::Random(77), Facets::default());
+        let paged = (0..3)
+            .flat_map(|offset| {
+                super::browse(&paths, &config, &random, offset, 1)
+                    .unwrap()
+                    .entries
+            })
+            .map(|entry| entry.details.filename)
+            .collect::<Vec<_>>();
+        assert_eq!(paged, names(&paths, &config, &random));
     }
 
     #[test]

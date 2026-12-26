@@ -117,6 +117,7 @@ pub(super) fn open(gallery: &mut Gallery, path: PathBuf, cx: &mut Context<Galler
                     };
                     let player = cx.new(|cx| Player::new(engine, prefs, true, remembered, cx));
                     this.attach_video_player(player, cx);
+                    this.resume_playback(cx);
                 }
                 Ok(Ok(engine)) => {
                     disk::discard(engine);

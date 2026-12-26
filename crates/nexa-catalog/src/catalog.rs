@@ -4,6 +4,8 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+use crate::facets::{Facets, label_seconds};
+
 /// Records in the demo catalog.
 pub(super) const DEMO_COUNT: usize = 480;
 /// The first 96 of them form the demo Incoming queue.
@@ -17,6 +19,41 @@ pub enum SortMode {
     Oldest,
     NameAscending,
     NameDescending,
+    LargestFirst,
+    SmallestFirst,
+    LongestFirst,
+    ShortestFirst,
+    /// A shuffle that stays the same for one seed, across pages and reloads.
+    Random(u32),
+}
+
+const SHUFFLE_PRIME: u64 = 2_147_483_647;
+
+/// Multiplier and offset of the shuffle for a seed, both below the prime.
+pub(crate) fn shuffle_factors(seed: u32) -> (u64, u64) {
+    let mixed = u64::from(seed).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 16;
+
+    (
+        1_000_003 + mixed % (SHUFFLE_PRIME - 2_000_000),
+        u64::from(seed) % SHUFFLE_PRIME,
+    )
+}
+
+/// The same value as the catalog's `ORDER BY` for a random order.
+fn shuffle_rank(id: u64, seed: u32) -> u64 {
+    let (factor, offset) = shuffle_factors(seed);
+    let mixed = (id % SHUFFLE_PRIME * factor + offset) % SHUFFLE_PRIME;
+
+    mixed * mixed % SHUFFLE_PRIME
+}
+
+/// Orders known values, keeping unknown ones last in both directions.
+fn known_first<T: Ord>(left: Option<T>, right: Option<T>, descending: bool) -> std::cmp::Ordering {
+    match (left, right) {
+        (Some(left), Some(right)) if descending => right.cmp(&left),
+        (Some(left), Some(right)) => left.cmp(&right),
+        (left, right) => right.is_some().cmp(&left.is_some()),
+    }
 }
 
 impl SortMode {
@@ -26,6 +63,11 @@ impl SortMode {
             Self::Oldest => nexa_util::i18n::text("Сначала старые"),
             Self::NameAscending => nexa_util::i18n::text("По имени А → Я"),
             Self::NameDescending => nexa_util::i18n::text("По имени Я → А"),
+            Self::LargestFirst => nexa_util::i18n::text("Сначала большие"),
+            Self::SmallestFirst => nexa_util::i18n::text("Сначала маленькие"),
+            Self::LongestFirst => nexa_util::i18n::text("Сначала длинные"),
+            Self::ShortestFirst => nexa_util::i18n::text("Сначала короткие"),
+            Self::Random(_) => nexa_util::i18n::text("Случайный порядок"),
         }
     }
 }
@@ -39,6 +81,7 @@ pub struct BrowseFilter {
     pub favorites_only: bool,
     pub tagged_only: bool,
     pub sort: SortMode,
+    pub facets: Facets,
 }
 
 pub fn browse_with_counts(
@@ -64,12 +107,13 @@ pub fn browse_with_counts(
     } else {
         matching(entries, query, false)
     };
+    let now = SystemTime::now();
     visible.retain(|&index| {
         let entry = &entries[index];
         let favorite_matches = !filter.favorites_only || entry.favorite;
         let tags_match = !filter.tagged_only || !entry.tags.is_empty();
 
-        favorite_matches && tags_match
+        favorite_matches && tags_match && filter.facets.matches(entry, now)
     });
     let videos = visible
         .iter()
@@ -105,6 +149,19 @@ pub fn browse_with_counts(
             ),
             SortMode::Oldest => entries[left].modified.cmp(&entries[right].modified),
             SortMode::Newest => entries[right].modified.cmp(&entries[left].modified),
+            SortMode::LargestFirst | SortMode::SmallestFirst => known_first(
+                entries[left].details.size,
+                entries[right].details.size,
+                filter.sort == SortMode::LargestFirst,
+            ),
+            SortMode::LongestFirst | SortMode::ShortestFirst => known_first(
+                entries[left].duration.as_deref().and_then(label_seconds),
+                entries[right].duration.as_deref().and_then(label_seconds),
+                filter.sort == SortMode::LongestFirst,
+            ),
+            SortMode::Random(seed) => {
+                shuffle_rank(left as u64, seed).cmp(&shuffle_rank(right as u64, seed))
+            }
         };
 
         // Animations never interleave with still images in name order.
@@ -112,7 +169,7 @@ pub fn browse_with_counts(
             SortMode::NameAscending | SortMode::NameDescending => {
                 is_gif(&entries[left]).cmp(&is_gif(&entries[right]))
             }
-            SortMode::Oldest | SortMode::Newest => std::cmp::Ordering::Equal,
+            _ => std::cmp::Ordering::Equal,
         };
 
         relevance
@@ -499,6 +556,20 @@ fn qualified_character_match(entry: &Entry, term: &str) -> bool {
         })
 }
 
+fn has_value(entry: &Entry, term: &str) -> bool {
+    entry
+        .tags
+        .iter()
+        .chain(entry.details.copyrights.iter())
+        .chain(entry.details.artist.iter())
+        .any(|value| nexa_util::naming::name_key(value) == term)
+        || entry
+            .characters
+            .split(", ")
+            .any(|value| nexa_util::naming::name_key(value) == term)
+        || qualified_character_match(entry, term)
+}
+
 pub fn matching(entries: &[Entry], query: &str, videos_only: bool) -> Vec<usize> {
     let terms: Vec<_> = query
         .split(';')
@@ -506,26 +577,31 @@ pub fn matching(entries: &[Entry], query: &str, videos_only: bool) -> Vec<usize>
         .filter(|term| !term.is_empty())
         .map(nexa_util::naming::name_key)
         .collect();
+    // `-term` excludes, unless a value itself starts with that hyphen.
+    let terms: Vec<_> = terms
+        .into_iter()
+        .map(|term| match term.strip_prefix('-') {
+            Some(rest) if !rest.is_empty() => {
+                let literal = entries.iter().any(|entry| has_value(entry, &term));
+
+                if literal {
+                    (term, false)
+                } else {
+                    (rest.to_owned(), true)
+                }
+            }
+            _ => (term, false),
+        })
+        .collect();
     entries
         .iter()
         .enumerate()
         .filter(|(_, entry)| {
-            let matches = terms.iter().all(|term| {
-                let metadata_match = entry
-                    .tags
-                    .iter()
-                    .chain(entry.details.copyrights.iter())
-                    .chain(entry.details.artist.iter())
-                    .any(|value| nexa_util::naming::name_key(value) == *term)
-                    || entry
-                        .characters
-                        .split(", ")
-                        .any(|value| nexa_util::naming::name_key(value) == *term)
-                    || qualified_character_match(entry, term);
+            let matches = terms.iter().all(|(term, excluded)| {
                 let local_filename_match = !entry.demo
                     && nexa_util::naming::name_key(&entry.details.filename).contains(term);
 
-                metadata_match || local_filename_match
+                (has_value(entry, term) || local_filename_match) != *excluded
             });
 
             (!videos_only || entry.video) && matches

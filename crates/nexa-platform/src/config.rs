@@ -9,6 +9,7 @@ use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 use directories::ProjectDirs;
@@ -20,6 +21,7 @@ const PLAYER_PREFS_FILE: &str = "player.json";
 const FFMPEG_PREFS_FILE: &str = "ffmpeg.json";
 const LARGE_FILES_PREFS_FILE: &str = "large-files.json";
 const TRACK_MEMORY_FILE: &str = "player-tracks.json";
+const PLAYBACK_MEMORY_FILE: &str = "player-positions.json";
 const PROJECT_QUALIFIER: &str = "com";
 const PROJECT_ORGANIZATION: &str = "Envo1d";
 const PROJECT_APPLICATION: &str = "NexaNew";
@@ -550,6 +552,11 @@ impl Paths {
         self.config.with_file_name(TRACK_MEMORY_FILE)
     }
 
+    /// Where videos were left lives beside the mode-scoped settings file.
+    pub fn playback_memory(&self) -> PathBuf {
+        self.config.with_file_name(PLAYBACK_MEMORY_FILE)
+    }
+
     /// The FFmpeg offer state lives beside the mode-scoped settings file.
     pub fn ffmpeg_prefs(&self) -> PathBuf {
         self.config.with_file_name(FFMPEG_PREFS_FILE)
@@ -601,6 +608,54 @@ impl WindowBackground {
     }
 }
 
+/// Where videos were left, so that they continue from there.
+///
+/// Files are identified like in [`TrackMemory`], and only the most recent
+/// [`PlaybackMemory::LIMIT`] are kept.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlaybackMemory {
+    /// File key and whole seconds.
+    positions: Vec<(u64, u64)>,
+}
+
+impl PlaybackMemory {
+    pub const LIMIT: usize = 500;
+    /// Shorter videos always start over.
+    const MIN_DURATION: Duration = Duration::from_secs(60);
+    /// Positions this close to the start or the end are not worth keeping.
+    const MARGIN: Duration = Duration::from_secs(15);
+
+    pub fn position(&self, key: u64) -> Option<Duration> {
+        self.positions
+            .iter()
+            .find(|(known, _)| *known == key)
+            .map(|(_, seconds)| Duration::from_secs(*seconds))
+    }
+
+    /// Records where a video was left, or forgets it near either end: within
+    /// 15 seconds of the start, or within the last 15 seconds or 5 percent.
+    pub fn remember(&mut self, key: u64, position: Duration, duration: Duration) {
+        let end_margin = Self::MARGIN.max(duration / 20);
+        let worth_keeping = duration >= Self::MIN_DURATION
+            && position >= Self::MARGIN
+            && position + end_margin < duration;
+
+        self.positions.retain(|(known, _)| *known != key);
+
+        if !worth_keeping {
+            return;
+        }
+
+        self.positions.push((key, position.as_secs()));
+
+        if self.positions.len() > Self::LIMIT {
+            let surplus = self.positions.len() - Self::LIMIT;
+            self.positions.drain(..surplus);
+        }
+    }
+}
+
 /// Owns the loaded preferences for the lifetime of the main window.
 pub struct Store {
     paths: Paths,
@@ -609,6 +664,7 @@ pub struct Store {
     ffmpeg: FfmpegPrefs,
     large_files: LargeFilePrefs,
     tracks: TrackMemory,
+    playback: PlaybackMemory,
     persistent: bool,
 }
 
@@ -637,6 +693,7 @@ impl Store {
             ffmpeg: FfmpegPrefs::default(),
             large_files: LargeFilePrefs::default(),
             tracks: TrackMemory::default(),
+            playback: PlaybackMemory::default(),
             persistent: false,
         }
     }
@@ -673,6 +730,7 @@ impl Store {
         let ffmpeg = Self::read_ffmpeg_prefs(&paths.ffmpeg_prefs());
         let large_files = Self::read_large_files_prefs(&paths.large_files_prefs());
         let tracks = Self::read_track_memory(&paths.track_memory());
+        let playback = Self::read_playback_memory(&paths.playback_memory());
 
         Self {
             paths,
@@ -681,6 +739,7 @@ impl Store {
             ffmpeg,
             large_files,
             tracks,
+            playback,
             persistent: true,
         }
     }
@@ -718,6 +777,20 @@ impl Store {
             Err(error) => {
                 tracing::warn!(reason = %error, "Track memory could not be read; defaults used");
                 TrackMemory::default()
+            }
+        }
+    }
+
+    fn read_playback_memory(path: &Path) -> PlaybackMemory {
+        match fs::read(path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
+                tracing::warn!(reason = %error, "Invalid playback positions ignored");
+                PlaybackMemory::default()
+            }),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => PlaybackMemory::default(),
+            Err(error) => {
+                tracing::warn!(reason = %error, "Playback positions could not be read");
+                PlaybackMemory::default()
             }
         }
     }
@@ -827,6 +900,26 @@ impl Store {
         self.player = prefs;
 
         tracing::debug!(persistent = self.persistent, "Player preferences saved");
+
+        Ok(())
+    }
+
+    pub fn playback_memory(&self) -> &PlaybackMemory {
+        &self.playback
+    }
+
+    /// Remembers where videos were left; `--demo` keeps it in memory only.
+    #[tracing::instrument(skip_all, err)]
+    pub fn save_playback_memory(&mut self, playback: PlaybackMemory) -> ConfigResult<()> {
+        if playback == self.playback {
+            return Ok(());
+        }
+
+        if self.persistent {
+            let json = serde_json::to_vec(&playback).map_err(|error| error.to_string())?;
+            replace_file(&self.paths.playback_memory(), &json, "playback positions")?;
+        }
+        self.playback = playback;
 
         Ok(())
     }
@@ -999,15 +1092,15 @@ pub fn open_directory(path: &Path) -> ConfigResult<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::{path::Path, time::Duration};
 
     use directories::ProjectDirs;
 
     use super::{
         Config, DEFAULT_THUMBNAIL_CACHE_MB, FfmpegPrefs, LargeFilePrefs, Locale, Mode,
-        PROJECT_APPLICATION, PROJECT_ORGANIZATION, PROJECT_QUALIFIER, Paths, PlayerPrefs, Store,
-        SubtitleBackdrop, SubtitleLook, SubtitlePosition, SubtitleSize, Theme, TrackMemory,
-        ViewCamera, ViewChoice, ViewKind, WindowBackground,
+        PROJECT_APPLICATION, PROJECT_ORGANIZATION, PROJECT_QUALIFIER, Paths, PlaybackMemory,
+        PlayerPrefs, Store, SubtitleBackdrop, SubtitleLook, SubtitlePosition, SubtitleSize, Theme,
+        TrackMemory, ViewCamera, ViewChoice, ViewKind, WindowBackground,
     };
 
     fn paths(directory: &std::path::Path) -> Paths {
@@ -1339,6 +1432,24 @@ mod tests {
         assert_eq!(prefs.subtitles.backdrop, SubtitleBackdrop::Shadow);
         assert_eq!(prefs.subtitles.size, SubtitleSize::Large);
         assert_eq!(prefs.subtitles.position, SubtitlePosition::AbovePanel);
+    }
+
+    #[test]
+    fn playback_positions_skip_short_videos_and_both_ends() {
+        let mut memory = PlaybackMemory::default();
+        let seconds = Duration::from_secs;
+
+        memory.remember(1, seconds(300), seconds(1200));
+        assert_eq!(memory.position(1), Some(seconds(300)));
+
+        memory.remember(1, seconds(10), seconds(1200));
+        assert_eq!(memory.position(1), None);
+
+        memory.remember(1, seconds(1150), seconds(1200));
+        assert_eq!(memory.position(1), None);
+
+        memory.remember(1, seconds(30), seconds(50));
+        assert_eq!(memory.position(1), None);
     }
 
     #[test]

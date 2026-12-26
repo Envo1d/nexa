@@ -343,6 +343,7 @@ impl Gallery {
         if self.viewer_state.diagnostics && self.player.is_some() {
             body = body.child(self.video_diagnostics(cx));
         }
+        body = body.children(self.slideshow_bar(cx));
         if let Some(error) = self
             .viewer_state
             .save_error
@@ -517,6 +518,14 @@ impl Gallery {
                         }),
                     )
                 }),
+            )
+            .child(
+                icon_button("viewer-slideshow", "play", self.slideshow.is_some()).on_click(
+                    cx.listener(|this, _, window, cx| {
+                        this.toggle_slideshow(window, cx);
+                        this.viewer_state.focus.focus(window, cx);
+                    }),
+                ),
             )
             .child(
                 icon_button("viewer-external", "external-link", false)
@@ -763,6 +772,9 @@ impl Gallery {
             return;
         }
         match key {
+            "s" | "ы" => self.toggle_slideshow(window, cx),
+            "space" if self.slideshow.is_some() => self.toggle_slideshow_pause(window, cx),
+            "f" if !video => self.toggle_video_fullscreen(window, cx),
             "i" | "ш" => {
                 self.viewer_state.panel =
                     (self.viewer_state.panel != Some(Panel::Info)).then_some(Panel::Info);

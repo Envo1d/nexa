@@ -113,3 +113,14 @@ fn character_links_search_by_name_and_copyright() {
         ]
     );
 }
+
+#[test]
+fn a_leading_hyphen_stays_on_the_suggestion_it_excludes() {
+    let tag = |name: &str| record(name, Category::Tag, "");
+    let records = [tag("rain"), tag("-dash")];
+
+    assert_eq!(choose_term("sky; -ra", "rain", &records), "sky; -rain");
+    // A name spelled with a hyphen is chosen as it is.
+    assert_eq!(choose_term("-da", "-dash", &records), "-dash");
+    assert_eq!(matches("-rai", &records).len(), 1);
+}

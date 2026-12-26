@@ -9,12 +9,36 @@ use nexa_catalog::catalog::SortMode;
 
 use super::{ACCENT, Gallery, MUTED, TEXT, shell::icon};
 
-const MODES: [SortMode; 4] = [
+const MODES: [SortMode; 9] = [
     SortMode::Newest,
     SortMode::Oldest,
     SortMode::NameAscending,
     SortMode::NameDescending,
+    SortMode::LargestFirst,
+    SortMode::SmallestFirst,
+    SortMode::LongestFirst,
+    SortMode::ShortestFirst,
+    SortMode::Random(0),
 ];
+
+/// Whether two modes are the same menu item, whatever their shuffle seed.
+fn same_item(left: SortMode, right: SortMode) -> bool {
+    std::mem::discriminant(&left) == std::mem::discriminant(&right)
+}
+
+/// The mode a menu item applies. Choosing the random order shuffles anew.
+fn chosen(item: SortMode) -> SortMode {
+    if !matches!(item, SortMode::Random(_)) {
+        return item;
+    }
+
+    let seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |since| since.as_nanos() as u32);
+    tracing::debug!(operation = "collection_sort", "Random order shuffled");
+
+    SortMode::Random(seed)
+}
 
 impl Gallery {
     pub(super) fn sort_select(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -29,7 +53,7 @@ impl Gallery {
                     this.sort_open = *open;
                     this.sort_active = MODES
                         .iter()
-                        .position(|mode| *mode == this.sort)
+                        .position(|mode| same_item(*mode, this.sort))
                         .unwrap_or(0);
 
                     if !open {
@@ -63,7 +87,7 @@ impl Gallery {
                     .track_focus(&state.focus_handle(cx))
                     .flex()
                     .flex_col()
-                    .w(px(150.0))
+                    .w(px(190.0))
                     .p(px(5.0))
                     .rounded(px(9.0))
                     .border_1()
@@ -99,7 +123,7 @@ impl Gallery {
                                 };
 
                                 if choose {
-                                    this.sort = MODES[this.sort_active];
+                                    this.sort = chosen(MODES[this.sort_active]);
                                     this.refilter(true, cx);
                                 }
 
@@ -128,11 +152,15 @@ impl Gallery {
                             .rounded(px(5.0))
                             .text_size(px(nexa_appearance::text::CAPTION))
                             .line_height(px(15.0))
-                            .text_color(paint(if mode == selected { ACCENT } else { TEXT }))
+                            .text_color(paint(if same_item(mode, selected) {
+                                ACCENT
+                            } else {
+                                TEXT
+                            }))
                             .when(index == active, |view| view.bg(paint(Role::AccentSoft)))
                             .cursor_pointer()
                             .child(mode.label())
-                            .when(mode == selected, |view| {
+                            .when(same_item(mode, selected), |view| {
                                 view.child(
                                     gpui_component::Icon::new(gpui_component::IconName::Check)
                                         .size(px(14.0)),
@@ -152,7 +180,7 @@ impl Gallery {
                             })
                             .on_click(cx.listener(move |state, _, window, cx| {
                                 let _ = click_gallery.update(cx, |this, cx| {
-                                    this.sort = mode;
+                                    this.sort = chosen(mode);
                                     this.refilter(true, cx);
                                 });
                                 state.dismiss(window, cx);
@@ -218,7 +246,7 @@ impl RenderOnce for SortTrigger {
                         this.sort_open = true;
                         this.sort_active = MODES
                             .iter()
-                            .position(|mode| *mode == this.sort)
+                            .position(|mode| same_item(*mode, this.sort))
                             .unwrap_or(0);
                         cx.notify();
                     });

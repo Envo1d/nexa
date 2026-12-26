@@ -56,7 +56,11 @@ pub(super) fn character_links(entry: &nexa_catalog::catalog::Entry) -> Vec<(Stri
 
 pub(super) fn matches(query: &str, records: &[Record]) -> Vec<Record> {
     let mut parts: Vec<_> = query.split(';').map(str::trim).collect();
-    let query = naming::name_key(parts.pop().unwrap_or_default());
+    let mut query = naming::name_key(parts.pop().unwrap_or_default());
+    // While excluding, the names are searched without the leading hyphen.
+    if excluding(&query, records) {
+        query = query[1..].trim_start().to_owned();
+    }
     if query.is_empty() {
         return Vec::new();
     }
@@ -86,6 +90,29 @@ pub(super) fn matches(query: &str, records: &[Record]) -> Vec<Record> {
     });
     values.truncate(30);
     values
+}
+
+/// Whether a typed term starts an exclusion (`-name`) rather than a name that
+/// is itself spelled with a hyphen.
+fn excluding(term: &str, records: &[Record]) -> bool {
+    let key = naming::name_key(term);
+
+    key.starts_with('-')
+        && !records
+            .iter()
+            .any(|record| naming::name_key(&record.name).contains(&key))
+}
+
+/// [`choose`] for the Library search, where a typed `-` stays on the
+/// suggestion it excludes.
+fn choose_term(query: &str, name: &str, records: &[Record]) -> String {
+    let typed = query.rsplit(';').next().unwrap_or_default().trim();
+
+    if excluding(typed, records) {
+        choose(query, &format!("-{name}"))
+    } else {
+        choose(query, name)
+    }
 }
 
 pub(super) fn choose(query: &str, name: &str) -> String {
@@ -173,7 +200,11 @@ impl Gallery {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.search_suggestions.applied = choose(&self.search_text(cx), name);
+        self.search_suggestions.applied = choose_term(
+            &self.search_text(cx),
+            name,
+            &self.search_suggestions.catalog.records,
+        );
         self.search
             .update(cx, |s, cx| s.set_value_reported("", window, cx));
         // InputState emits Change asynchronously; close after that event has settled.

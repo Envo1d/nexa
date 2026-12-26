@@ -102,7 +102,7 @@ impl Gallery {
         term: String,
         cx: &mut Context<Self>,
     ) -> motion::MotionDiv {
-        let key = nexa_util::naming::name_key(&term);
+        let key = nexa_util::naming::name_key(term.trim_start_matches('-'));
         let category = self
             .search_suggestions
             .catalog
@@ -283,6 +283,13 @@ impl Gallery {
                 )
             })
             .when(self.stage, |view| view.child(self.scan_button(cx)))
+            .child(
+                crate::controls::chip("start-slideshow", false)
+                    .child(icon("play").size(px(14.0)))
+                    .child(nexa_util::i18n::text("Слайд-шоу"))
+                    .on_click(cx.listener(|this, _, window, cx| this.start_slideshow(window, cx))),
+            )
+            .child(self.facets_select(cx))
             .child(self.sort_select(cx))
             .child(
                 view_button("grid", "grid", !self.list_mode).on_click(cx.listener(

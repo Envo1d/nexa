@@ -6,3 +6,4 @@ pub mod catalog_db;
 pub mod category;
 pub mod database;
 pub mod demo_assets;
+pub mod facets;

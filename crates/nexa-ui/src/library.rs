@@ -37,6 +37,7 @@ impl Gallery {
                 Kind::All
             },
             sort: self.sort,
+            facets: self.facets,
             tagged: self.untagged_filter_active(),
         }
     }
@@ -380,6 +381,7 @@ impl Gallery {
         self.gifs_only = false;
         self.tagged_only = false;
         self.hide_untagged = false;
+        self.facets = Default::default();
         if !self.stage {
             self.sort = SortMode::Newest;
         }

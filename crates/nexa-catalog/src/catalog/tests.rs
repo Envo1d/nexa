@@ -7,6 +7,7 @@ fn incoming_search_matches_filename_and_relative_folder_before_kind_counts() {
         &entries,
         " vIdEoS ",
         BrowseFilter {
+            facets: Default::default(),
             path_search: true,
             ..Default::default()
         },
@@ -18,6 +19,7 @@ fn incoming_search_matches_filename_and_relative_folder_before_kind_counts() {
         &entries,
         "videos",
         BrowseFilter {
+            facets: Default::default(),
             path_search: true,
             videos_only: true,
             ..Default::default()
@@ -31,6 +33,7 @@ fn incoming_search_matches_filename_and_relative_folder_before_kind_counts() {
             &entries,
             "CAPTURE 001",
             BrowseFilter {
+                facets: Default::default(),
                 path_search: true,
                 ..Default::default()
             }
@@ -42,6 +45,7 @@ fn incoming_search_matches_filename_and_relative_folder_before_kind_counts() {
             &entries,
             "Nature",
             BrowseFilter {
+                facets: Default::default(),
                 path_search: true,
                 ..Default::default()
             }
@@ -93,6 +97,7 @@ fn incoming_search_uses_the_full_path_and_ranks_filename_prefixes_first() {
         &entries,
         "alpha",
         BrowseFilter {
+            facets: Default::default(),
             path_search: true,
             sort: SortMode::Newest,
             ..Default::default()
@@ -104,6 +109,7 @@ fn incoming_search_uses_the_full_path_and_ranks_filename_prefixes_first() {
         &entries,
         "clip",
         BrowseFilter {
+            facets: Default::default(),
             path_search: true,
             sort: SortMode::Newest,
             ..Default::default()
@@ -201,6 +207,7 @@ fn browsing_combines_filters_sorts_dates_and_reflects_favorite_removal() {
             &entries,
             "",
             BrowseFilter {
+                facets: Default::default(),
                 tagged_only: true,
                 sort: SortMode::Oldest,
                 ..Default::default()
@@ -209,6 +216,7 @@ fn browsing_combines_filters_sorts_dates_and_reflects_favorite_removal() {
         vec![0, 1]
     );
     let favorites = || BrowseFilter {
+        facets: Default::default(),
         favorites_only: true,
         images_only: true,
         tagged_only: true,
@@ -222,6 +230,7 @@ fn browsing_combines_filters_sorts_dates_and_reflects_favorite_removal() {
             &entries,
             "nature",
             BrowseFilter {
+                facets: Default::default(),
                 videos_only: true,
                 ..Default::default()
             }
@@ -246,6 +255,7 @@ fn type_counts_remain_search_scoped_when_the_selected_kind_changes() {
         &entries,
         "nature",
         BrowseFilter {
+            facets: Default::default(),
             favorites_only: true,
             videos_only: true,
             ..Default::default()
@@ -257,6 +267,7 @@ fn type_counts_remain_search_scoped_when_the_selected_kind_changes() {
         &entries,
         "nature",
         BrowseFilter {
+            facets: Default::default(),
             favorites_only: true,
             images_only: true,
             ..Default::default()
@@ -269,6 +280,7 @@ fn type_counts_remain_search_scoped_when_the_selected_kind_changes() {
             &entries,
             "city",
             BrowseFilter {
+                facets: Default::default(),
                 favorites_only: true,
                 ..Default::default()
             }
@@ -306,6 +318,7 @@ fn name_sort_uses_full_filenames_and_shared_natural_ordering() {
             &entries,
             "",
             BrowseFilter {
+                facets: Default::default(),
                 sort: SortMode::NameAscending,
                 ..Default::default()
             }
@@ -317,6 +330,7 @@ fn name_sort_uses_full_filenames_and_shared_natural_ordering() {
             &entries,
             "",
             BrowseFilter {
+                facets: Default::default(),
                 sort: SortMode::NameDescending,
                 ..Default::default()
             }
@@ -374,6 +388,7 @@ fn gif_files_have_their_own_filter_count_and_name_order_group() {
     let sorted = |filter: BrowseFilter| browse_with_counts(&entries, "", filter);
 
     let (all, counts) = sorted(BrowseFilter {
+        facets: Default::default(),
         sort: SortMode::NameAscending,
         ..Default::default()
     });
@@ -381,18 +396,21 @@ fn gif_files_have_their_own_filter_count_and_name_order_group() {
     assert_eq!(all, vec![3, 0, 2, 1]);
 
     let (descending, _) = sorted(BrowseFilter {
+        facets: Default::default(),
         sort: SortMode::NameDescending,
         ..Default::default()
     });
     assert_eq!(descending.last(), Some(&1));
 
     let (gifs, _) = sorted(BrowseFilter {
+        facets: Default::default(),
         gifs_only: true,
         ..Default::default()
     });
     assert_eq!(gifs, vec![1]);
 
     let (images, image_counts) = sorted(BrowseFilter {
+        facets: Default::default(),
         images_only: true,
         sort: SortMode::NameAscending,
         ..Default::default()

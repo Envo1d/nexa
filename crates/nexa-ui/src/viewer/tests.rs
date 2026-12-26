@@ -405,3 +405,13 @@ fn reload_never_substitutes_another_file_for_a_missing_one() {
     assert_eq!(follow(&without, 1, Path::new("a.png")), Followed::Missing);
     assert_eq!(follow(&[], 1, Path::new("a.png")), Followed::Missing);
 }
+
+#[test]
+fn a_slideshow_starts_over_after_the_last_file() {
+    use super::slideshow::following;
+
+    assert_eq!(following(&[4, 2, 9], Some(4)), Some(2));
+    assert_eq!(following(&[4, 2, 9], Some(9)), Some(4));
+    assert_eq!(following(&[4, 2, 9], Some(7)), Some(4));
+    assert_eq!(following(&[], Some(7)), None);
+}

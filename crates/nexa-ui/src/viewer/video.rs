@@ -131,6 +131,7 @@ impl Gallery {
         match key {
             "space" | "k" => self.toggle_video(cx),
             "f" => self.toggle_video_fullscreen(window, cx),
+            "home" => self.seek_video_to(Duration::ZERO, cx),
             "m" => self.mute_video(cx),
             "r" => self.toggle_video_repeat(cx),
             "j" | "о" => self.cycle_video_subtitles(cx),
