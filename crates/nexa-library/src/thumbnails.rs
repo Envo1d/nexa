@@ -27,7 +27,7 @@ pub static LIMIT_REACHED: std::sync::atomic::AtomicBool = std::sync::atomic::Ato
 pub(crate) const PREVIEW_EDGE: u32 = 512;
 
 const MAX_IN_MEMORY: usize = 256;
-const WORKERS: usize = 2;
+const MAX_WORKERS: usize = 4;
 const PRUNE_INTERVAL: u64 = 64;
 
 pub enum Event {
@@ -46,6 +46,7 @@ pub enum Event {
 pub struct Thumbnails {
     cache: Arc<PreviewCache>,
     images: HashMap<PathBuf, Arc<RenderImage>>,
+    /// Cached paths, the least recently shown first.
     order: VecDeque<PathBuf>,
     queue: VecDeque<PathBuf>,
     pending: HashSet<PathBuf>,
@@ -58,6 +59,7 @@ pub struct Thumbnails {
     /// Bumped by `invalidate`; results of jobs started earlier are discarded.
     generation: u64,
     running: usize,
+    workers: usize,
     generated: Arc<AtomicU64>,
     sender: async_channel::Sender<Event>,
 }
@@ -77,6 +79,9 @@ impl Thumbnails {
                 stale: HashSet::new(),
                 generation: 0,
                 running: 0,
+                workers: thread::available_parallelism()
+                    .map_or(1, usize::from)
+                    .min(MAX_WORKERS),
                 generated: Arc::new(AtomicU64::new(0)),
                 sender,
             },
@@ -106,12 +111,17 @@ impl Thumbnails {
         self.pump();
     }
 
-    /// Moves the queued requests for cards now on screen ahead of those already
-    /// scrolled past, keeping the order given.
+    /// Serves the cards now on screen: their queued requests move ahead of
+    /// those scrolled past, keeping the order given, and their cached images
+    /// become the last to be evicted.
     pub fn prioritize<'a>(&mut self, visible: impl IntoIterator<Item = &'a Path>) {
         let mut front = VecDeque::new();
 
         for path in visible {
+            if self.images.contains_key(path) {
+                move_to_back(&mut self.order, path);
+            }
+
             let position = self.queue.iter().position(|queued| queued == path);
             front.extend(position.and_then(|position| self.queue.remove(position)));
         }
@@ -123,12 +133,16 @@ impl Thumbnails {
     /// Drops a session failure so the same source can be extracted again.
     pub fn retry(&mut self, path: &Path) {
         self.failed.remove(path);
-        self.images.remove(path);
+
+        if self.images.remove(path).is_some() {
+            self.order.retain(|cached| cached != path);
+        }
+
         self.request(path.to_path_buf());
     }
 
     fn pump(&mut self) {
-        while self.running < WORKERS {
+        while self.running < self.workers {
             let Some(path) = self.queue.pop_front() else {
                 break;
             };
@@ -280,6 +294,14 @@ impl Thumbnails {
     }
 }
 
+fn move_to_back(order: &mut VecDeque<PathBuf>, path: &Path) {
+    let position = order.iter().position(|cached| cached == path);
+
+    if let Some(path) = position.and_then(|position| order.remove(position)) {
+        order.push_back(path);
+    }
+}
+
 fn generate(
     cache: &PreviewCache,
     generated: &AtomicU64,
@@ -382,6 +404,24 @@ mod tests {
         thumbnails.prioritize([Path::new("c"), Path::new("missing"), Path::new("d")]);
 
         assert_eq!(thumbnails.queue, ["c", "d", "a", "b"].map(PathBuf::from));
+    }
+
+    #[test]
+    fn shown_images_are_evicted_last() {
+        let temporary = tempfile::tempdir().unwrap();
+        let cache = Arc::new(PreviewCache::new(temporary.path().join("cache")));
+        let (mut thumbnails, _events) = Thumbnails::new(cache);
+
+        for name in ["a", "b", "c"] {
+            let frame = image::Frame::new(image::RgbaImage::new(1, 1));
+            let image = Arc::new(RenderImage::new(vec![frame]));
+            thumbnails.images.insert(PathBuf::from(name), image);
+            thumbnails.order.push_back(PathBuf::from(name));
+        }
+
+        thumbnails.prioritize([Path::new("a"), Path::new("missing")]);
+
+        assert_eq!(thumbnails.order, ["b", "c", "a"].map(PathBuf::from));
     }
 
     /// Deterministic provider: the cache and card pipeline without Shell.
