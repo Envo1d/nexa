@@ -16,8 +16,19 @@ $rootPath = Split-Path -Parent $PSScriptRoot
 $manifestPath = Join-Path $rootPath "Cargo.toml"
 $previousLocation = Get-Location
 $previousKeyPath = $env:NEXA_SIGNING_PRIVATE_KEY_PATH
+# Builds and packaging tools run without the key; only the signer gets it back.
+# Empty values stay: an empty password variable tells the signer there is none.
+$hiddenSecrets = @{}
 
 try {
+    foreach ($name in "NEXA_SIGNING_PRIVATE_KEY", "NEXA_SIGNING_PRIVATE_KEY_PASSWORD") {
+        $value = [Environment]::GetEnvironmentVariable($name)
+        if ($value) {
+            $hiddenSecrets[$name] = $value
+            Remove-Item -LiteralPath "Env:$name"
+        }
+    }
+
     Set-Location -LiteralPath $rootPath
     node scripts/validate-release.mjs
     if ($LASTEXITCODE -ne 0) { throw "Release version validation failed" }
@@ -28,7 +39,7 @@ try {
     if ($workspacePackage -notmatch '(?m)^version\s*=\s*"([^"]+)"') { throw "Cargo.toml has no [workspace.package] version" }
     $releaseVersion = $Matches[1]
 
-    if (-not $env:NEXA_SIGNING_PRIVATE_KEY) {
+    if (-not $hiddenSecrets.ContainsKey("NEXA_SIGNING_PRIVATE_KEY")) {
         if (-not (Test-Path -LiteralPath $SigningKeyPath -PathType Leaf)) {
             throw "Updater signing key not found. Supply -SigningKeyPath or NEXA_SIGNING_PRIVATE_KEY."
         }
@@ -76,6 +87,9 @@ try {
 
     # Writes releases.win-x64.json.sig in the update-feed signature format.
     $feedPath = Join-Path $outputPath "releases.win-x64.json"
+    foreach ($name in $hiddenSecrets.Keys) {
+        [Environment]::SetEnvironmentVariable($name, $hiddenSecrets[$name])
+    }
     & (Join-Path $targetPath "release\nexa-sign.exe") --app-version $releaseVersion $feedPath
     if ($LASTEXITCODE -ne 0) { throw "Velopack feed signing failed" }
 
@@ -84,6 +98,9 @@ try {
 
     Write-Host "Velopack setup and signed update feed: $outputPath"
 } finally {
+    foreach ($name in $hiddenSecrets.Keys) {
+        [Environment]::SetEnvironmentVariable($name, $hiddenSecrets[$name])
+    }
     $env:NEXA_SIGNING_PRIVATE_KEY_PATH = $previousKeyPath
     Set-Location -LiteralPath $previousLocation.Path
 }

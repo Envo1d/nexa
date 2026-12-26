@@ -48,7 +48,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/github-release.mjs prepare
 
-  # Tests and the release build run in parallel; `publish` waits for both.
+  # Checks and the release build run in parallel; `publish` waits for both.
   test:
     name: Run the automated checks
     needs: version
@@ -66,23 +66,32 @@ jobs:
         with:
           node-version: "24"
           package-manager-cache: false
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      # Third-party actions are pinned to commits: a tag can be moved to other code.
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       # The native AV1 decoder (rav1d) needs NASM on PATH.
-      - uses: ilammy/setup-nasm@v1
+      - uses: ilammy/setup-nasm@72793074d3c8cdda771dba85f6deafe00623038b # v1.5.2
+      - name: Check formatting
+        run: cargo fmt --check
       # The video engine's optional FFmpeg decoder is built against FFmpeg's
       # headers (FFMPEG_DIR comes from .cargo/config.toml) and needs libclang,
       # which the runner's LLVM provides.
       - name: Prepare FFmpeg headers
         shell: pwsh
         run: ./scripts/setup-ffmpeg-dev.ps1
+      - name: Lint the workspace
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test the release scripts
         run: node --test scripts/github-release.test.mjs scripts/verify-update-signature.test.mjs
       - name: Test the workspace
         run: cargo test --locked -- --test-threads=1
 
+  # Compiles third-party code, so it never receives the signing key.
   build:
-    name: Build and package Windows release
+    name: Build Windows release
     needs: version
     if: needs.version.outputs.release == 'true'
     runs-on: windows-latest
@@ -90,6 +99,48 @@ jobs:
       CARGO_INCREMENTAL: "0"
       # The preinstalled LLVM provides libclang for the FFmpeg bindings.
       LIBCLANG_PATH: C:\Program Files\LLVM\bin
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # The native AV1 decoder (rav1d) needs NASM on PATH.
+      - uses: ilammy/setup-nasm@72793074d3c8cdda771dba85f6deafe00623038b # v1.5.2
+      # The video engine's optional FFmpeg decoder is built against FFmpeg's
+      # headers (FFMPEG_DIR comes from .cargo/config.toml) and needs libclang,
+      # which the runner's LLVM provides.
+      - name: Prepare FFmpeg headers
+        shell: pwsh
+        run: ./scripts/setup-ffmpeg-dev.ps1
+      # Every release ships the build with cadence's FFmpeg decoder; fail early if the
+      # feature were ever dropped from the workspace manifest.
+      - name: Require the FFmpeg feature
+        shell: pwsh
+        run: |
+          if (-not (Select-String -Path Cargo.toml -Pattern '^cadence-gpui\s*=.*features\s*=\s*\[[^\]]*"ffmpeg"' -Quiet)) {
+            throw "cadence-gpui must be built with the ffmpeg feature."
+          }
+      - name: Build the Windows application
+        run: cargo build --release --locked
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-application
+          path: target/release/nexa.exe
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  # Holds the signing key: no third-party actions and no build cache. The feed
+  # signer is compiled here, so the build job cannot replace it.
+  package:
+    name: Package and sign Windows release
+    needs: [version, build]
+    runs-on: windows-latest
+    env:
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v5
         with:
@@ -106,29 +157,13 @@ jobs:
           if (-not $env:NEXA_SIGNING_PRIVATE_KEY) {
             throw "Add the NEXA_SIGNING_PRIVATE_KEY repository secret before releasing."
           }
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: "8.0.x"
-      # The native AV1 decoder (rav1d) needs NASM on PATH.
-      - uses: ilammy/setup-nasm@v1
-      # The video engine's optional FFmpeg decoder is built against FFmpeg's
-      # headers (FFMPEG_DIR comes from .cargo/config.toml) and needs libclang,
-      # which the runner's LLVM provides.
-      - name: Prepare FFmpeg headers
-        shell: pwsh
-        run: ./scripts/setup-ffmpeg-dev.ps1
-      # Every release ships the build with cadence's FFmpeg decoder; fail early if the
-      # feature were ever dropped from the workspace manifest.
-      - name: Require the FFmpeg feature
-        shell: pwsh
-        run: |
-          if (-not (Select-String -Path Cargo.toml -Pattern '^cadence-gpui\s*=.*features\s*=\s*\[[^\]]*"ffmpeg"' -Quiet)) {
-            throw "cadence-gpui must be built with the ffmpeg feature."
-          }
-      - name: Build the Windows application and feed signer
-        run: cargo build --release --locked
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-application
+          path: target/release
       - name: Package Velopack setup and signed update feed
         shell: pwsh
         env:
@@ -145,7 +180,7 @@ jobs:
 
   publish:
     name: Publish Windows release
-    needs: [test, build]
+    needs: [test, package]
     runs-on: ubuntu-latest
     permissions:
       contents: write
