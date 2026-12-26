@@ -44,6 +44,23 @@ struct Operation {
     target_relative: String,
 }
 
+/// Whether an interrupted move or replacement waits to be finished. Such work
+/// must not be postponed.
+pub fn recovery_pending(paths: &Paths) -> Result<bool, String> {
+    let connection = nexa_catalog::catalog_db::open_read(paths)?;
+
+    connection
+        .query_row(
+            concat!(
+                "SELECT EXISTS(SELECT 1 FROM file_operations) ",
+                "OR EXISTS(SELECT 1 FROM media_replacements WHERE finished=0)",
+            ),
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|error| error.to_string())
+}
+
 pub fn run(
     paths: &Paths,
     config: &Config,

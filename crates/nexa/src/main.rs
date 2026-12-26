@@ -163,33 +163,32 @@ fn main() {
         window_state::enable(path.clone());
     }
 
+    // Signals that the catalog is no longer being created or migrated.
+    let (prepared, preparation) = std::sync::mpsc::channel();
+
     gpui_platform::application()
         .with_assets(ui::Assets)
         .run(move |cx: &mut App| {
-            let (store, catalog_seed) = if launch.demo {
+            let store = if launch.demo {
                 tracing::info!(
                     operation = "demo_session",
                     "Demo catalog used without opening the catalog database"
                 );
-                (config::Store::in_memory(paths), None)
+                config::Store::in_memory(paths)
             } else {
-                let store = config::Store::load(paths);
-                // Create/migrate before any catalog access.
-                let catalog_seed = match database::prepare(&store.paths().database) {
-                    Ok(_) => catalog_db::load(launch.mode, store.paths(), store.config()),
-                    Err(error) => {
-                        tracing::error!(%error, "Catalog database could not be prepared");
-
-                        catalog_db::Snapshot::empty(Some(error.to_string()))
-                    }
-                };
-                (store, Some(catalog_seed))
+                config::Store::load(paths)
             };
             let settings = store.config();
             gpui_component::init(cx);
             ui::init(cx);
             appearance::apply(settings.theme.index(), cx);
             i18n::apply(settings.locale.index());
+            let catalog = if launch.demo {
+                drop(prepared);
+                ui::CatalogSource::Demo
+            } else {
+                ui::CatalogSource::Opening(open_catalog(launch.mode, &store, prepared))
+            };
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     cx.quit();
@@ -222,20 +221,11 @@ fn main() {
                             env!("CARGO_PKG_VERSION"),
                             launch.mode,
                             store,
-                            catalog_seed,
+                            catalog,
                         );
-                        gallery.preview_local_files(launch.preview_paths, window, cx);
-                        if !launch.demo {
-                            gallery.auto_scan(cx);
-                            gallery.start_cache_monitor(cx);
-                            gallery.check_updates_on_startup(cx);
-                            gallery.offer_ffmpeg_on_startup(cx);
-                        }
+                        gallery.start(launch.preview_paths, window, cx);
                         gallery
                     });
-                    if !launch.demo {
-                        view.update(cx, |gallery, cx| gallery.request_disk_sync(cx));
-                    }
                     register_main_window(window);
                     ui::sync_window_icon(window);
                     cx.new(|cx| {
@@ -264,7 +254,57 @@ fn main() {
         });
     // Covers the titlebar close, Alt+F4 and every other quit path.
     window_state::save();
+    // A window closed while the catalog was opening must not end the process
+    // in the middle of a migration. An error means there is nothing to wait for.
+    let _ = preparation.recv();
     tracing::info!("GPUI application stopped");
+}
+
+/// Creates or migrates the catalog and reads its first pages on a separate
+/// thread, so the window can open first. `prepared` is signalled once the
+/// database is no longer being changed.
+fn open_catalog(
+    mode: Mode,
+    store: &config::Store,
+    prepared: std::sync::mpsc::Sender<()>,
+) -> async_channel::Receiver<catalog_db::Snapshot> {
+    let paths = store.paths().clone();
+    let config = store.config().clone();
+    let (sender, receiver) = async_channel::bounded(1);
+
+    let spawned = std::thread::Builder::new()
+        .name("nexa-catalog-open".into())
+        .spawn(move || {
+            let started = std::time::Instant::now();
+            // Create/migrate before any catalog access.
+            let preparation = database::prepare(&paths.database);
+            let _ = prepared.send(());
+            let prepare_ms = started.elapsed().as_millis() as u64;
+
+            let snapshot = match preparation {
+                Ok(_) => catalog_db::load(mode, &paths, &config),
+                Err(error) => {
+                    tracing::error!(%error, "Catalog database could not be prepared");
+
+                    catalog_db::Snapshot::empty(Some(error.to_string()))
+                }
+            };
+
+            tracing::info!(
+                operation = "startup",
+                prepare_ms,
+                load_ms = started.elapsed().as_millis() as u64 - prepare_ms,
+                "Catalog opened"
+            );
+            let _ = sender.try_send(snapshot);
+        });
+
+    // The dropped sender makes the window report that the catalog did not open.
+    if let Err(error) = spawned {
+        tracing::error!(%error, "Catalog could not be opened");
+    }
+
+    receiver
 }
 
 /// Lets a repeated launch find and activate this window.

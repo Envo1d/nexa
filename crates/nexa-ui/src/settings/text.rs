@@ -27,8 +27,9 @@ pub(super) fn text(key: &str) -> &'static str {
         "clearingCache" => nexa_util::i18n::text("Очистка…"),
         "cacheDescription" => nexa_util::i18n::text("Управляйте кэшем миниатюр и местом на диске."),
         "cacheLimit" => {
-            nexa_util::i18n::text("Лимит 512 МБ. Старые миниатюры удаляются автоматически.")
+            nexa_util::i18n::text("При достижении лимита старые миниатюры удаляются автоматически.")
         }
+        "cacheLimitTitle" => nexa_util::i18n::text("Лимит кэша"),
         "cacheUsage" => nexa_util::i18n::text("Кэш миниатюр"),
         "cacheUsageUnavailable" => {
             nexa_util::i18n::text("Не удалось измерить кэш миниатюр. Повторная попытка…")
@@ -159,8 +160,12 @@ pub(super) fn text(key: &str) -> &'static str {
             nexa_util::i18n::text("Выберите цветовую тему. Применяется после сохранения.")
         }
         "themeName" => nexa_util::i18n::text("Полночный фиолетовый"),
-        "desktopOnlyCache" => nexa_util::i18n::text("Только в настольном приложении / 512 МБ"),
+        "desktopOnlyCache" => nexa_util::i18n::text("Только в настольном приложении"),
         "thumbnailCache" => nexa_util::i18n::text("Кэш миниатюр"),
+        "thumbnailPregeneration" => nexa_util::i18n::text("Готовить миниатюры заранее"),
+        "thumbnailPregenerationDescription" => nexa_util::i18n::text(
+            "В фоне, когда Nexa не занята другими задачами, в пределах лимита кэша.",
+        ),
         "updates" => nexa_util::i18n::text("Обновления"),
         "updatesDescription" => nexa_util::i18n::text("Следите за текущей версией приложения."),
         "version" => nexa_util::i18n::text("Версия"),

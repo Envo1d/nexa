@@ -13,7 +13,7 @@ use gpui::{
     percentage, prelude::*, px, relative,
 };
 use nexa_appearance::{Role, paint, tint};
-use nexa_library::library_metadata::Undo;
+use nexa_library::{library_metadata::Undo, thumbnails::pregeneration::Progress};
 
 use super::{
     Gallery, motion,
@@ -382,6 +382,13 @@ impl Gallery {
         let indexing = self.settings.scan.running.then(|| self.indexing_toast(cx));
         let sync = (self.disk_sync_running || self.disk_sync_error.is_some())
             .then(|| self.disk_sync_toast(cx));
+        let waiting = (self.startup.waiting && !self.startup.opening).then(|| self.waiting_toast());
+        // Checking files that are already cached is not worth a card.
+        let preparing = self
+            .preparation
+            .progress
+            .filter(|progress| progress.generated > 0)
+            .map(|progress| self.preparation_toast(progress, cx));
 
         // `.notification-stack` / `.toast-list`
         div()
@@ -402,6 +409,8 @@ impl Gallery {
             }))
             .children(indexing)
             .children(sync)
+            .children(waiting)
+            .children(preparing)
             .children(self.toasts.items.iter().map(|toast| {
                 let id = toast.id;
                 let (name, color) = match toast.kind {
@@ -539,6 +548,49 @@ impl Gallery {
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.open_settings_at(INDEXING_SECTION, window, cx)
                     })),
+            )
+    }
+
+    /// Shown while postponed background work waits for the cards on screen.
+    fn waiting_toast(&self) -> Stateful<Div> {
+        toast_card("toast-startup-waiting")
+            .child(mark(spinner("startup-waiting-spinner", Role::Accent)))
+            .child(toast_content(
+                nexa_util::i18n::text("Загрузка миниатюр"),
+                Some(
+                    nexa_util::i18n::text(
+                        "Фоновые задачи начнутся после загрузки видимых карточек.",
+                    )
+                    .to_owned(),
+                ),
+            ))
+    }
+
+    /// Operation card of the background thumbnail preparation.
+    fn preparation_toast(&self, progress: Progress, cx: &mut Context<Self>) -> Stateful<Div> {
+        let counts = format!("{} / {}", progress.done, progress.total);
+        let detail = if self.preparation.paused {
+            format!(
+                "{} · {counts}",
+                nexa_util::i18n::text("Пауза на время других задач")
+            )
+        } else {
+            counts
+        };
+        let value = progress.done as f32 / progress.total.max(1) as f32;
+
+        toast_card("toast-preparation")
+            .child(mark(spinner("preparation-spinner", Role::Accent)))
+            .child(
+                toast_content(nexa_util::i18n::text("Подготовка миниатюр"), Some(detail))
+                    .child(self::progress("preparation-progress", Some(value))),
+            )
+            .child(
+                toast_action(
+                    "toast-preparation-stop",
+                    nexa_util::i18n::text("Остановить"),
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.stop_thumbnail_preparation(cx))),
             )
     }
 

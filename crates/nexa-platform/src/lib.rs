@@ -1,6 +1,9 @@
 //! Host services: storage paths and settings, logging, single-instance
-//! activation, the theme-aware window icon and COM apartment handling.
+//! activation, the theme-aware window icon, COM apartment handling and
+//! background thread priority.
 
+#[cfg(windows)]
+pub mod background_priority;
 pub mod config;
 pub mod logging;
 pub mod single_instance;

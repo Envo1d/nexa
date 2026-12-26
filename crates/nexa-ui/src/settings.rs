@@ -17,6 +17,7 @@ mod presentation;
 mod select;
 mod text;
 
+pub(crate) use cards::cache_size_label;
 pub use dialogs::run_update_window;
 pub(crate) use presentation::section_top;
 use text::text;
@@ -50,14 +51,16 @@ pub(super) enum SettingsAction {
 
 pub(super) struct Settings {
     pub(super) store: Store,
-    cache: Arc<nexa_media::preview_cache::PreviewCache>,
+    pub(super) cache: Arc<nexa_media::preview_cache::PreviewCache>,
+    /// Draft of the thumbnail cache limit, in megabytes.
+    cache_mb: u64,
     cache_usage: Option<CacheUsage>,
     cache_error: bool,
     cache_clearing: bool,
     cache_limit_reached: bool,
     cache_alerted: bool,
     cache_generation: u64,
-    toggles: [bool; 5],
+    toggles: [bool; 6],
     paths: [Option<String>; 2],
     saved_paths: [Option<String>; 2],
     pub(super) workflow: dialogs::Workflow,
@@ -112,7 +115,9 @@ impl Settings {
             config.sync_structure,
             config.auto_scan,
             config.auto_update_check,
+            config.thumbnail_pregeneration,
         ];
+        let cache_mb = config.thumbnail_cache_mb;
         let language = config.locale.index();
         let theme = config.theme.index();
         let background = config.window_background.index();
@@ -121,6 +126,7 @@ impl Settings {
             background,
             store,
             cache,
+            cache_mb,
             cache_usage: None,
             cache_error: false,
             cache_clearing: false,
@@ -240,6 +246,8 @@ impl Gallery {
             locale: Locale::from_index(self.settings.language),
             theme: Theme::from_index(self.settings.theme),
             window_background: self.settings.window_background(),
+            thumbnail_cache_mb: self.settings.cache_mb,
+            thumbnail_pregeneration: self.settings.toggles[5],
         }
     }
 
@@ -279,6 +287,8 @@ impl Gallery {
                 } else {
                     self.request_disk_sync(cx);
                 }
+
+                self.apply_thumbnail_settings(&before, cx);
             }
             Err(error) => {
                 self.settings.saved = false;
@@ -333,6 +343,8 @@ impl Gallery {
         self.settings.cache_clearing = true;
         self.settings.cache_generation += 1;
         self.settings.cache_message = None;
+        // Preparation would fill the cache again right away.
+        self.stop_thumbnail_preparation(cx);
         self.release_previews(cx);
         self.thumbnails.clear(cx);
 
@@ -351,8 +363,8 @@ impl Gallery {
                     Ok(report) => {
                         this.settings.cache_usage = Some(report.remaining);
                         this.settings.cache_error = false;
-                        this.settings.cache_limit_reached =
-                            report.remaining.bytes >= nexa_library::thumbnails::CACHE_MAX_BYTES;
+                        this.settings.cache_limit_reached = report.remaining.bytes
+                            >= this.settings.store.config().thumbnail_cache_bytes();
                         tracing::info!(
                             operation = "clear_cache",
                             removed = report.removed.entries,
@@ -410,7 +422,7 @@ impl Gallery {
                     Ok(usage) => {
                         this.settings.cache_usage = Some(usage);
                         this.settings.cache_error = false;
-                        let max = nexa_library::thumbnails::CACHE_MAX_BYTES;
+                        let max = this.settings.store.config().thumbnail_cache_bytes();
 
                         if usage.bytes >= max {
                             this.cache_limit_alert();
@@ -466,10 +478,16 @@ impl Gallery {
         self.settings.cache_limit_reached = true;
 
         if !self.settings.cache_alerted {
+            let limit = cards::cache_size_label(self.settings.store.config().thumbnail_cache_mb);
+            let message = nexa_util::i18n::text(
+                "Кэш миниатюр достиг {limit}. Старые миниатюры автоматически удаляются для освобождения места.",
+            )
+            .replace("{limit}", &limit);
+
             self.toasts.push_keyed(
                 "cache-limit",
                 super::toasts::ToastKind::Info,
-                nexa_util::i18n::text("Кэш миниатюр достиг 512 МБ. Старые миниатюры автоматически удаляются для освобождения места."),
+                message,
                 None,
                 Some(super::toasts::ToastAction::ManageCache),
                 false,
@@ -545,7 +563,9 @@ impl Gallery {
             config.sync_structure,
             config.auto_scan,
             config.auto_update_check,
+            config.thumbnail_pregeneration,
         ];
+        self.settings.cache_mb = config.thumbnail_cache_mb;
         let values = [
             config.character_separator.clone(),
             config.video_subfolder.clone(),
@@ -670,6 +690,7 @@ impl Gallery {
                 self.settings.message = None;
                 self.reload_catalog(cx);
                 self.request_disk_sync(cx);
+                self.restart_thumbnail_preparation(cx);
             }
             Err(error) => {
                 self.settings.scan = ScanStatus {

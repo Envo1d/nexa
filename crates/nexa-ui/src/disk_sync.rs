@@ -87,6 +87,8 @@ impl Gallery {
                                 "Disk synchronization completed"
                             );
                             this.reload_catalog(cx);
+                            // Moved files have new cache entries to prepare.
+                            this.restart_thumbnail_preparation(cx);
                         }
                     }
                     Err(error) => {

@@ -39,6 +39,7 @@ mod media_image;
 mod metadata_options;
 mod modal_backdrop;
 mod motion;
+mod preparation;
 mod reported_input;
 mod search_suggestions;
 mod selection;
@@ -46,6 +47,7 @@ mod settings;
 mod shell;
 mod sort_select;
 mod stage;
+mod startup;
 mod taxonomy;
 mod toasts;
 mod toolbar;
@@ -56,6 +58,7 @@ pub mod window_state;
 pub use assets::Assets;
 pub(crate) use assets::app_icon;
 pub use settings::run_update_window;
+pub use startup::CatalogSource;
 
 /// Gives the native window the application icon of the selected theme: the
 /// light icon on light themes, the dark one otherwise.
@@ -184,6 +187,8 @@ pub struct Gallery {
     collection_width: f32,
     previews: HashMap<usize, Arc<RenderImage>>,
     thumbnails: nexa_library::thumbnails::Thumbnails,
+    startup: startup::Startup,
+    preparation: preparation::Preparation,
     disk_sync_running: bool,
     disk_sync_pending: bool,
     disk_sync_allowed: Arc<AtomicBool>,
@@ -242,7 +247,7 @@ impl Gallery {
         app_version: &'static str,
         _mode: nexa_platform::config::Mode,
         store: nexa_platform::config::Store,
-        catalog_seed: Option<nexa_catalog::catalog_db::Snapshot>,
+        source: CatalogSource,
     ) -> Self {
         let ffmpeg = ffmpeg::State::new(&store);
         if store.persistent() {
@@ -314,6 +319,14 @@ impl Gallery {
                 true
             }
         });
+        let (catalog_seed, startup) = match source {
+            CatalogSource::Demo => (None, startup::Startup::default()),
+            CatalogSource::Opening(catalog) => (
+                // Empty until the loader thread sends the records.
+                Some(nexa_catalog::catalog_db::Snapshot::empty(None)),
+                startup::Startup::opening(catalog),
+            ),
+        };
         let demo_catalog = catalog_seed.is_none();
         let native_catalog = !demo_catalog;
         let initial_config = store.config().clone();
@@ -403,13 +416,6 @@ impl Gallery {
         };
         if demo_catalog {
             tracing::info!(records = entries.len(), "Demo gallery initialized");
-        } else {
-            tracing::info!(
-                library = entries.len(),
-                library_total,
-                incoming = incoming_entries.len(),
-                "Catalog initialized"
-            );
         }
 
         let tag_counts = library_tags.clone();
@@ -422,8 +428,10 @@ impl Gallery {
         let cache = Arc::new(nexa_media::preview_cache::PreviewCache::new(
             store.paths().cache.clone(),
         ));
-        let (thumbnails, thumbnail_events) =
-            nexa_library::thumbnails::Thumbnails::new(cache.clone());
+        let (thumbnails, thumbnail_events) = nexa_library::thumbnails::Thumbnails::new(
+            cache.clone(),
+            initial_config.thumbnail_cache_bytes(),
+        );
         let thumbnail_gallery = cx.weak_entity();
 
         cx.spawn(async move |_this, cx| {
@@ -500,6 +508,8 @@ impl Gallery {
             collection_width: 0.0,
             previews: HashMap::new(),
             thumbnails,
+            startup,
+            preparation: Default::default(),
             disk_sync_running: false,
             disk_sync_pending: false,
             disk_sync_allowed: Arc::new(AtomicBool::new(false)),
@@ -549,10 +559,14 @@ impl Gallery {
         // GPUI puts the frame back into the Windows theme when that changes.
         cx.observe_window_appearance(window, |_, window, _| window_material::sync_frame(window))
             .detach();
-        gallery.refresh_health_count(cx);
-        gallery.refresh_large_files(cx);
-        gallery.recover_compression(cx);
-        gallery.describe_ffmpeg(cx);
+
+        // A catalog that is still opening starts these in `start`.
+        if demo_catalog {
+            gallery.refresh_health_count(cx);
+            gallery.refresh_large_files(cx);
+            gallery.recover_compression(cx);
+            gallery.describe_ffmpeg(cx);
+        }
 
         gallery
     }
@@ -719,6 +733,8 @@ impl Gallery {
 
     /// Extracts the thumbnails of these visible positions before queued ones.
     fn prioritize_thumbnails(&mut self, shown: std::ops::Range<usize>) {
+        self.startup.shown = shown.clone();
+
         let paths = shown
             .filter_map(|position| self.visible.get(position))
             .filter_map(|&index| self.entries.get(index))
@@ -831,6 +847,11 @@ impl Render for Gallery {
         self.schedule_toasts(cx);
         self.sync_search_placeholder(window, cx);
         self.follow_popovers(window);
+
+        if self.startup.opening {
+            return self.opening_screen(window, cx);
+        }
+
         let closing = self.closing_layer(window, cx);
         let now = std::time::Instant::now();
         self.drawer_transition.retarget(

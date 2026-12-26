@@ -161,6 +161,7 @@ impl Gallery {
             || self.settings_open
             || self.duplicates_open
             || self.large_files_open
+            || self.startup.opening
             || self.first_run());
         let sidebar = super::layout::sidebar_width(f32::from(window.viewport_size().width));
 

@@ -137,6 +137,27 @@ pub struct Config {
     pub locale: Locale,
     pub theme: Theme,
     pub window_background: WindowBackground,
+    /// Limit of the thumbnail cache, in mebibytes.
+    ///
+    /// This and the next field are written only when they differ from the
+    /// defaults: earlier versions reject unknown fields, so an untouched
+    /// installation can still be downgraded without losing its settings.
+    #[serde(skip_serializing_if = "is_default_cache_mb")]
+    pub thumbnail_cache_mb: u64,
+    /// Whether thumbnails are prepared in the background.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub thumbnail_pregeneration: bool,
+}
+
+/// The cache limit of a configuration that does not name one.
+pub const DEFAULT_THUMBNAIL_CACHE_MB: u64 = 512;
+/// Limits offered in Settings, in mebibytes.
+pub const THUMBNAIL_CACHE_CHOICES_MB: [u64; 6] = [256, 512, 1024, 2048, 5120, 10_240];
+/// Hand-edited values outside this range are replaced by the default.
+const THUMBNAIL_CACHE_LIMIT_MB: std::ops::RangeInclusive<u64> = 64..=102_400;
+
+fn is_default_cache_mb(value: &u64) -> bool {
+    *value == DEFAULT_THUMBNAIL_CACHE_MB
 }
 
 impl Default for Config {
@@ -155,11 +176,17 @@ impl Default for Config {
             locale: Locale::default(),
             theme: Theme::default(),
             window_background: WindowBackground::default(),
+            thumbnail_cache_mb: DEFAULT_THUMBNAIL_CACHE_MB,
+            thumbnail_pregeneration: false,
         }
     }
 }
 
 impl Config {
+    pub fn thumbnail_cache_bytes(&self) -> u64 {
+        self.thumbnail_cache_mb * 1024 * 1024
+    }
+
     pub fn same_disk_structure(&self, other: &Self) -> bool {
         self.sync_structure == other.sync_structure
             && self.library_path == other.library_path
@@ -741,7 +768,15 @@ impl Store {
             tracing::debug!("Retired folder monitoring preference ignored");
         }
 
-        serde_json::from_value(value).map_err(|error| format!("Invalid configuration: {error}"))
+        let mut config: Config = serde_json::from_value(value)
+            .map_err(|error| format!("Invalid configuration: {error}"))?;
+
+        if !THUMBNAIL_CACHE_LIMIT_MB.contains(&config.thumbnail_cache_mb) {
+            tracing::warn!("Invalid thumbnail cache limit ignored; default used");
+            config.thumbnail_cache_mb = DEFAULT_THUMBNAIL_CACHE_MB;
+        }
+
+        Ok(config)
     }
 
     fn write(paths: &Paths, config: &Config, replace: bool) -> ConfigResult<()> {
@@ -969,10 +1004,10 @@ mod tests {
     use directories::ProjectDirs;
 
     use super::{
-        Config, FfmpegPrefs, LargeFilePrefs, Locale, Mode, PROJECT_APPLICATION,
-        PROJECT_ORGANIZATION, PROJECT_QUALIFIER, Paths, PlayerPrefs, Store, SubtitleBackdrop,
-        SubtitleLook, SubtitlePosition, SubtitleSize, Theme, TrackMemory, ViewCamera, ViewChoice,
-        ViewKind, WindowBackground,
+        Config, DEFAULT_THUMBNAIL_CACHE_MB, FfmpegPrefs, LargeFilePrefs, Locale, Mode,
+        PROJECT_APPLICATION, PROJECT_ORGANIZATION, PROJECT_QUALIFIER, Paths, PlayerPrefs, Store,
+        SubtitleBackdrop, SubtitleLook, SubtitlePosition, SubtitleSize, Theme, TrackMemory,
+        ViewCamera, ViewChoice, ViewKind, WindowBackground,
     };
 
     fn paths(directory: &std::path::Path) -> Paths {
@@ -1179,6 +1214,36 @@ mod tests {
             .unwrap();
 
         assert!(Store::load_at(paths).ffmpeg_prefs().offered);
+    }
+
+    #[test]
+    fn thumbnail_preferences_are_written_only_when_changed() {
+        let defaults = serde_json::to_value(Config::default()).unwrap();
+        assert!(defaults.get("thumbnailCacheMb").is_none());
+        assert!(defaults.get("thumbnailPregeneration").is_none());
+
+        let changed = Config {
+            thumbnail_cache_mb: 2048,
+            thumbnail_pregeneration: true,
+            ..Config::default()
+        };
+        let json = serde_json::to_value(&changed).unwrap();
+
+        assert_eq!(json["thumbnailCacheMb"], 2048);
+        assert_eq!(json["thumbnailPregeneration"], true);
+        assert_eq!(serde_json::from_value::<Config>(json).unwrap(), changed);
+    }
+
+    #[test]
+    fn an_out_of_range_cache_limit_falls_back_to_the_default() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        std::fs::write(&path, br#"{"thumbnailCacheMb":1,"autoScan":true}"#).unwrap();
+
+        let config = Store::read(&path).unwrap();
+
+        assert_eq!(config.thumbnail_cache_mb, DEFAULT_THUMBNAIL_CACHE_MB);
+        assert!(config.auto_scan);
     }
 
     #[test]

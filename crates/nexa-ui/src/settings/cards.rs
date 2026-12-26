@@ -6,6 +6,17 @@ use super::{ACCENT, Gallery, LINE, MUTED, SettingsAction, THEMES, icon, motion, 
 use crate::controls;
 use nexa_platform::config::WindowBackground;
 
+/// A cache limit in the unit that reads best.
+pub(crate) fn cache_size_label(megabytes: u64) -> String {
+    let (template, value) = if megabytes >= 1024 && megabytes.is_multiple_of(1024) {
+        ("{value} ГБ", megabytes / 1024)
+    } else {
+        ("{value} МБ", megabytes)
+    };
+
+    nexa_util::i18n::text(template).replace("{value}", &value.to_string())
+}
+
 fn scan_summary(status: &nexa_library::indexing::ScanStatus) -> String {
     if status.message.is_empty() {
         nexa_util::i18n::text("В этом сеансе сканирование не выполнялось").to_owned()
@@ -277,8 +288,39 @@ impl Gallery {
             .child(last_scan)
     }
 
+    /// Choice of the thumbnail cache limit, part of the settings draft.
+    fn settings_cache_limit_row(&self, locked: bool, cx: &mut Context<Self>) -> Div {
+        let choices = nexa_platform::config::THUMBNAIL_CACHE_CHOICES_MB
+            .into_iter()
+            .map(|choice| {
+                controls::chip(
+                    ("settings-cache-limit", choice as usize),
+                    self.settings.cache_mb == choice,
+                )
+                .when(locked, |view| view.opacity(0.35).cursor_default())
+                .child(cache_size_label(choice))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if this.dialog_open {
+                        return;
+                    }
+                    this.settings.cache_mb = choice;
+                    cx.notify();
+                }))
+            });
+
+        row(false)
+            .flex_col()
+            .items_start()
+            .gap(px(10.0))
+            .child(label("cacheLimitTitle", "cacheLimit"))
+            .child(div().flex().flex_wrap().gap(px(6.0)).children(choices))
+    }
+
     pub(super) fn settings_cache_card(&self, locked: bool, cx: &mut Context<Self>) -> Div {
-        let max = nexa_library::thumbnails::CACHE_MAX_BYTES;
+        // Usage is compared with the saved limit, the one in effect.
+        let config = self.settings.store.config();
+        let max = config.thumbnail_cache_bytes();
+        let limit = cache_size_label(config.thumbnail_cache_mb);
         // A demo session never shows cache usage.
         let usage = self.settings.cache_usage.filter(|_| !self.demo_session());
         let usage_label = usage.map_or_else(
@@ -286,19 +328,21 @@ impl Gallery {
                 if self.demo_session() {
                     text("desktopOnlyCache").to_owned()
                 } else {
-                    nexa_util::i18n::text("Недоступно / 512 МБ").to_owned()
+                    nexa_util::i18n::text("Недоступно / {limit}").replace("{limit}", &limit)
                 }
             },
             |usage| {
                 let value = format!("{:.2}", usage.bytes as f64 / 1_048_576.0);
                 let value = value.trim_end_matches('0').trim_end_matches('.');
-                nexa_util::i18n::text("{value} / 512 МБ").replace("{value}", value)
+                nexa_util::i18n::text("{value} МБ / {limit}")
+                    .replace("{value}", value)
+                    .replace("{limit}", &limit)
             },
         );
         let hint = if self.settings.cache_error {
             "cacheUsageUnavailable"
         } else {
-            "cacheLimit"
+            ""
         };
         let fraction = usage
             .map(|usage| (usage.bytes as f32 / max as f32).clamp(0.0, 1.0))
@@ -335,6 +379,15 @@ impl Gallery {
                     )
                     .child(track(fraction, fill)),
             )
+            .child(self.settings_cache_limit_row(locked, cx))
+            .child(self.settings_toggle(
+                5,
+                "thumbnailPregeneration",
+                "thumbnailPregenerationDescription",
+                false,
+                locked,
+                cx,
+            ))
             .child(self.settings_action_row(
                 "clearCache",
                 text("clearDescription"),

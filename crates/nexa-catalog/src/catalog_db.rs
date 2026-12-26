@@ -353,6 +353,74 @@ fn whole_pages(target: usize) -> usize {
     target.max(1).div_ceil(PAGE_SIZE).saturating_mul(PAGE_SIZE)
 }
 
+/// A file of the catalog and the revision the last scan recorded for it.
+#[derive(Clone, Debug)]
+pub struct PreviewSource {
+    pub path: PathBuf,
+    pub revision: String,
+}
+
+/// Files whose card thumbnails can be prepared ahead of time: the Library in
+/// its default order (newest first), then the Incoming queue.
+pub fn preview_sources(paths: &Paths, config: &Config) -> Result<Vec<PreviewSource>, String> {
+    let connection = open_read(paths)?;
+    let mut sources = Vec::new();
+
+    if let Some(root) = root_key(config.library_path.as_deref()) {
+        let staging_prefix = config.staging_path.as_deref().and_then(stage_prefix);
+        let base = Base::new(&root, staging_prefix.as_deref(), false);
+        let sql = format!(
+            "SELECT s.root_path,m.relative_path,m.file_revision{}{} ORDER BY {}",
+            MEDIA_FROM,
+            base.sql,
+            order_by(SortMode::Newest),
+        );
+        append_sources(&connection, &sql, &base.values, &mut sources)?;
+    }
+
+    let (eligible, values) = match root_key(config.staging_path.as_deref()) {
+        Some(root) => (STAGE_ELIGIBLE, vec![Value::Text(root)]),
+        None => (STAGE_NEEDS_DISTRIBUTION, Vec::new()),
+    };
+    let sql = format!(
+        "SELECT s.root_path,m.relative_path,m.file_revision{}{} ORDER BY {}",
+        STAGE_FROM,
+        eligible,
+        order_by(SortMode::Newest),
+    );
+    append_sources(&connection, &sql, &values, &mut sources)?;
+
+    Ok(sources)
+}
+
+fn append_sources(
+    connection: &Connection,
+    sql: &str,
+    values: &[Value],
+    sources: &mut Vec<PreviewSource>,
+) -> Result<(), String> {
+    let mut statement = connection.prepare(sql).map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map(params_from_iter(values.iter()), |row| {
+            let root: String = row.get(0)?;
+            let relative: String = row.get(1)?;
+
+            let revision: Option<String> = row.get(2)?;
+
+            Ok(PreviewSource {
+                path: Path::new(&root).join(relative),
+                revision: revision.unwrap_or_default(),
+            })
+        })
+        .map_err(|error| error.to_string())?;
+
+    for row in rows {
+        sources.push(row.map_err(|error| error.to_string())?);
+    }
+
+    Ok(())
+}
+
 fn browse_with(
     connection: &Connection,
     config: &Config,
@@ -1358,7 +1426,7 @@ mod tests {
                 "size_bytes INTEGER,width INTEGER,height INTEGER,file_modified_at INTEGER,",
                 "file_created_at INTEGER,favorite INTEGER,naming_order INTEGER,",
                 "library_assignment TEXT,availability TEXT,needs_distribution INTEGER,",
-                "updated_at INTEGER,stage_search_key TEXT);",
+                "updated_at INTEGER,stage_search_key TEXT,file_revision TEXT);",
                 "CREATE TABLE video_metadata(media_id INTEGER,title TEXT,duration_ms INTEGER,",
                 "fps_num INTEGER,fps_den INTEGER,codec TEXT,bitrate_bps INTEGER);",
                 "CREATE TABLE artists(id INTEGER PRIMARY KEY,name TEXT,name_key TEXT);",
@@ -1382,7 +1450,7 @@ mod tests {
                 .execute(
                     concat!(
                         "INSERT INTO media VALUES(?,1,1,?,?,?,'mp4',1024,1920,1080,?,",
-                        "1793900000000,0,3,'C:\\Library','present',0,0,NULL)",
+                        "1793900000000,0,3,'C:\\Library','present',0,0,NULL,NULL)",
                     ),
                     rusqlite::params![id, relative, relative, kind, date],
                 )
@@ -1448,6 +1516,40 @@ mod tests {
                 ("Other\\gamma.mp4", "video", Some(100), false),
                 ("Elsewhere\\delta.mp4", "video", Some(400), true),
             ],
+        );
+    }
+
+    #[test]
+    fn preview_sources_list_the_library_then_incoming_newest_first() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = directory.path().join("vault.db");
+        stage_fixture(&database);
+        let config = Config {
+            library_path: Some("C:/Library".into()),
+            staging_path: Some("C:/Stage".into()),
+            ..Default::default()
+        };
+        let paths = paths(database);
+
+        let names = super::preview_sources(&paths, &config)
+            .unwrap()
+            .iter()
+            .map(|source| {
+                source
+                    .path
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect::<Vec<_>>();
+        let library = super::browse(&paths, &config, &BrowseQuery::default(), 0, 100).unwrap();
+        let stage = super::stage_browse(&paths, &config, &StageQuery::default(), 0, 100).unwrap();
+
+        assert_eq!(names.len(), library.total + stage.total);
+        assert_eq!(
+            names[library.total..],
+            ["delta.mp4", "alpha.mp4", "beta.jpg", "gamma.mp4"]
         );
     }
 

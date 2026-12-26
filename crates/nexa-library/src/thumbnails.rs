@@ -10,9 +10,10 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     thread,
+    time::{Duration, Instant},
 };
 
 use gpui::{App, Context, RenderImage};
@@ -20,27 +21,59 @@ use gpui::{App, Context, RenderImage};
 use nexa_media::media_thumbnail::{ThumbnailError, get_thumbnail};
 use nexa_media::preview_cache::{PreviewCache, PreviewOrigin};
 
-pub const CACHE_MAX_BYTES: u64 = 512 * 1024 * 1024;
+pub mod pregeneration;
 
 /// Set when budget maintenance finds the cache full (`cache-limit-reached`).
-pub static LIMIT_REACHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub static LIMIT_REACHED: AtomicBool = AtomicBool::new(false);
 pub(crate) const PREVIEW_EDGE: u32 = 512;
 
 const MAX_IN_MEMORY: usize = 256;
 const MAX_WORKERS: usize = 4;
 const PRUNE_INTERVAL: u64 = 64;
 
+/// How one card thumbnail was obtained.
+#[derive(Clone, Copy, Debug)]
+pub struct Timing {
+    elapsed: Duration,
+    generated: bool,
+}
+
 pub enum Event {
     Ready {
         path: PathBuf,
         image: Arc<RenderImage>,
         generation: u64,
+        timing: Timing,
     },
     Failed {
         path: PathBuf,
         reason: String,
         generation: u64,
     },
+}
+
+/// Totals of the thumbnails loaded since the workers were last idle, logged so
+/// that worker counts and disks can be compared.
+#[derive(Default)]
+struct Batch {
+    started: Option<Instant>,
+    cached: u32,
+    generated: u32,
+    failed: u32,
+    generation_total: Duration,
+    generation_max: Duration,
+}
+
+impl Batch {
+    fn record(&mut self, timing: Timing) {
+        if timing.generated {
+            self.generated += 1;
+            self.generation_total += timing.elapsed;
+            self.generation_max = self.generation_max.max(timing.elapsed);
+        } else {
+            self.cached += 1;
+        }
+    }
 }
 
 pub struct Thumbnails {
@@ -61,11 +94,16 @@ pub struct Thumbnails {
     running: usize,
     workers: usize,
     generated: Arc<AtomicU64>,
+    /// Limit of the disk cache.
+    max_bytes: Arc<AtomicU64>,
+    /// Set while a card is being loaded; background preparation waits for it.
+    busy: Arc<AtomicBool>,
+    batch: Batch,
     sender: async_channel::Sender<Event>,
 }
 
 impl Thumbnails {
-    pub fn new(cache: Arc<PreviewCache>) -> (Self, async_channel::Receiver<Event>) {
+    pub fn new(cache: Arc<PreviewCache>, max_bytes: u64) -> (Self, async_channel::Receiver<Event>) {
         let (sender, receiver) = async_channel::unbounded();
 
         (
@@ -79,14 +117,24 @@ impl Thumbnails {
                 stale: HashSet::new(),
                 generation: 0,
                 running: 0,
-                workers: thread::available_parallelism()
-                    .map_or(1, usize::from)
-                    .min(MAX_WORKERS),
+                workers: worker_count(),
                 generated: Arc::new(AtomicU64::new(0)),
+                max_bytes: Arc::new(AtomicU64::new(max_bytes)),
+                busy: Arc::new(AtomicBool::new(false)),
+                batch: Batch::default(),
                 sender,
             },
             receiver,
         )
+    }
+
+    pub fn set_max_bytes(&self, max_bytes: u64) {
+        self.max_bytes.store(max_bytes, Ordering::Relaxed);
+    }
+
+    /// Whether a card thumbnail is being loaded, readable from other threads.
+    pub fn busy_flag(&self) -> Arc<AtomicBool> {
+        self.busy.clone()
     }
 
     pub fn image(&self, path: &Path) -> Option<Arc<RenderImage>> {
@@ -95,6 +143,13 @@ impl Thumbnails {
 
     pub fn failed(&self, path: &Path) -> bool {
         self.failed.contains(path)
+    }
+
+    /// Whether each of these cards has its picture or has given up on it.
+    pub fn settled<'a>(&self, paths: impl IntoIterator<Item = &'a Path>) -> bool {
+        paths
+            .into_iter()
+            .all(|path| self.images.contains_key(path) || self.failed.contains(path))
     }
 
     pub fn request(&mut self, path: PathBuf) {
@@ -157,20 +212,24 @@ impl Thumbnails {
 
             self.pending.insert(path.clone());
             self.running += 1;
+            self.batch.started.get_or_insert_with(Instant::now);
             let generation = self.generation;
 
             let cache = self.cache.clone();
             let generated = self.generated.clone();
+            let max_bytes = self.max_bytes.clone();
             let sender = self.sender.clone();
             let job_path = path.clone();
             let spawned = thread::Builder::new()
                 .name("nexa-card-thumbnail".into())
                 .spawn(move || {
-                    let event = match generate(&cache, &generated, &job_path) {
-                        Ok(image) => Event::Ready {
+                    let max_bytes = max_bytes.load(Ordering::Relaxed);
+                    let event = match generate(&cache, &generated, max_bytes, &job_path) {
+                        Ok((image, timing)) => Event::Ready {
                             path: job_path,
                             image,
                             generation,
+                            timing,
                         },
                         Err(reason) => Event::Failed {
                             path: job_path,
@@ -189,6 +248,37 @@ impl Thumbnails {
                 tracing::warn!(reason = %error, "Card thumbnail worker could not start");
             }
         }
+
+        self.busy.store(self.running > 0, Ordering::Release);
+    }
+
+    /// Logs the totals once no card is left to load.
+    fn report_batch(&mut self) {
+        if self.running > 0 || !self.queue.is_empty() {
+            return;
+        }
+
+        let batch = std::mem::take(&mut self.batch);
+        let Some(started) = batch.started else {
+            return;
+        };
+
+        let generation_average = batch
+            .generation_total
+            .checked_div(batch.generated)
+            .unwrap_or_default();
+
+        tracing::info!(
+            operation = "thumbnail_batch",
+            workers = self.workers,
+            generated = batch.generated,
+            cached = batch.cached,
+            failed = batch.failed,
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            generation_average_ms = generation_average.as_millis() as u64,
+            generation_max_ms = batch.generation_max.as_millis() as u64,
+            "Card thumbnails loaded"
+        );
     }
 
     pub fn apply<V: 'static>(
@@ -201,15 +291,18 @@ impl Thumbnails {
                 path,
                 image,
                 generation,
+                timing,
             } => {
                 self.pending.remove(&path);
                 self.running = self.running.saturating_sub(1);
+                self.batch.record(timing);
 
                 if generation != self.generation {
                     // The file at this path may have been replaced while the
                     // job ran; the next request extracts it again.
                     cx.drop_image(image, None);
                     self.pump();
+                    self.report_batch();
                     cx.notify();
                     return None;
                 }
@@ -233,9 +326,12 @@ impl Thumbnails {
                 tracing::debug!(
                     path = %path.display(),
                     in_memory = self.images.len(),
+                    elapsed_ms = timing.elapsed.as_millis() as u64,
+                    generated = timing.generated,
                     "Card thumbnail ready"
                 );
                 self.pump();
+                self.report_batch();
                 cx.notify();
                 None
             }
@@ -246,9 +342,11 @@ impl Thumbnails {
             } => {
                 self.pending.remove(&path);
                 self.running = self.running.saturating_sub(1);
+                self.batch.failed += 1;
 
                 if generation != self.generation {
                     self.pump();
+                    self.report_batch();
                     cx.notify();
                     return None;
                 }
@@ -260,6 +358,7 @@ impl Thumbnails {
                     "Card thumbnail unavailable"
                 );
                 self.pump();
+                self.report_batch();
                 cx.notify();
                 Some((path, reason))
             }
@@ -294,6 +393,23 @@ impl Thumbnails {
     }
 }
 
+/// One extraction per core up to four; more would mostly make a hard drive seek.
+fn worker_count() -> usize {
+    let cores = thread::available_parallelism().map_or(1, usize::from);
+    let workers = cores.min(MAX_WORKERS);
+
+    // Debug builds can compare worker counts on the same files.
+    #[cfg(debug_assertions)]
+    if let Some(chosen) = std::env::var("NEXA_THUMBNAIL_WORKERS")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+    {
+        return chosen.clamp(1, MAX_WORKERS);
+    }
+
+    workers
+}
+
 fn move_to_back(order: &mut VecDeque<PathBuf>, path: &Path) {
     let position = order.iter().position(|cached| cached == path);
 
@@ -305,21 +421,28 @@ fn move_to_back(order: &mut VecDeque<PathBuf>, path: &Path) {
 fn generate(
     cache: &PreviewCache,
     generated: &AtomicU64,
+    max_bytes: u64,
     path: &Path,
-) -> Result<Arc<RenderImage>, String> {
-    generate_with(cache, generated, path, get_thumbnail)
+) -> Result<(Arc<RenderImage>, Timing), String> {
+    generate_with(cache, generated, max_bytes, path, get_thumbnail)
 }
 
 /// `generate` with an explicit thumbnail provider (the Windows Shell in the app).
 fn generate_with(
     cache: &PreviewCache,
     generated: &AtomicU64,
+    max_bytes: u64,
     path: &Path,
     provider: impl FnOnce(&Path, u32) -> Result<image::RgbImage, ThumbnailError>,
-) -> Result<Arc<RenderImage>, String> {
+) -> Result<(Arc<RenderImage>, Timing), String> {
+    let started = Instant::now();
     let preview = cache
         .load_with(path, PREVIEW_EDGE, provider)
         .map_err(|error| describe(&error))?;
+    let timing = Timing {
+        elapsed: started.elapsed(),
+        generated: preview.origin == PreviewOrigin::Generated,
+    };
 
     if let Some(error) = preview.persistence_error {
         tracing::warn!(
@@ -333,32 +456,7 @@ fn generate_with(
         let count = generated.fetch_add(1, Ordering::Relaxed) + 1;
 
         if count.is_multiple_of(PRUNE_INTERVAL) {
-            match cache.prune(CACHE_MAX_BYTES) {
-                Ok(report) => {
-                    tracing::info!(
-                        operation = "preview_cache_prune",
-                        removed = report.removed.entries,
-                        remaining_bytes = report.remaining.bytes,
-                        max_bytes = CACHE_MAX_BYTES,
-                        "Preview cache budget enforced"
-                    );
-
-                    let bytes = report.remaining.bytes.saturating_add(report.removed.bytes);
-
-                    if bytes >= CACHE_MAX_BYTES {
-                        tracing::info!(
-                            bytes,
-                            max_bytes = CACHE_MAX_BYTES,
-                            "Preview cache budget reached"
-                        );
-                        LIMIT_REACHED.store(true, Ordering::Relaxed);
-                    }
-                }
-                Err(error) => tracing::warn!(
-                    reason = %error,
-                    "Preview cache budget maintenance unavailable"
-                ),
-            }
+            enforce_budget(cache, max_bytes);
         }
     }
 
@@ -369,7 +467,38 @@ fn generate_with(
         pixel.0.swap(0, 2);
     }
 
-    Ok(Arc::new(RenderImage::new(vec![image::Frame::new(image)])))
+    let image = Arc::new(RenderImage::new(vec![image::Frame::new(image)]));
+
+    Ok((image, timing))
+}
+
+/// Removes the oldest entries until the cache is within `max_bytes`.
+pub fn enforce_budget(cache: &PreviewCache, max_bytes: u64) {
+    let report = match cache.prune(max_bytes) {
+        Ok(report) => report,
+        Err(error) => {
+            tracing::warn!(
+                reason = %error,
+                "Preview cache budget maintenance unavailable"
+            );
+            return;
+        }
+    };
+
+    tracing::info!(
+        operation = "preview_cache_prune",
+        removed = report.removed.entries,
+        remaining_bytes = report.remaining.bytes,
+        max_bytes,
+        "Preview cache budget enforced"
+    );
+
+    let bytes = report.remaining.bytes.saturating_add(report.removed.bytes);
+
+    if bytes >= max_bytes {
+        tracing::info!(bytes, max_bytes, "Preview cache budget reached");
+        LIMIT_REACHED.store(true, Ordering::Relaxed);
+    }
 }
 
 fn describe(error: &nexa_media::preview_cache::CacheError) -> String {
@@ -389,16 +518,23 @@ fn describe(error: &nexa_media::preview_cache::CacheError) -> String {
 mod tests {
     use super::*;
 
-    #[test]
-    fn cache_budget_is_five_hundred_twelve_mebibytes() {
-        assert_eq!(CACHE_MAX_BYTES, 536_870_912);
+    const BUDGET: u64 = 512 * 1024 * 1024;
+
+    fn thumbnails(cache: Arc<PreviewCache>) -> Thumbnails {
+        Thumbnails::new(cache, BUDGET).0
+    }
+
+    fn picture() -> Arc<RenderImage> {
+        let frame = image::Frame::new(image::RgbaImage::new(1, 1));
+
+        Arc::new(RenderImage::new(vec![frame]))
     }
 
     #[test]
     fn visible_requests_move_ahead_of_scrolled_past_ones() {
         let temporary = tempfile::tempdir().unwrap();
         let cache = Arc::new(PreviewCache::new(temporary.path().join("cache")));
-        let (mut thumbnails, _events) = Thumbnails::new(cache);
+        let mut thumbnails = thumbnails(cache);
         thumbnails.queue = ["a", "b", "c", "d"].map(PathBuf::from).into();
 
         thumbnails.prioritize([Path::new("c"), Path::new("missing"), Path::new("d")]);
@@ -410,18 +546,30 @@ mod tests {
     fn shown_images_are_evicted_last() {
         let temporary = tempfile::tempdir().unwrap();
         let cache = Arc::new(PreviewCache::new(temporary.path().join("cache")));
-        let (mut thumbnails, _events) = Thumbnails::new(cache);
+        let mut thumbnails = thumbnails(cache);
 
         for name in ["a", "b", "c"] {
-            let frame = image::Frame::new(image::RgbaImage::new(1, 1));
-            let image = Arc::new(RenderImage::new(vec![frame]));
-            thumbnails.images.insert(PathBuf::from(name), image);
+            thumbnails.images.insert(PathBuf::from(name), picture());
             thumbnails.order.push_back(PathBuf::from(name));
         }
 
         thumbnails.prioritize([Path::new("a"), Path::new("missing")]);
 
         assert_eq!(thumbnails.order, ["b", "c", "a"].map(PathBuf::from));
+    }
+
+    #[test]
+    fn cards_are_settled_once_each_has_a_picture_or_a_failure() {
+        let temporary = tempfile::tempdir().unwrap();
+        let cache = Arc::new(PreviewCache::new(temporary.path().join("cache")));
+        let mut thumbnails = thumbnails(cache);
+        let shown = [Path::new("a"), Path::new("b")];
+
+        assert!(!thumbnails.settled(shown));
+        thumbnails.images.insert(PathBuf::from("a"), picture());
+        assert!(!thumbnails.settled(shown));
+        thumbnails.failed.insert(PathBuf::from("b"));
+        assert!(thumbnails.settled(shown));
     }
 
     /// Deterministic provider: the cache and card pipeline without Shell.
@@ -441,12 +589,16 @@ mod tests {
         let cache = PreviewCache::new(temporary.path().join("cache"));
         let generated = AtomicU64::new(0);
 
-        let first = generate_with(&cache, &generated, &source, solid).unwrap();
-        let second = generate_with(&cache, &generated, &source, |_: &Path, _| {
-            panic!("a persisted thumbnail must not be generated again")
-        })
-        .unwrap();
+        let (first, first_timing) =
+            generate_with(&cache, &generated, BUDGET, &source, solid).unwrap();
+        let (second, second_timing) =
+            generate_with(&cache, &generated, BUDGET, &source, |_: &Path, _| {
+                panic!("a persisted thumbnail must not be generated again")
+            })
+            .unwrap();
 
+        assert!(first_timing.generated);
+        assert!(!second_timing.generated);
         assert_eq!(cache.usage().unwrap().entries, 1);
         assert_eq!(generated.load(Ordering::Relaxed), 1);
         assert_eq!(first.size(0), second.size(0));
@@ -463,7 +615,7 @@ mod tests {
         let cache = PreviewCache::new(temporary.path().join("cache"));
         let generated = AtomicU64::new(0);
 
-        let error = generate_with(&cache, &generated, &source, |_: &Path, _| {
+        let error = generate_with(&cache, &generated, BUDGET, &source, |_: &Path, _| {
             Err(ThumbnailError::InvalidBitmap)
         })
         .unwrap_err();
@@ -486,7 +638,7 @@ mod tests {
         let cache = PreviewCache::new(temporary.path().join("cache"));
         let generated = AtomicU64::new(0);
 
-        generate(&cache, &generated, &source).unwrap();
+        generate(&cache, &generated, BUDGET, &source).unwrap();
 
         assert_eq!(cache.usage().unwrap().entries, 1);
     }

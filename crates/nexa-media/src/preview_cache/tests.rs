@@ -453,3 +453,34 @@ fn shell_thumbnail_round_trips_through_public_cache_api() {
     assert_eq!(first.image, second.image);
     assert_eq!(fs::read(source).unwrap(), bytes);
 }
+
+#[test]
+fn an_entry_is_reported_for_the_current_revision_only() {
+    let (_temporary, source, cache) = fixture();
+    assert_eq!(cache.entry(&source, 32).unwrap().bytes, None);
+
+    cache.load_with(&source, 32, pixels).unwrap();
+    let stored = cache.entry(&source, 32).unwrap();
+    let (names, usage) = cache.contents().unwrap();
+    assert_eq!(stored.bytes, Some(usage.bytes));
+    assert!(names.contains(&stored.name));
+
+    fs::write(&source, b"another revision").unwrap();
+    assert_eq!(cache.entry(&source, 32).unwrap().bytes, None);
+}
+
+#[test]
+fn clearing_the_cache_forgets_the_preparation_notes() {
+    let (_temporary, _source, cache) = fixture();
+    let (generation, notes) = cache.read_notes().unwrap();
+    assert_eq!(notes, None);
+
+    cache.write_notes(generation, "kept").unwrap();
+    assert_eq!(cache.read_notes().unwrap().1.as_deref(), Some("kept"));
+    assert_eq!(cache.usage().unwrap().entries, 0);
+
+    cache.clear().unwrap();
+    // A preparation that was still running cannot bring them back.
+    cache.write_notes(generation, "stale").unwrap();
+    assert_eq!(cache.read_notes().unwrap().1, None);
+}

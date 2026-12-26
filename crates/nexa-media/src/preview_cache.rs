@@ -3,10 +3,14 @@
 //! Construct with the isolated AppPaths.cache_path; construction performs no IO.
 
 use std::{
+    collections::HashSet,
     fs::{self, File},
     io::{BufReader, Write},
     path::{Path, PathBuf},
-    sync::{Mutex, MutexGuard},
+    sync::{
+        Mutex, MutexGuard,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -16,6 +20,8 @@ use sha2::{Digest, Sha256};
 use crate::media_thumbnail::{MAX_THUMBNAIL_EDGE, ThumbnailError, get_thumbnail};
 
 const MAX_ENCODED_BYTES: u64 = 32 * 1024 * 1024;
+/// Not an entry name, so usage and eviction ignore it.
+const NOTES_FILE: &str = "preparation.notes";
 
 #[derive(Debug, thiserror::Error)]
 pub enum CacheError {
@@ -158,6 +164,15 @@ pub struct CacheUsage {
     pub bytes: u64,
 }
 
+/// Where the entry of one source revision is stored.
+#[derive(Debug)]
+pub struct CacheEntry {
+    /// File name inside the cache.
+    pub name: String,
+    /// `None` while nothing is stored.
+    pub bytes: Option<u64>,
+}
+
 #[derive(Debug, Default)]
 pub struct MaintenanceReport {
     pub removed: CacheUsage,
@@ -176,6 +191,8 @@ pub enum RemapOutcome {
 pub struct PreviewCache {
     root: PathBuf,
     operations: Mutex<()>,
+    /// Counts clears, so that notes taken before one are not written back.
+    clears: AtomicU64,
     generations: Mutex<std::collections::HashMap<String, std::sync::Weak<Mutex<()>>>>,
 }
 
@@ -184,6 +201,7 @@ impl PreviewCache {
         Self {
             root,
             operations: Mutex::new(()),
+            clears: AtomicU64::new(0),
             generations: Mutex::new(std::collections::HashMap::new()),
         }
     }
@@ -279,6 +297,75 @@ impl PreviewCache {
             origin: PreviewOrigin::Generated,
             persistence_error,
         })
+    }
+
+    /// The entry that belongs to the current revision of `path`, without
+    /// decoding it.
+    pub fn entry(&self, path: &Path, size: u32) -> Result<CacheEntry, CacheError> {
+        let key = CacheKey::from_source(path, size)?;
+
+        let bytes = match fs::symlink_metadata(self.root.join(&key.filename)) {
+            Ok(metadata) => metadata.file_type().is_file().then_some(metadata.len()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error.into()),
+        };
+
+        Ok(CacheEntry {
+            name: key.filename,
+            bytes,
+        })
+    }
+
+    /// Names of the stored entries and their total size.
+    pub fn contents(&self) -> Result<(HashSet<String>, CacheUsage), CacheError> {
+        let _lock = self.lock()?;
+
+        let mut names = HashSet::new();
+        let mut usage = CacheUsage::default();
+
+        for (path, bytes, _) in self.inventory()? {
+            usage.entries += 1;
+            usage.bytes = usage.bytes.saturating_add(bytes);
+
+            if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
+                names.insert(name.to_owned());
+            }
+        }
+
+        Ok((names, usage))
+    }
+
+    /// The notes of thumbnail preparation, stored beside the entries until the
+    /// cache is cleared. The number identifies the cache they describe.
+    pub fn read_notes(&self) -> Result<(u64, Option<String>), CacheError> {
+        let _lock = self.lock()?;
+        let generation = self.clears.load(Ordering::Acquire);
+
+        match fs::read_to_string(self.root.join(NOTES_FILE)) {
+            Ok(notes) => Ok((generation, Some(notes))),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok((generation, None)),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Replaces the notes, unless the cache was cleared since they were read.
+    pub fn write_notes(&self, generation: u64, notes: &str) -> Result<(), CacheError> {
+        let _lock = self.lock()?;
+
+        if self.clears.load(Ordering::Acquire) != generation {
+            return Ok(());
+        }
+
+        fs::create_dir_all(&self.root)?;
+
+        let mut temporary = tempfile::NamedTempFile::new_in(&self.root)?;
+        temporary.write_all(notes.as_bytes())?;
+        temporary.flush()?;
+        temporary
+            .persist(self.root.join(NOTES_FILE))
+            .map_err(|error| CacheError::Io(error.error))?;
+
+        Ok(())
     }
 
     fn read(&self, key: &CacheKey) -> Result<Option<RgbImage>, CacheError> {
@@ -419,6 +506,17 @@ impl PreviewCache {
     }
 
     pub fn clear(&self) -> Result<MaintenanceReport, CacheError> {
+        {
+            let _lock = self.lock()?;
+            self.clears.fetch_add(1, Ordering::AcqRel);
+
+            match fs::remove_file(self.root.join(NOTES_FILE)) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(_) => tracing::warn!("Preparation notes could not be removed"),
+            }
+        }
+
         self.prune(0)
     }
 
