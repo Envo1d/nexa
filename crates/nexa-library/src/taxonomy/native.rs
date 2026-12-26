@@ -1,7 +1,6 @@
 //! Durable active-mode dictionary operations.
 //!
-//! Mirrors the reference taxonomy facade and editing transaction: reads list
-//! every dictionary entry with its linked-file count; renames use the shared
+//! Reads list every dictionary entry with its linked-file count; renames use the shared
 //! Unicode name key; character reassignment and deletion run inside a single
 //! immediate transaction and roll back as a whole. No original file is touched.
 

@@ -15,7 +15,7 @@ const RETENTION_DAYS: i64 = 14;
 const DATE_FORMAT: &str = "%Y-%m-%d";
 const EXTENSION: &str = "log";
 
-/// `None` keeps logs on stderr only, as the reference native demo does.
+/// `None` keeps logs on stderr only (`--demo`).
 pub fn init(mode: Mode, directory: Option<&Path>) {
     let prefix = match mode {
         Mode::Dev => "prototype",

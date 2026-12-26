@@ -1,4 +1,4 @@
-// Exact sizing rules from MediaCollection.vue at the reference 13px root size.
+// Collection sizing rules at the 13px root size.
 pub(super) const GAP: f32 = 12.0;
 pub(super) const LIST_ROW_HEIGHT: f32 = 56.0;
 pub(super) const COLLECTION_INSET: f32 = 16.0;

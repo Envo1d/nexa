@@ -11,8 +11,7 @@ use crate::config::Mode;
 
 const IDENTIFIER: &str = "com.envo1d.nexanew.gpui";
 
-/// Session-local mutex name; dev and production may run side by side, like
-/// the reference production host and its unregistered native demo.
+/// Session-local mutex name; dev and production may run side by side.
 pub(crate) fn mutex_name(mode: Mode) -> String {
     format!("Local\\{IDENTIFIER}.{}", mode.label())
 }

@@ -279,7 +279,7 @@ impl Gallery {
 
     pub(super) fn settings_cache_card(&self, locked: bool, cx: &mut Context<Self>) -> Div {
         let max = nexa_library::thumbnails::CACHE_MAX_BYTES;
-        // The previous version's `useCacheUsage` never reads the cache outside native data.
+        // A demo session never shows cache usage.
         let usage = self.settings.cache_usage.filter(|_| !self.demo_session());
         let usage_label = usage.map_or_else(
             || {
@@ -379,7 +379,7 @@ impl Gallery {
         .enumerate()
         {
             let busy = self.dialog_open || self.settings.workflow.catalog_busy;
-            // The previous version's `CatalogSettings` disables every action when `!native`.
+            // Every catalog action is disabled in a demo session.
             let disabled = busy || demo;
             content = content.child(
                 row(index == 2

@@ -1,4 +1,4 @@
-//! Toast notifications matching `ToastNotifications.vue` and `useToast.ts`.
+//! Toast notifications.
 //!
 //! The stack shows the indexing and disk-synchronization operation cards
 //! followed by queued result toasts (oldest first, at most five). Toasts
@@ -767,8 +767,8 @@ fn spinner(id: &'static str, color: Role) -> impl IntoElement {
         )
 }
 
-/// `.toast-operation progress`: determinate when `value` is known, otherwise
-/// the indeterminate WebView bar.
+/// Operation progress: determinate when `value` is known, otherwise an
+/// indeterminate bar.
 fn progress(id: &'static str, value: Option<f32>) -> Div {
     let track = div()
         .relative()

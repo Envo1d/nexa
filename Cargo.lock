@@ -3948,7 +3948,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "nexa"
-version = "3.16.3"
+version = "3.16.9"
 dependencies = [
  "gpui",
  "gpui-component",
@@ -3975,7 +3975,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-catalog"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "chrono",
  "image",
@@ -3991,7 +3991,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-ffmpeg"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "sha2",
  "tempfile",
@@ -4004,7 +4004,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-library"
-version = "3.6.0"
+version = "3.6.1"
 dependencies = [
  "async-channel",
  "gpui",
@@ -4025,7 +4025,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-media"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "avif-parse",
  "engine-core",
@@ -4045,7 +4045,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-platform"
-version = "3.10.0"
+version = "3.10.1"
 dependencies = [
  "chrono",
  "directories",
@@ -4101,7 +4101,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-updater"
-version = "3.3.0"
+version = "3.3.1"
 dependencies = [
  "base64",
  "minisign-verify",
@@ -4118,7 +4118,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-util"
-version = "3.4.9"
+version = "3.4.10"
 dependencies = [
  "caseless",
  "gpui-component",

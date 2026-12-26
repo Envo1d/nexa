@@ -1,7 +1,7 @@
 //! Catalog-backed Library paging, favorites and filter state.
 //!
-//! The reference loads 500-row pages and applies scope/search/kind/tag filters
-//! in SQL. Demo mode keeps the in-memory filter path. All background requests
+//! Pages of 500 rows are loaded with scope/search/kind/tag filters applied in
+//! SQL. Demo mode keeps the in-memory filter path. All background requests
 //! carry a generation so a stale page cannot replace a newer filter result.
 
 use std::path::PathBuf;

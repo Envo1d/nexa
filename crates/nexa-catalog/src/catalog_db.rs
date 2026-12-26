@@ -2,11 +2,10 @@
 //!
 //! Both modes open their isolated NexaNew SQLite catalog, which
 //! `database::prepare` creates and migrates at startup (`--demo` alone uses the
-//! session demo catalog). Library and Stage browsing mirror the reference page
-//! queries: filters and ordering are applied in SQL, pages are bounded and
-//! totals are reported for the current filter. Explicit indexing scans,
-//! favorite toggles, metadata/distribution saves, preset writes and the
-//! reference Stage search-key backfill are the writers.
+//! session demo catalog). Library and Stage browsing apply filters and ordering
+//! in SQL, pages are bounded and totals are reported for the current filter.
+//! Explicit indexing scans, favorite toggles, metadata/distribution saves,
+//! preset writes and the Stage search-key backfill are the writers.
 
 use std::{
     collections::HashMap,
@@ -29,8 +28,11 @@ pub use large_files::{
     LARGE_FILE_LIMIT, LargeFile, LargeFiles, accept_large_files, large_files, restore_large_files,
 };
 
-/// Reference `get_library_files` page size.
+/// Rows in one Library or Stage page.
 pub const PAGE_SIZE: usize = 500;
+
+/// Ids bound per relation query, well below SQLite's variable limit.
+const RELATION_CHUNK: usize = 5_000;
 
 const MEDIA_SELECT: &str = concat!(
     "SELECT m.id,s.root_path,m.relative_path,m.original_filename,m.kind,m.extension,",
@@ -62,6 +64,18 @@ pub enum Kind {
     Gif,
 }
 
+impl Kind {
+    /// Position of this kind in a `type_counts` array.
+    fn count_index(self) -> usize {
+        match self {
+            Self::All => 0,
+            Self::Video => 1,
+            Self::Image => 2,
+            Self::Gif => 3,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct BrowseQuery {
     pub scope: Scope,
@@ -87,7 +101,7 @@ impl BrowseQuery {
     }
 }
 
-/// Reference Stage page filter: normalized path search, kind and sorting.
+/// Stage page filter: normalized path search, kind and sorting.
 #[derive(Clone, Debug, Default)]
 pub struct StageQuery {
     pub search: String,
@@ -297,7 +311,6 @@ pub fn open_read(paths: &Paths) -> Result<Connection, String> {
     connection
         .busy_timeout(Duration::from_secs(3))
         .map_err(|error| error.to_string())?;
-    // Same per-connection settings as the reference pool.
     connection
         .pragma_update(None, "foreign_keys", true)
         .map_err(|error| error.to_string())?;
@@ -310,7 +323,7 @@ pub fn open_read(paths: &Paths) -> Result<Connection, String> {
     Ok(connection)
 }
 
-/// Loads one reference page for the current Library filter.
+/// Loads one page for the current Library filter.
 pub fn browse(
     paths: &Paths,
     config: &Config,
@@ -323,8 +336,8 @@ pub fn browse(
     browse_with(&connection, config, query, offset, limit)
 }
 
-/// Loads pages until the requested target size is reached, mirroring the
-/// reference refresh that keeps the previously loaded prefix.
+/// Loads whole pages up to the requested target size in one query, so a refresh
+/// keeps the previously loaded prefix.
 pub fn browse_until(
     paths: &Paths,
     config: &Config,
@@ -332,24 +345,12 @@ pub fn browse_until(
     target: usize,
 ) -> Result<Page, String> {
     let connection = open_read(paths)?;
-    let mut result = browse_with(&connection, config, query, 0, PAGE_SIZE)?;
-    let target = target.max(1);
 
-    while result.has_more && result.entries.len() < target {
-        let next = browse_with(&connection, config, query, result.entries.len(), PAGE_SIZE)?;
-        if next.entries.is_empty() {
-            result.has_more = false;
-            break;
-        }
+    browse_with(&connection, config, query, 0, whole_pages(target))
+}
 
-        result.entries.extend(next.entries);
-        result.has_more = next.has_more;
-        result.total = next.total;
-        result.type_counts = next.type_counts;
-        result.tags = next.tags;
-    }
-
-    Ok(result)
+fn whole_pages(target: usize) -> usize {
+    target.max(1).div_ceil(PAGE_SIZE).saturating_mul(PAGE_SIZE)
 }
 
 fn browse_with(
@@ -378,18 +379,12 @@ fn browse_with(
         ..query.clone()
     });
     let type_counts = query_type_counts(connection, &counted)?;
-    let total = query_total(connection, &filtered)?;
+    let total = type_counts[query.kind.count_index()];
     let tags = query_tags(connection, &base)?;
-    let totals = [
-        query_total(
-            connection,
-            &Base::new(&root, staging_prefix.as_deref(), false),
-        )?,
-        query_total(
-            connection,
-            &Base::new(&root, staging_prefix.as_deref(), true),
-        )?,
-    ];
+    let totals = query_totals(
+        connection,
+        &Base::new(&root, staging_prefix.as_deref(), false),
+    )?;
     let limit = limit.max(1);
     let mut values = filtered.values.clone();
     values.push(Value::Integer(limit as i64));
@@ -579,11 +574,18 @@ fn query_type_counts(connection: &Connection, base: &Base) -> Result<[usize; 4],
         .map_err(|error| error.to_string())
 }
 
-fn query_total(connection: &Connection, filtered: &Base) -> Result<usize, String> {
-    let sql = format!("SELECT count(*){}{}", MEDIA_FROM, filtered.sql);
+/// Unfiltered Library and Favorites sizes from one pass over the Library.
+fn query_totals(connection: &Connection, library: &Base) -> Result<[usize; 2], String> {
+    let sql = format!(
+        "SELECT count(*),coalesce(sum(m.favorite=1),0){}{}",
+        MEDIA_FROM, library.sql
+    );
     connection
-        .query_row(&sql, params_from_iter(filtered.values.iter()), |row| {
-            Ok(usize::try_from(row.get::<_, i64>(0)?).unwrap_or(0))
+        .query_row(&sql, params_from_iter(library.values.iter()), |row| {
+            Ok([
+                usize::try_from(row.get::<_, i64>(0)?).unwrap_or(0),
+                usize::try_from(row.get::<_, i64>(1)?).unwrap_or(0),
+            ])
         })
         .map_err(|error| error.to_string())
 }
@@ -652,7 +654,7 @@ fn query_rows(
     Ok(media)
 }
 
-/// Reference Stage page size and eligibility.
+/// Stage eligibility.
 const STAGE_FROM: &str = concat!(
     " FROM media m JOIN sources s ON s.id=m.source_id ",
     "LEFT JOIN video_metadata v ON v.media_id=m.id ",
@@ -681,7 +683,6 @@ pub fn open_write(paths: &Paths) -> Result<Connection, String> {
     connection
         .busy_timeout(Duration::from_secs(3))
         .map_err(|error| error.to_string())?;
-    // Reference pool options: foreign keys enforced, synchronous FULL.
     connection
         .execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;")
         .map_err(|error| error.to_string())?;
@@ -689,7 +690,7 @@ pub fn open_write(paths: &Paths) -> Result<Connection, String> {
     Ok(connection)
 }
 
-/// Loads one reference Stage page for the current queue filter.
+/// Loads one Stage page for the current queue filter.
 pub fn stage_browse(
     paths: &Paths,
     config: &Config,
@@ -703,8 +704,8 @@ pub fn stage_browse(
     stage_page_with(&connection, config, query, offset, limit)
 }
 
-/// Loads Stage pages until the requested target size is reached, mirroring the
-/// reference refresh that keeps the previously loaded prefix.
+/// Loads whole Stage pages up to the requested target size in one query, so a
+/// refresh keeps the previously loaded prefix.
 pub fn stage_browse_until(
     paths: &Paths,
     config: &Config,
@@ -713,21 +714,8 @@ pub fn stage_browse_until(
 ) -> Result<StagePage, String> {
     maintain_stage_search_keys(paths)?;
     let connection = open_read(paths)?;
-    let mut result = stage_page_with(&connection, config, query, 0, PAGE_SIZE)?;
-    let target = target.max(1);
 
-    while result.has_more && result.entries.len() < target {
-        let next = stage_page_with(&connection, config, query, result.entries.len(), PAGE_SIZE)?;
-        if next.entries.is_empty() {
-            result.has_more = false;
-            break;
-        }
-
-        result.entries.extend(next.entries);
-        result.has_more = next.has_more;
-    }
-
-    Ok(result)
+    stage_page_with(&connection, config, query, 0, whole_pages(target))
 }
 
 fn stage_page_with(
@@ -760,8 +748,8 @@ fn stage_page_with(
         Kind::All => all_count,
     };
 
-    // The reference backfills `stage_search_key` before matching; the empty
-    // predicate keeps a never-scanned imported row visible until that happens.
+    // `stage_search_key` is backfilled before matching; the empty predicate
+    // keeps a never-scanned imported row visible until that happens.
     let mut values = base_values;
     values.push(Value::Text(search.clone()));
     let mut sql = format!(
@@ -855,7 +843,7 @@ fn query_stage_counts(
         .map_err(|error| error.to_string())
 }
 
-/// Backfills the reference normalized search key for imported or externally
+/// Backfills the normalized search key for imported or externally
 /// changed rows without filesystem reads. Runs under the catalog operation lock
 /// and only touches rows whose key is NULL.
 fn maintain_stage_search_keys(paths: &Paths) -> Result<(), String> {
@@ -958,7 +946,7 @@ pub fn entry_by_id(paths: &Paths, id: i64) -> Result<Entry, String> {
 
 /// Loads catalog entries by stable IDs, preserving the requested order.
 ///
-/// Replacement pickers reuse this mapping so displayed files keep the reference
+/// Replacement pickers reuse this mapping so displayed files keep their usual
 /// title/relations while their identity remains the catalog row ID.
 pub fn entries_by_ids(
     connection: &Connection,
@@ -987,7 +975,7 @@ pub fn entries_by_ids(
         .collect::<Vec<_>>())
 }
 
-/// Persists the reference favorite flag for one Library row.
+/// Persists the favorite flag for one Library row.
 pub fn set_favorite(paths: &Paths, id: i64, favorite: bool) -> Result<(), String> {
     let connection = open_write(paths)?;
     let updated = connection
@@ -1078,15 +1066,24 @@ impl Relations {
 
         let ids = rows.iter().map(|row| row.id).collect::<Vec<_>>();
         let mut relations = Self::default();
+
+        for chunk in ids.chunks(RELATION_CHUNK) {
+            relations.load(connection, chunk)?;
+        }
+
+        Ok(relations)
+    }
+
+    fn load(&mut self, connection: &Connection, ids: &[i64]) -> Result<(), String> {
         load_names(
             connection,
             concat!(
                 "SELECT l.media_id,d.name FROM media_copyrights l JOIN copyrights d ",
                 "ON d.id=l.copyright_id WHERE l.media_id IN (",
             ),
-            &ids,
+            ids,
             ") ORDER BY d.name_key,d.id",
-            &mut relations.copyrights,
+            &mut self.copyrights,
         )?;
         load_names(
             connection,
@@ -1094,9 +1091,9 @@ impl Relations {
                 "SELECT l.media_id,d.name FROM media_tags l JOIN tags d ",
                 "ON d.id=l.tag_id WHERE l.media_id IN (",
             ),
-            &ids,
+            ids,
             ") ORDER BY d.name_key,d.id",
-            &mut relations.tags,
+            &mut self.tags,
         )?;
 
         let sql = format!(
@@ -1123,14 +1120,13 @@ impl Relations {
 
         for row in rows {
             let (media_id, name, copyright) = row.map_err(|error| error.to_string())?;
-            relations
-                .characters
+            self.characters
                 .entry(media_id)
                 .or_default()
                 .push((name, copyright));
         }
 
-        Ok(relations)
+        Ok(())
     }
 }
 
@@ -1291,7 +1287,6 @@ impl MediaRow {
                     Some((u32::try_from(width).ok()?, u32::try_from(height).ok()?))
                 }),
                 created_label: self.file_created_at.and_then(format_timestamp),
-                // Reference `stage_file`/library DTO conversions.
                 fps: self
                     .fps_num
                     .zip(self.fps_den)
@@ -1780,6 +1775,12 @@ mod tests {
         let second = super::browse(&paths, &config, &query, 2, 2).unwrap();
         assert_eq!(second.entries.len(), 1);
         assert!(!second.has_more);
+
+        let refreshed = super::browse_until(&paths, &config, &query, 2).unwrap();
+        assert_eq!(refreshed.entries.len(), 3);
+        assert_eq!(refreshed.total, 3);
+        assert_eq!(refreshed.totals, [3, 0]);
+        assert!(!refreshed.has_more);
 
         let images = super::browse(
             &paths,

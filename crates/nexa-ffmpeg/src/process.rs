@@ -22,6 +22,8 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 const POLL: Duration = Duration::from_millis(100);
 /// Lines of FFmpeg's report kept to explain a failure.
 const ERROR_LINES: usize = 4;
+/// The end of an encode's report held in memory, enough for those lines.
+const ERROR_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, thiserror::Error)]
 pub enum RunError {
@@ -267,7 +269,8 @@ pub fn encode(
 ) -> Result<(), RunError> {
     let (mut child, _job) = spawn(binary, args)?;
     let stdout = child.stdout.take();
-    let errors = drain(child.stderr.take());
+    // A long encode of a damaged file can warn on every frame.
+    let errors = drain_tail(child.stderr.take(), ERROR_BYTES);
     let (sender, receiver) = std::sync::mpsc::channel();
     let reader = thread::spawn(move || {
         let Some(stdout) = stdout else {
@@ -354,6 +357,41 @@ fn drain(pipe: Option<impl Read + Send + 'static>) -> thread::JoinHandle<String>
 
         String::from_utf8_lossy(&bytes).into_owned()
     })
+}
+
+/// Like [`drain`], keeping only the last `limit` bytes.
+fn drain_tail(
+    pipe: Option<impl Read + Send + 'static>,
+    limit: usize,
+) -> thread::JoinHandle<String> {
+    thread::spawn(move || {
+        let bytes = pipe.map(|pipe| read_tail(pipe, limit)).unwrap_or_default();
+
+        String::from_utf8_lossy(&bytes).into_owned()
+    })
+}
+
+fn read_tail(mut reader: impl Read, limit: usize) -> Vec<u8> {
+    let mut tail = Vec::new();
+    let mut chunk = [0_u8; 8 * 1024];
+
+    loop {
+        let count = match reader.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(count) => count,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        };
+        tail.extend_from_slice(&chunk[..count]);
+
+        if tail.len() > limit * 2 {
+            tail.drain(..tail.len() - limit);
+        }
+    }
+
+    tail.drain(..tail.len().saturating_sub(limit));
+
+    tail
 }
 
 fn strings(values: &[&str]) -> Vec<OsString> {

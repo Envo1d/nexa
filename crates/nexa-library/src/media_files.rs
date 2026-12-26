@@ -1,7 +1,6 @@
-//! Catalog-backed deletion, mirroring the reference `stage_file_action`
-//! `delete` command: each file is checked against the current Library or Stage
-//! selection and its stored revision, moved to the Windows Recycle Bin, then
-//! removed from the catalog.
+//! Catalog-backed deletion: each file is checked against the current Library or
+//! Stage selection and its stored revision, moved to the Windows Recycle Bin,
+//! then removed from the catalog.
 
 use std::path::{Component, Path, PathBuf};
 

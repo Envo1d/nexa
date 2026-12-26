@@ -15,6 +15,7 @@ use std::{
     io::{self, Read, Write},
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
 };
 
 use sha2::{Digest, Sha256};
@@ -59,6 +60,9 @@ pub const ENCODER_BINARY: &str = "ffmpeg.exe";
 
 const LICENSE_FILE: &str = "LICENSE.txt";
 const PARTIAL_SUFFIX: &str = "partial";
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// Limit for the whole archive body, generous enough for a slow connection.
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -191,7 +195,14 @@ fn download(
     cancel: &AtomicBool,
     progress: &mut impl FnMut(Progress),
 ) -> Result<String, Error> {
+    // ureq has no timeouts by default, and `cancel` cannot interrupt a
+    // blocked read, so a stalled server would otherwise hang the installation.
     let response = ureq::get(url)
+        .config()
+        .timeout_connect(Some(CONNECT_TIMEOUT))
+        .timeout_recv_response(Some(CONNECT_TIMEOUT))
+        .timeout_recv_body(Some(DOWNLOAD_TIMEOUT))
+        .build()
         .call()
         .map_err(|error| Error::Download(error.to_string()))?;
     let total = response

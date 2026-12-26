@@ -659,7 +659,7 @@ impl Gallery {
         self.save_viewer_annotations(index, None, Some(tags), window, cx);
     }
 
-    /// Mirrors the reference `saveAnnotations`: one save at a time, applied to
+    /// One save at a time, applied to
     /// the open file only after the catalog write succeeds.
     pub(super) fn save_viewer_annotations(
         &mut self,

@@ -95,7 +95,7 @@ fn clamp(saved: Bounds<Pixels>, area: Bounds<Pixels>) -> Bounds<Pixels> {
 }
 
 /// Converts the live window bounds into a persistable state. Fullscreen keeps
-/// its restore bounds, matching the reference which stores only size/position.
+/// its restore bounds: only size and position are stored.
 pub(crate) fn state_from(bounds: WindowBounds, display: Option<String>) -> WindowState {
     let (bounds, maximized) = match bounds {
         WindowBounds::Windowed(bounds) | WindowBounds::Fullscreen(bounds) => (bounds, false),

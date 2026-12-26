@@ -162,13 +162,13 @@ impl Settings {
 }
 
 impl Gallery {
-    /// The `--demo` counterpart of the previous version's `isNativeData() === false`: the session
+    /// Whether this is a `--demo` session: it
     /// keeps the demo catalog and storage-backed actions only announce a preview.
     pub(super) fn demo_session(&self) -> bool {
         !self.settings.store.persistent()
     }
 
-    /// Returns true after announcing the reference preview toast in a demo session.
+    /// Returns true after announcing the preview toast in a demo session.
     fn settings_demo_preview(&mut self, action: &str, operation: &'static str) -> bool {
         if !self.demo_session() {
             return false;
@@ -391,7 +391,7 @@ impl Gallery {
     }
 
     fn settings_refresh_cache_usage(&mut self, cx: &mut Context<Self>) {
-        // A demo session shows the reference "desktop only" label instead.
+        // A demo session shows the "desktop only" label instead.
         if self.settings.cache_clearing || self.demo_session() {
             return;
         }
@@ -434,7 +434,7 @@ impl Gallery {
         .detach();
     }
 
-    /// `useCacheUsage.connect`: polls the cache every 5 s and announces a full cache.
+    /// Polls the cache every 5 s and announces a full cache.
     pub fn start_cache_monitor(&mut self, cx: &mut Context<Self>) {
         self.settings_refresh_cache_usage(cx);
         cx.spawn(async move |this, cx| {
@@ -483,8 +483,8 @@ impl Gallery {
         self.open_settings_section(None, window, cx);
     }
 
-    /// Opens Settings at a specific section, matching the reference
-    /// `sectionRequest` navigation from other workspaces.
+    /// Opens Settings at a specific section, for navigation from other
+    /// workspaces.
     pub(super) fn open_settings_at(
         &mut self,
         section: usize,
@@ -534,7 +534,7 @@ impl Gallery {
         cx.notify();
     }
 
-    /// Discards the previous draft the way the reference panel does on mount.
+    /// Discards the previous draft when the panel opens.
     pub(super) fn settings_load_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let config = self.settings.store.config().clone();
         self.settings.paths = [config.library_path.clone(), config.staging_path.clone()];

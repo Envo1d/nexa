@@ -88,8 +88,8 @@ impl Workspace {
     }
 }
 
-/// Native Stage page binding. The reference loads 500-row pages and applies
-/// path search/kind/sort in SQL; the queue total excludes the current filter.
+/// Native Stage page binding. Pages of 500 rows are loaded with path
+/// search/kind/sort applied in SQL; the queue total excludes the current filter.
 #[derive(Default)]
 pub(super) struct Browse {
     pub(super) total: usize,
@@ -251,9 +251,9 @@ impl Gallery {
         });
         self.focus.focus(window, cx);
         if stage && self.native_catalog {
-            // The reference reloads the current Stage page whenever the
-            // workspace opens; clearing the signature forces that refresh while
-            // the restored scroll anchor keeps the visible position.
+            // The current Stage page reloads whenever the workspace opens;
+            // clearing the signature forces that refresh while the restored
+            // scroll anchor keeps the visible position.
             self.stage_browse.signature.clear();
         }
         self.refilter_keep_scroll(cx);

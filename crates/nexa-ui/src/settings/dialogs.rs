@@ -292,8 +292,8 @@ impl Gallery {
         .detach();
     }
 
-    /// The previous version disables catalog backup, export and restore outside native data
-    /// and shows `catalogNativeOnly`; a demo session must never restore.
+    /// Catalog backup, export and restore are disabled in a demo session, which
+    /// shows `catalogNativeOnly`; a demo session must never restore.
     fn settings_catalog_demo(&mut self, operation: &'static str) -> bool {
         if !self.demo_session() {
             return false;

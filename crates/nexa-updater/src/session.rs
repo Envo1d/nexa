@@ -1,4 +1,4 @@
-//! Update handoff files, ported from the removed reference updater.
+//! Update handoff files.
 
 use std::{
     fs,

@@ -111,8 +111,8 @@ enum CompareChoice {
     Pin,
 }
 
-/// `CardContextMenu.vue`: Replace and file order need a catalog row
-/// (`item.nativeId`), so demo records never show them.
+/// Card menu items. Replace and file order need a catalog row, so demo records
+/// never show them.
 fn items(
     stage: bool,
     native: bool,
@@ -540,8 +540,7 @@ impl Gallery {
         let Some(menu) = self.context_menu.as_ref() else {
             return div().into_any_element();
         };
-        // A card menu never outlives the dialog its item opened (Vue clears
-        // `context` before handling any action).
+        // A card menu never outlives the dialog its item opened.
         let modal_open = self.file_operation.is_some()
             || self.distribution.is_some()
             || self.compare.is_some()

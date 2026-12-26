@@ -1,6 +1,6 @@
 //! Recoverable content adoption: keep Main identity and never overwrite media bytes.
 //!
-//! Mirrors the reference replacement workflow: the Stage row supplies new bytes,
+//! The Stage row supplies new bytes,
 //! format and technical metadata, while the Main row keeps its annotations,
 //! Library assignment and file order. A durable `media_replacements` intent is
 //! written before any filesystem cleanup, and interrupted operations are

@@ -1,4 +1,4 @@
-//! Independent update process, ported from the removed reference updater.
+//! Independent update process.
 //!
 //! A copy of the executable runs outside the replaceable installation, shows
 //! the GPUI update window, waits for the main process to commit the handoff,
@@ -40,7 +40,7 @@ pub struct Snapshot {
     pub message: String,
 }
 
-/// Shared between the update window and the worker thread (`update_snapshot`).
+/// Shared between the update window and the worker thread.
 pub struct HelperState {
     directory: PathBuf,
     snapshot: Mutex<Snapshot>,
@@ -91,7 +91,7 @@ impl HelperState {
         self.finished.load(Ordering::SeqCst)
     }
 
-    /// `update_ui_ready`: starts the installation once the window is visible.
+    /// Starts the installation once the window is visible.
     pub fn ready(self: &Arc<Self>) {
         if self.started.swap(true, Ordering::SeqCst) {
             return;

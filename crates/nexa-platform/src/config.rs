@@ -1,10 +1,9 @@
 //! Persistent GPUI preferences and application storage locations.
 //!
-//! The configuration layout mirrors the previous version's.
-//! Two modes match the reference host directories: `dev` scopes `settings.json`,
-//! the database, logs and thumbnails under the `dev` subdirectory, while
-//! `production` uses the root `ProjectDirs` locations and therefore the same
-//! settings, database and logs as the reference production host.
+//! The layout is compatible with the previous version's, so existing data keeps
+//! working. `dev` scopes `settings.json`, the database, logs and thumbnails under
+//! the `dev` subdirectory, while `production` uses the root `ProjectDirs`
+//! locations.
 
 use std::{
     fs,
@@ -27,7 +26,7 @@ const PROJECT_APPLICATION: &str = "NexaNew";
 
 type ConfigResult<T> = Result<T, String>;
 
-/// Storage mode matching the reference dev-scoped and production directories.
+/// Storage mode: dev-scoped or production directories.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Dev,
@@ -543,7 +542,7 @@ impl Paths {
             .map_or_else(|| self.logs.clone(), Path::to_path_buf)
     }
 
-    /// Safety backups live beside the database, matching the reference restore flow.
+    /// Safety backups live beside the database.
     pub fn backups(&self) -> PathBuf {
         self.database
             .parent()
@@ -596,8 +595,8 @@ impl Store {
         Self::load_at(paths)
     }
 
-    /// Session-only preferences for `--demo`, matching the reference native demo:
-    /// defaults are used, nothing is read and saving stays in memory.
+    /// Session-only preferences for `--demo`: defaults are used, nothing is read
+    /// and saving stays in memory.
     pub fn in_memory(paths: Paths) -> Self {
         tracing::info!(
             persistence = false,
@@ -787,18 +786,8 @@ impl Store {
         }
 
         if self.persistent {
-            let path = self.paths.player_prefs();
-            let parent = path.parent().ok_or("Invalid player preferences path")?;
-            fs::create_dir_all(parent)
-                .map_err(|error| format!("Cannot create config directory: {error}"))?;
-
-            let mut file = tempfile::NamedTempFile::new_in(parent)
-                .map_err(|error| format!("Cannot create temporary player preferences: {error}"))?;
             let json = serde_json::to_vec_pretty(&prefs).map_err(|error| error.to_string())?;
-            file.write_all(&json)
-                .map_err(|error| format!("Cannot write player preferences: {error}"))?;
-            file.persist(&path)
-                .map_err(|error| format!("Cannot commit player preferences: {error}"))?;
+            replace_file(&self.paths.player_prefs(), &json, "player preferences")?;
         }
         self.player = prefs;
 
@@ -819,18 +808,8 @@ impl Store {
         }
 
         if self.persistent {
-            let path = self.paths.track_memory();
-            let parent = path.parent().ok_or("Invalid track memory path")?;
-            fs::create_dir_all(parent)
-                .map_err(|error| format!("Cannot create config directory: {error}"))?;
-
-            let mut file = tempfile::NamedTempFile::new_in(parent)
-                .map_err(|error| format!("Cannot create temporary track memory: {error}"))?;
             let json = serde_json::to_vec(&tracks).map_err(|error| error.to_string())?;
-            file.write_all(&json)
-                .map_err(|error| format!("Cannot write track memory: {error}"))?;
-            file.persist(&path)
-                .map_err(|error| format!("Cannot commit track memory: {error}"))?;
+            replace_file(&self.paths.track_memory(), &json, "track memory")?;
         }
         self.tracks = tracks;
 
@@ -851,18 +830,8 @@ impl Store {
         }
 
         if self.persistent {
-            let path = self.paths.ffmpeg_prefs();
-            let parent = path.parent().ok_or("Invalid FFmpeg preferences path")?;
-            fs::create_dir_all(parent)
-                .map_err(|error| format!("Cannot create config directory: {error}"))?;
-
-            let mut file = tempfile::NamedTempFile::new_in(parent)
-                .map_err(|error| format!("Cannot create temporary FFmpeg preferences: {error}"))?;
             let json = serde_json::to_vec_pretty(&prefs).map_err(|error| error.to_string())?;
-            file.write_all(&json)
-                .map_err(|error| format!("Cannot write FFmpeg preferences: {error}"))?;
-            file.persist(&path)
-                .map_err(|error| format!("Cannot commit FFmpeg preferences: {error}"))?;
+            replace_file(&self.paths.ffmpeg_prefs(), &json, "FFmpeg preferences")?;
         }
         self.ffmpeg = prefs;
 
@@ -884,21 +853,12 @@ impl Store {
         }
 
         if self.persistent {
-            let path = self.paths.large_files_prefs();
-            let parent = path
-                .parent()
-                .ok_or("Invalid Large files preferences path")?;
-            fs::create_dir_all(parent)
-                .map_err(|error| format!("Cannot create config directory: {error}"))?;
-
-            let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|error| {
-                format!("Cannot create temporary Large files preferences: {error}")
-            })?;
             let json = serde_json::to_vec_pretty(&prefs).map_err(|error| error.to_string())?;
-            file.write_all(&json)
-                .map_err(|error| format!("Cannot write Large files preferences: {error}"))?;
-            file.persist(&path)
-                .map_err(|error| format!("Cannot commit Large files preferences: {error}"))?;
+            replace_file(
+                &self.paths.large_files_prefs(),
+                &json,
+                "Large files preferences",
+            )?;
         }
         self.large_files = prefs;
 
@@ -946,6 +906,24 @@ impl Store {
 
         Ok(())
     }
+}
+
+/// Atomically replaces a small preferences file. `what` names it in errors.
+fn replace_file(path: &Path, contents: &[u8], what: &str) -> ConfigResult<()> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| format!("Invalid {what} path"))?;
+    fs::create_dir_all(parent)
+        .map_err(|error| format!("Cannot create config directory: {error}"))?;
+
+    let mut file = tempfile::NamedTempFile::new_in(parent)
+        .map_err(|error| format!("Cannot create temporary {what}: {error}"))?;
+    file.write_all(contents)
+        .map_err(|error| format!("Cannot write {what}: {error}"))?;
+    file.persist(path)
+        .map_err(|error| format!("Cannot commit {what}: {error}"))?;
+
+    Ok(())
 }
 
 #[cfg(windows)]

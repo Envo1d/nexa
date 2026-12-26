@@ -1,6 +1,5 @@
 //! File-action adapters. Replacement, deletion and file order write the
-//! active-mode catalog through the reference workflows; the demo catalog keeps
-//! session-only changes.
+//! active-mode catalog; the demo catalog keeps session-only changes.
 
 use super::closing::Closing;
 use std::{collections::BTreeSet, collections::HashMap, path::PathBuf};
@@ -234,7 +233,7 @@ impl Gallery {
             cx.notify();
             return;
         }
-        // `useWorkspace.ts`: outside native data, or for a record without a
+        // Outside native data, or for a record without a
         // catalog row, Delete only announces the preview.
         let demo_delete = action == Action::Delete
             && (!self.native_catalog || self.entries[index].native_id.is_none());

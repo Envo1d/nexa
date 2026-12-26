@@ -1,9 +1,6 @@
 //! Synchronous preview cache used by bounded Stage/Main blocking workers.
 //! Callers must remain compatible with the Shell STA provider and share one instance per cache root.
 //! Construct with the isolated AppPaths.cache_path; construction performs no IO.
-//!
-//! GPUI port: copied from the reference `preview_cache.rs`, together with its
-//! tests in `preview_cache/tests.rs`.
 
 use std::{
     fs::{self, File},

@@ -1,7 +1,18 @@
 use std::path::{Path, PathBuf};
 
-use super::{Available, Capabilities, RunError, Selection, select_programs};
+use super::{Available, Capabilities, RunError, Selection, read_tail, select_programs};
 use crate::encode::{Codec, Encoder};
+
+#[test]
+fn a_long_report_keeps_only_its_end() {
+    let report: Vec<u8> = (0..100_000_u32).map(|index| (index % 251) as u8).collect();
+
+    assert_eq!(
+        read_tail(report.as_slice(), 100),
+        report[report.len() - 100..]
+    );
+    assert_eq!(read_tail(&report[..10], 100), report[..10]);
+}
 
 fn capabilities(encoders: &[Encoder]) -> Capabilities {
     Capabilities {

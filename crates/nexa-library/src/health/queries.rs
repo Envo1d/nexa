@@ -4,7 +4,7 @@ use nexa_platform::config::Paths;
 
 const CATEGORIES: [&str; 4] = ["missing", "operations", "previews", "metadata"];
 
-/// Reference issue query. Numbered parameters keep the CTE readable.
+/// Issue query. Numbered parameters keep the CTE readable.
 const ISSUES: &str = concat!(
     "WITH issues(category,key,media_id,path,kind,reason,technical,collection) AS (",
     "SELECT 'missing','missing-'||m.id,m.id,s.root_path||'/'||m.relative_path,",

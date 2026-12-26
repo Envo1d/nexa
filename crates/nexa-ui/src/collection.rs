@@ -166,7 +166,8 @@ impl Gallery {
                 {
                     this.load_more_library(cx);
                 }
-                range
+                let shown = range.start * columns..range.end * columns;
+                let rows = range
                     .map(|row| {
                         div()
                             .flex()
@@ -205,7 +206,10 @@ impl Gallery {
                                 Some(item)
                             }))
                     })
-                    .collect()
+                    .collect();
+                this.prioritize_thumbnails(shown);
+
+                rows
             }),
         )
         .track_scroll(&self.scroll)

@@ -1,4 +1,4 @@
-//! Updater launch, ported from the removed reference updater.
+//! Updater launch.
 
 use std::{ffi::OsString, path::Path};
 

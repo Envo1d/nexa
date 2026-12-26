@@ -1383,8 +1383,7 @@ impl Gallery {
     }
 }
 
-/// Deletion copy from TagsPanel.vue, followed by "Files on disk stay unchanged."
-/// Icon color of a dictionary category.
+/// Linked files previewed in the detail panel.
 const LINKED_PREVIEWS: usize = 6;
 /// Three 4:3 tiles fill the 328 px content width of the detail panel.
 const LINKED_TILE_HEIGHT: f32 = 78.0;

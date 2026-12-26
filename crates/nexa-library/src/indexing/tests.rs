@@ -302,6 +302,60 @@ fn scan_indexes_a_library_file_end_to_end() {
 }
 
 #[test]
+fn parallel_results_keep_the_item_order() {
+    let items: Vec<usize> = (0..50).collect();
+    let both = std::sync::Barrier::new(2);
+
+    let results = super::parallel_map(&items, 2, |&item| {
+        // The first two items can only finish if they run at the same time.
+        if item < 2 {
+            both.wait();
+        }
+
+        item * 2
+    });
+
+    assert_eq!(results, (0..100).step_by(2).collect::<Vec<_>>());
+    assert!(super::parallel_map(&[0_u8; 0], 4, |_| ()).is_empty());
+}
+
+#[test]
+fn each_scanned_file_keeps_its_own_metadata() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("library");
+    let database = directory.path().join("vault.db");
+    std::fs::create_dir_all(&root).unwrap();
+
+    for width in 1..=12 {
+        image::RgbImage::new(width, 1)
+            .save(root.join(format!("{width}.png")))
+            .unwrap();
+    }
+
+    drop(file_connection(&database));
+    let config = Config {
+        library_path: Some(root.to_string_lossy().into_owned()),
+        ..Default::default()
+    };
+    let paths = paths(database.clone());
+
+    let status = scan_with_progress(&paths, &config, SourceKind::Library, |_| {}).unwrap();
+
+    assert_eq!((status.extracted, status.errors), (12, 0));
+
+    let matching: i64 = Connection::open(&database)
+        .unwrap()
+        .query_row(
+            "SELECT count(*) FROM media WHERE original_filename=width||'.png'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+
+    assert_eq!(matching, 12);
+}
+
+#[test]
 fn metadata_extraction_works_from_a_multithreaded_apartment_worker() {
     use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 

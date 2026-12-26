@@ -2,7 +2,7 @@
 //!
 //! Exact content matches use streamed SHA-256 fingerprints; similar images use a
 //! perceptual hash of the cached Shell thumbnail. Fingerprints, search checkpoints
-//! and explicit visual-review rejections are persisted in the reference schema-10
+//! and explicit visual-review rejections are persisted in the schema-10
 //! tables. Complete Stage/Main results are restored without rehashing unchanged
 //! files. This module never creates or migrates the catalog.
 
@@ -31,7 +31,7 @@ pub use matching::{MatchPair, Matcher, pair_key};
 pub use review::set_rejection;
 pub use snapshots::{Checkpoint, Loaded, Pair, Report, load_saved, save};
 
-/// Bounded result set and scan limits mirroring the reference.
+/// Bounded result set and scan limits.
 pub const PAIR_LIMIT: usize = 1_000;
 pub const FILE_LIMIT: usize = 10_000;
 const BATCH_LIMIT: usize = 16;

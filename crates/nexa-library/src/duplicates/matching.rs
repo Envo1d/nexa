@@ -1,4 +1,4 @@
-//! Reference duplicate matcher.
+//! Duplicate matcher.
 //!
 //! Exact groups use one content-hash anchor. Similar images use a metric tree and
 //! are never grouped transitively. Content-pair rejections suppress only visual

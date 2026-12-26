@@ -286,8 +286,6 @@ impl Gallery {
         }
         // No "Buffering…" label: a pending seek only means its
         // target frame is still decoding (tens of milliseconds for local files).
-        // The reference label came from WebView `waiting` events, which the
-        // native engine does not have.
         if let Some(error) = self.viewer_state.error.clone() {
             body = body.child(
                 div()

@@ -16,7 +16,7 @@ pub(super) fn shell_key() -> (u32, u32, u32) {
 }
 
 /// One normalized, opaque texture behind both titlebar and workspace. The
-/// reference ellipse's percentage center/radii scale with the shell, so resizing
+/// ellipse's percentage center/radii scale with the shell, so resizing
 /// only stretches this cached smooth gradient rather than regenerating pixels.
 pub(super) fn shell_image() -> Arc<RenderImage> {
     const EDGE: u32 = 256;

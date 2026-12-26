@@ -5,7 +5,15 @@ use unicode_normalization::UnicodeNormalization;
 /// Version 1: canonical decomposition, full default Unicode case folding, NFC.
 /// Preserve punctuation/accents/internal spacing; trim surrounding whitespace.
 pub fn name_key(value: &str) -> String {
-    let decomposed: String = value.trim().nfd().collect();
+    let value = value.trim();
+
+    // For ASCII the full algorithm is exactly lowercasing. Name sorting calls
+    // this twice per comparison, so the shortcut matters on large catalogs.
+    if value.is_ascii() {
+        return value.to_ascii_lowercase();
+    }
+
+    let decomposed: String = value.nfd().collect();
     caseless::default_case_fold_str(&decomposed).nfc().collect()
 }
 
@@ -76,7 +84,17 @@ pub fn compare_names(a: &str, b: &str) -> std::cmp::Ordering {
 
 #[cfg(test)]
 mod qualified_tests {
-    use super::qualified_name_keys;
+    use super::{name_key, qualified_name_keys};
+
+    #[test]
+    fn ascii_shortcut_matches_full_case_folding() {
+        let ascii: String = (0_u8..128).map(char::from).collect();
+        let folded: String = caseless::default_case_fold_str(&ascii);
+
+        assert_eq!(ascii.to_ascii_lowercase(), folded);
+        assert_eq!(name_key("  Clip_01 (A).MP4 "), "clip_01 (a).mp4");
+        assert_eq!(name_key("Straße"), "strasse");
+    }
 
     #[test]
     fn reads_every_name_and_copyright_split() {

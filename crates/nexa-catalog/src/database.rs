@@ -1,6 +1,6 @@
 //! Catalog database creation and schema migrations.
 //!
-//! Port of the previous version's database module, which used
+//! Catalogs must stay compatible with the previous version, which used
 //! `sqlx::migrate!("./migrations")`. The embedded `migrations/*.sql` are
 //! applied and recorded exactly like SQLx 0.9 does for SQLite, so a catalog
 //! migrated by the previous app is recognized as up to date and the reverse:
@@ -14,7 +14,7 @@
 //! - dirty history, applied versions missing from this build, and checksum
 //!   mismatches are refused instead of repaired.
 //!
-//! Like the reference, the SQL is checksummed with LF line endings and the
+//! The SQL is checksummed with LF line endings and the
 //! historical CRLF variants of versions 1-4 are accepted without rewriting
 //! stored history. A non-empty database without SQLx history is refused, and a
 //! failure never deletes, resets or replaces the database.
@@ -183,7 +183,7 @@ pub fn prepare(path: &Path) -> Result<Prepared, DatabaseError> {
     Ok(prepared)
 }
 
-/// Reference connection settings: WAL, synchronous FULL, foreign keys, a
+/// Connection settings: WAL, synchronous FULL, foreign keys, a
 /// five-second busy timeout and the `NEXA_FILENAME` collation.
 fn open(path: &Path) -> Result<Connection, DatabaseError> {
     let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
@@ -210,7 +210,7 @@ fn open(path: &Path) -> Result<Connection, DatabaseError> {
     Ok(connection)
 }
 
-/// SQLx `Migrator::run` for SQLite, with the reference line-ending tolerance.
+/// SQLx `Migrator::run` for SQLite, with line-ending tolerance.
 fn migrate(
     connection: &mut Connection,
     embedded: &[Migration],
@@ -320,7 +320,7 @@ fn applied_migrations(connection: &Connection) -> Result<Vec<(i64, Vec<u8>)>, Da
 }
 
 /// Exact LF checksum, or one of the byte-proven historical line-ending
-/// variants the reference accepted for versions 1-4.
+/// variants accepted for versions 1-4.
 fn matches_history(migration: &Migration, stored: &[u8]) -> bool {
     if migration.checksum == stored {
         return true;

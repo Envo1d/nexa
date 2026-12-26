@@ -871,7 +871,7 @@ impl Gallery {
         if query.is_empty() {
             return vec![];
         }
-        // The reference manager receives the explicit catalog, not the wizard's
+        // The manager receives the explicit catalog, not the wizard's
         // library-derived fallback. The isolated demo has no explicit catalog.
         let catalog = &self.distribution.as_ref().unwrap().preset_state.catalog[field];
         let candidates = catalog.iter().filter(|value| {

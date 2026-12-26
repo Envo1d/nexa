@@ -717,6 +717,16 @@ impl Gallery {
         self.thumbnails.request(entry.path.clone());
     }
 
+    /// Extracts the thumbnails of these visible positions before queued ones.
+    fn prioritize_thumbnails(&mut self, shown: std::ops::Range<usize>) {
+        let paths = shown
+            .filter_map(|position| self.visible.get(position))
+            .filter_map(|&index| self.entries.get(index))
+            .map(|entry| entry.path.as_path());
+
+        self.thumbnails.prioritize(paths);
+    }
+
     fn open_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.dialog_open && self.selected.is_some() {
             self.open_viewer(window, cx);

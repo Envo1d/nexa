@@ -106,6 +106,20 @@ impl Thumbnails {
         self.pump();
     }
 
+    /// Moves the queued requests for cards now on screen ahead of those already
+    /// scrolled past, keeping the order given.
+    pub fn prioritize<'a>(&mut self, visible: impl IntoIterator<Item = &'a Path>) {
+        let mut front = VecDeque::new();
+
+        for path in visible {
+            let position = self.queue.iter().position(|queued| queued == path);
+            front.extend(position.and_then(|position| self.queue.remove(position)));
+        }
+
+        front.append(&mut self.queue);
+        self.queue = front;
+    }
+
     /// Drops a session failure so the same source can be extracted again.
     pub fn retry(&mut self, path: &Path) {
         self.failed.remove(path);
@@ -356,6 +370,18 @@ mod tests {
     #[test]
     fn cache_budget_is_five_hundred_twelve_mebibytes() {
         assert_eq!(CACHE_MAX_BYTES, 536_870_912);
+    }
+
+    #[test]
+    fn visible_requests_move_ahead_of_scrolled_past_ones() {
+        let temporary = tempfile::tempdir().unwrap();
+        let cache = Arc::new(PreviewCache::new(temporary.path().join("cache")));
+        let (mut thumbnails, _events) = Thumbnails::new(cache);
+        thumbnails.queue = ["a", "b", "c", "d"].map(PathBuf::from).into();
+
+        thumbnails.prioritize([Path::new("c"), Path::new("missing"), Path::new("d")]);
+
+        assert_eq!(thumbnails.queue, ["c", "d", "a", "b"].map(PathBuf::from));
     }
 
     /// Deterministic provider: the cache and card pipeline without Shell.

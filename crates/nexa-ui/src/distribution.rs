@@ -535,8 +535,8 @@ impl Gallery {
                     .entries
                     .push(self.entries.remove(index));
             }
-            // The previous version only empties the wizard queue on close: files still in
-            // Incoming keep their selection, distributed ones leave it.
+            // Closing only empties the wizard queue: files still in Incoming keep
+            // their selection, distributed ones leave it.
             if !completed.is_empty() {
                 let shift = |index: usize| {
                     completed

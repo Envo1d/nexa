@@ -1,14 +1,18 @@
-//! Reference-parity media indexing for the active-mode catalog.
+//! Media indexing for the active-mode catalog.
 //!
-//! Discovery, technical extraction, batching and missing-file reconciliation
-//! mirror the previous version's scanning module. Shell and filesystem work never run
-//! inside a write transaction, and an incomplete traversal never marks unseen
-//! records as missing.
+//! Covers discovery, technical extraction, batching and missing-file
+//! reconciliation. Shell and filesystem work never run inside a write
+//! transaction, and an incomplete traversal never marks unseen records as
+//! missing.
 
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
-    sync::mpsc::{self, RecvTimeoutError},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        mpsc::{self, RecvTimeoutError},
+    },
+    thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -26,11 +30,11 @@ const METADATA_TIMEOUT: Duration = Duration::from_secs(30);
 /// Extraction slower than this is logged, to identify scans that look stuck.
 const SLOW_METADATA: Duration = Duration::from_secs(5);
 
-/// Runs the shared Shell extractor on a fresh thread, as the previous version does through
-/// `spawn_blocking`. `media_metadata` needs a single-threaded COM apartment, but
-/// GPUI's background executor runs on Windows thread-pool workers that are
-/// already in the multithreaded apartment, where `CoInitializeEx` returns
-/// `RPC_E_CHANGED_MODE` and every file would fail extraction.
+/// Runs the shared Shell extractor on a fresh thread. `media_metadata` needs a
+/// single-threaded COM apartment, but GPUI's background executor runs on Windows
+/// thread-pool workers that are already in the multithreaded apartment, where
+/// `CoInitializeEx` returns `RPC_E_CHANGED_MODE` and every file would fail
+/// extraction.
 pub(crate) fn query_metadata(
     path: &Path,
     kind: MediaKind,
@@ -51,7 +55,7 @@ fn run_bounded<T: Send + 'static>(
     let (sender, receiver) = mpsc::sync_channel(1);
     let started = Instant::now();
 
-    let worker = std::thread::Builder::new()
+    let worker = thread::Builder::new()
         .name("nexa-media-metadata".into())
         .spawn(move || {
             // The receiver is gone only after a timeout.
@@ -93,6 +97,8 @@ fn run_bounded<T: Send + 'static>(
 }
 
 const BATCH: usize = 64;
+/// Files extracted at once. More would mostly make a hard drive seek.
+const MAX_EXTRACTORS: usize = 4;
 pub(crate) const EXTRACTOR_VERSION: i64 = 1;
 const MAX_DEPTH: usize = 256;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -585,6 +591,8 @@ fn prepare(
     let retired = retired_versions(connection, source, &files)?;
     let mut prepared = Vec::with_capacity(files.len());
 
+    let mut kept = Vec::with_capacity(files.len());
+
     for file in files {
         if retired.contains(&(file.relative.clone(), file.revision.clone())) {
             tracing::debug!(
@@ -602,6 +610,18 @@ fn prepare(
                     && state == "ready"
             });
 
+        kept.push((file, unchanged));
+    }
+
+    let changed: Vec<&Discovered> = kept
+        .iter()
+        .filter(|(_, unchanged)| !unchanged)
+        .map(|(file, _)| file)
+        .collect();
+    let mut extractions =
+        parallel_map(&changed, extractor_count(), |file| extract(file)).into_iter();
+
+    for (file, unchanged) in kept {
         if unchanged {
             prepared.push(Prepared {
                 file,
@@ -611,22 +631,11 @@ fn prepare(
             continue;
         }
 
-        let result = query_metadata(&file.path, file.kind);
-        let stable = discover(
-            file.path.clone(),
-            file.path.parent().unwrap_or(Path::new("")),
-        )
-        .ok()
-        .flatten()
-        .is_some_and(|current| current.revision == file.revision);
-
-        if !stable {
+        let Some(Extraction::Stable(metadata)) = extractions.next() else {
             status.errors += 1;
             tracing::warn!("Changing media file deferred to next scan");
             continue;
-        }
-
-        let metadata = result.ok();
+        };
         let failed = metadata.is_none();
 
         status.extracted += 1;
@@ -643,6 +652,85 @@ fn prepare(
     }
 
     Ok(prepared)
+}
+
+enum Extraction {
+    /// The file did not change while it was read; `None` marks a failure.
+    Stable(Option<media_metadata::MediaMetadata>),
+    Changing,
+}
+
+fn extract(file: &Discovered) -> Extraction {
+    let result = query_metadata(&file.path, file.kind);
+    let stable = discover(
+        file.path.clone(),
+        file.path.parent().unwrap_or(Path::new("")),
+    )
+    .ok()
+    .flatten()
+    .is_some_and(|current| current.revision == file.revision);
+
+    if stable {
+        Extraction::Stable(result.ok())
+    } else {
+        Extraction::Changing
+    }
+}
+
+fn extractor_count() -> usize {
+    thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(MAX_EXTRACTORS)
+}
+
+/// Applies `work` to every item on up to `workers` threads, the calling one
+/// included, and returns the results in item order.
+fn parallel_map<T: Sync, R: Send>(
+    items: &[T],
+    workers: usize,
+    work: impl Fn(&T) -> R + Sync,
+) -> Vec<R> {
+    let next = AtomicUsize::new(0);
+    let run = || {
+        let mut done = Vec::new();
+
+        loop {
+            let index = next.fetch_add(1, Ordering::Relaxed);
+            let Some(item) = items.get(index) else {
+                return done;
+            };
+
+            done.push((index, work(item)));
+        }
+    };
+
+    let mut results = thread::scope(|scope| {
+        // A helper that cannot start only leaves more items to the others.
+        let helpers: Vec<_> = (1..workers.min(items.len()))
+            .filter_map(|_| {
+                thread::Builder::new()
+                    .name("nexa-media-extractor".into())
+                    .spawn_scoped(scope, run)
+                    .inspect_err(|error| {
+                        tracing::warn!(%error, "Extraction helper could not start");
+                    })
+                    .ok()
+            })
+            .collect();
+        let mut results = run();
+
+        for helper in helpers {
+            match helper.join() {
+                Ok(done) => results.extend(done),
+                Err(panic) => std::panic::resume_unwind(panic),
+            }
+        }
+
+        results
+    });
+    results.sort_unstable_by_key(|(index, _)| *index);
+
+    results.into_iter().map(|(_, result)| result).collect()
 }
 
 type StoredRevisions = HashMap<String, (Option<String>, i64, String)>;

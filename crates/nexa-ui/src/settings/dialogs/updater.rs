@@ -1,4 +1,4 @@
-//! Independent update window, matching `UpdaterWindow.vue`. It runs in the
+//! Independent update window. It runs in the
 //! helper process started by `nexa_updater` and polls the shared snapshot.
 
 use std::{sync::Arc, time::Duration};
@@ -61,7 +61,7 @@ pub fn run(state: Arc<HelperState>, theme: nexa_platform::config::Theme) -> Resu
                         })
                         .detach();
 
-                        // `update_ui_ready`: the window is visible, start installing.
+                        // The window is visible, start installing.
                         window_state.ready();
 
                         UpdateWindow {

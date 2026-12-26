@@ -4,9 +4,9 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-/// `createMockMedia()` in `src/data/mockMedia.ts`.
+/// Records in the demo catalog.
 pub(super) const DEMO_COUNT: usize = 480;
-/// `useStage()` keeps the first 96 mock records as the demo Incoming queue.
+/// The first 96 of them form the demo Incoming queue.
 const INCOMING_DEMO_COUNT: usize = 96;
 pub const MAX_OPEN_FILES: usize = 64;
 
@@ -191,8 +191,8 @@ pub struct EntryDetails {
 }
 
 impl Entry {
-    /// The file path shown to the user: the reference mock path in demo
-    /// sessions, otherwise the real file path.
+    /// The file path shown to the user: a mock path in demo sessions, otherwise
+    /// the real file path.
     pub fn display_path(&self) -> String {
         self.details
             .demo_path
@@ -237,7 +237,7 @@ pub fn demo_entries() -> Vec<Entry> {
         .collect()
 }
 
-/// `useStage()` in `src/composables/useStage.ts`: `Capture NNN.ext` under an
+/// Demo Incoming files: `Capture NNN.ext` under an
 /// `Images`/`Videos` folder, with metadata and favorites cleared.
 pub fn incoming_demo_entries() -> Vec<Entry> {
     demo_entries()
@@ -429,7 +429,7 @@ fn demo_characters(index: usize) -> &'static str {
     GROUPS[(index + index / 12) % GROUPS.len()]
 }
 
-// Same fixture clock as src/data/mockMedia.ts: 2026-10-07 19:45, 96 minutes apart.
+// Demo fixture clock: 2026-10-07 19:45, 96 minutes apart.
 fn demo_date(index: usize) -> String {
     let elapsed = index * 96;
     let start = 19 * 60 + 45;

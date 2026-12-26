@@ -1,8 +1,7 @@
-//! Signed Velopack updates, ported from the removed reference updater.
+//! Signed Velopack updates.
 //!
 //! The feed signature, package validation and cached-package verification
-//! (`source.rs`, `tests.rs`) are copies of the reference implementation; the
-//! GPUI window replaces the reference update webview.
+//! (`source.rs`) must stay compatible with the published update channel.
 
 use std::{path::Path, sync::mpsc};
 
@@ -39,7 +38,7 @@ impl PendingUpdate {
     }
 }
 
-/// `check_for_updates`: reads and verifies the signed feed.
+/// Reads and verifies the signed feed.
 pub fn check() -> Result<Option<PendingUpdate>, String> {
     tracing::info!("Checking for signed Velopack updates");
 
@@ -88,7 +87,7 @@ pub fn check() -> Result<Option<PendingUpdate>, String> {
     result
 }
 
-/// First half of `install_update`: downloads the package and verifies the cache.
+/// First half of an installation: downloads the package and verifies the cache.
 pub fn download(pending: &PendingUpdate, progress: impl Fn(u8) + Send) -> Result<(), String> {
     tracing::info!(version = %pending.update.TargetFullRelease.Version, "Downloading Velopack update");
 
@@ -121,7 +120,7 @@ pub fn download(pending: &PendingUpdate, progress: impl Fn(u8) + Send) -> Result
     Ok(())
 }
 
-/// Second half of `install_update`: hands the verified package to the
+/// Second half of an installation: hands the verified package to the
 /// independent update window. The caller exits once this returns `Ok`.
 pub fn launch(
     pending: &PendingUpdate,

@@ -3,7 +3,7 @@ use std::{cell::Cell, rc::Rc};
 use gpui::{IntoElement, Pixels, ScrollHandle, Styled, canvas, fill, point, px, size};
 use nexa_appearance::{Role, paint};
 
-/// Match the reference's five-pixel scrollbar without a component-library rail.
+/// A five-pixel scrollbar without a component-library rail.
 #[derive(Default)]
 pub(in crate::distribution) struct ScrollState {
     pub(in crate::distribution) handle: ScrollHandle,

@@ -11,7 +11,7 @@ pub enum Category {
 impl Category {
     pub const ALL: [Self; 4] = [Self::Copyright, Self::Artist, Self::Character, Self::Tag];
 
-    /// Reference dictionary table for production catalog operations.
+    /// Dictionary table of this category.
     pub fn table(self) -> &'static str {
         match self {
             Self::Copyright => "copyrights",
@@ -21,7 +21,7 @@ impl Category {
         }
     }
 
-    /// Reference media relation used for linked-file counts.
+    /// Media relation used for linked-file counts.
     pub fn relation(self) -> &'static str {
         match self {
             Self::Copyright => {

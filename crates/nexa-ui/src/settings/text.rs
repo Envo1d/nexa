@@ -1,4 +1,4 @@
-// Reference Settings translations from src/i18n/ru.json.
+// Russian Settings texts.
 pub(super) fn text(key: &str) -> &'static str {
     match key {
         "settingsTitle" => nexa_util::i18n::text("Настройки"),

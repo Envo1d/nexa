@@ -1,9 +1,8 @@
 //! Catalog-backed metadata saves and Stage distribution.
 //!
-//! Mirrors the reference `save_library_metadata`/`distribute_files` transactions:
-//! one artist, copyright-qualified characters, tags, the optional video title,
-//! logical Library assignment and, for Stage distribution, the incoming naming
-//! order. Files are never moved here; disk synchronization is requested by the
+//! One transaction covers one artist, copyright-qualified characters, tags, the
+//! optional video title, logical Library assignment and, for Stage distribution,
+//! the incoming naming order. Files are never moved here; disk synchronization is requested by the
 //! UI after the wizard closes.
 
 use std::collections::HashMap;
@@ -87,9 +86,8 @@ pub fn save(
     Ok(snapshot)
 }
 
-/// Mirrors the reference `save_library_tags` (`viewer: false`) and
-/// `save_viewer_annotations` (`viewer: true`) commands: replaces the tag set
-/// and/or the favorite flag of one Library or Stage row in one transaction.
+/// Replaces the tag set and/or the favorite flag of one Library or Stage row in
+/// one transaction. `viewer` marks a save made from the viewer.
 pub fn save_annotations(
     paths: &Paths,
     config: &Config,

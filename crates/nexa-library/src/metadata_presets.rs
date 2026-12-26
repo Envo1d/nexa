@@ -2,7 +2,7 @@
 //!
 //! Presets only snapshot artist, copyrights, qualified characters and tags; they
 //! never change media, taxonomy or the distribution draft. The stored JSON shape
-//! matches the reference (`metadata_presets.metadata`).
+//! (`metadata_presets.metadata`) must stay compatible with existing catalogs.
 
 use std::collections::HashSet;
 

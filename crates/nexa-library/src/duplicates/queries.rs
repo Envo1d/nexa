@@ -76,7 +76,7 @@ pub(super) fn is_stage(record: &Record, settings: &Config) -> bool {
     record.availability == "present" && (record.needs_distribution != 0 || own_root)
 }
 
-/// Loads the reference entry projection for one eligible duplicate file.
+/// Loads the entry projection for one eligible duplicate file.
 pub(super) fn file(
     connection: &rusqlite::Connection,
     record: &Record,

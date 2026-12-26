@@ -45,7 +45,7 @@ impl Gallery {
                 open: self.sort_open,
                 focus: self.sort_focus.clone(),
             })
-            // Popover adds a 4px anchor offset; the reference gap is 6px.
+            // Popover adds a 4px anchor offset; the wanted gap is 6px.
             .pt(px(2.0))
             .content(move |state, window, cx| {
                 state.focus_handle(cx).focus(window, cx);

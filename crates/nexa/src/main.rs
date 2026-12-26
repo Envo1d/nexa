@@ -1,4 +1,4 @@
-// Prevents an additional console window on Windows in release, like the reference.
+// Prevents an additional console window on Windows in release.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::{ffi::OsString, path::PathBuf};
@@ -18,7 +18,7 @@ const USAGE: &str =
 #[derive(Debug)]
 struct Launch {
     mode: Mode,
-    /// Session-only demo matching the reference native demo: dev paths, demo
+    /// Session-only demo: dev paths, demo
     /// catalog, no configuration or catalog storage and no background services.
     demo: bool,
     preview_paths: Vec<PathBuf>,
@@ -145,8 +145,7 @@ fn main() {
         "Starting GPUI application"
     );
 
-    // The native demo opens no storage and, like the reference demo, does not
-    // register as the single instance.
+    // The demo opens no storage and does not register as the single instance.
     let _instance = if launch.demo {
         None
     } else {
@@ -175,7 +174,7 @@ fn main() {
                 (config::Store::in_memory(paths), None)
             } else {
                 let store = config::Store::load(paths);
-                // Reference startup: create/migrate before any catalog access.
+                // Create/migrate before any catalog access.
                 let catalog_seed = match database::prepare(&store.paths().database) {
                     Ok(_) => catalog_db::load(launch.mode, store.paths(), store.config()),
                     Err(error) => {

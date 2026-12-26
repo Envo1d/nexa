@@ -1,6 +1,6 @@
 //! Catalog diagnostics and explicit repairs; original media is never moved or deleted.
 //!
-//! Mirrors the reference `health` feature: bounded issue pages for missing files,
+//! Provides bounded issue pages for missing files,
 //! unfinished operations, session preview failures and incomplete metadata, a
 //! bounded filesystem verification pass and confirmed relinking that keeps the
 //! original catalog identity and annotations.
@@ -30,7 +30,7 @@ pub(crate) struct PreviewFailure {
     attempt: u64,
 }
 
-/// Unpersisted diagnostics that the reference keeps in its health state.
+/// Diagnostics that are kept for the session only.
 #[derive(Clone, Default)]
 pub struct Diagnostics {
     previews: Vec<PreviewFailure>,
