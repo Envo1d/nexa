@@ -28,12 +28,15 @@ const TOAST_WIDTH: f32 = 390.0;
 /// Time a toast takes to slide in or out.
 const SLIDE_DURATION: Duration = Duration::from_millis(180);
 const SLIDE_DISTANCE: f32 = 40.0;
+/// The resume notice of a video, shown inside the viewer.
+pub(super) const RESUME_TOAST_KEY: &str = "resume-video";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ToastKind {
     Info,
     Success,
     Error,
+    Warning,
     Update,
 }
 
@@ -43,6 +46,7 @@ pub(super) enum ToastAction {
     RetryStage,
     ViewUpdate,
     ManageCache,
+    OpenLogs,
     UndoDistribution,
     InstallFfmpeg,
     ReviewCompression(i64),
@@ -56,6 +60,7 @@ impl ToastAction {
             Self::RetryLibrary | Self::RetryStage => nexa_util::i18n::text("Повторить"),
             Self::ViewUpdate => nexa_util::i18n::text("К обновлению"),
             Self::ManageCache => nexa_util::i18n::text("Кэш"),
+            Self::OpenLogs => nexa_util::i18n::text("Журналы"),
             Self::UndoDistribution => nexa_util::i18n::text("Отменить"),
             Self::InstallFfmpeg => nexa_util::i18n::text("Установить"),
             Self::ReviewCompression(_) => nexa_util::i18n::text("Результат"),
@@ -266,6 +271,18 @@ impl Gallery {
         self.toasts.push(ToastKind::Error, message);
     }
 
+    /// The catalog could not be opened, so the collections stay empty.
+    pub(super) fn toast_catalog_failed(&mut self) {
+        self.toasts.push_keyed(
+            "catalog-failed",
+            ToastKind::Error,
+            nexa_util::i18n::text("Не удалось открыть каталог"),
+            Some(nexa_util::i18n::text("Проверьте журналы в «Настройки» → «Данные».").to_owned()),
+            Some(ToastAction::OpenLogs),
+            true,
+        );
+    }
+
     pub(super) fn toast_notice(&mut self, message: impl Into<String>) {
         self.toasts.push(ToastKind::Info, message);
     }
@@ -414,108 +431,137 @@ impl Gallery {
             .children(sync)
             .children(waiting)
             .children(preparing)
-            .children(self.toasts.items.iter().map(|toast| {
-                let id = toast.id;
-                let (name, color) = match toast.kind {
-                    ToastKind::Info => ("info", Role::Accent),
-                    ToastKind::Success => ("circle-check", Role::Success),
-                    ToastKind::Error => ("circle-x", Role::Danger),
-                    ToastKind::Update => ("download", Role::Accent),
-                };
-                let group: SharedString = format!("toast-{id}").into();
+            .children(
+                self.toasts
+                    .items
+                    .iter()
+                    .filter(|toast| toast.key != Some(RESUME_TOAST_KEY))
+                    .map(|toast| self.stacked_toast(toast, cx)),
+            )
+    }
 
-                let lifetime = (!toast.persistent).then(|| life_bar(toast, self.toasts.paused));
+    /// The viewer covers the stack; its own notice sits at the top right so
+    /// that the video controls stay clear.
+    pub(super) fn viewer_notice(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let toast = self
+            .toasts
+            .items
+            .iter()
+            .find(|toast| toast.key == Some(RESUME_TOAST_KEY))?;
 
-                let card = toast_card(("toast", id as usize))
-                    .group(group.clone())
-                    .children(lifetime.flatten())
-                    .child(mark(icon(name).size(px(18.0)).text_color(paint(color))))
-                    .child(toast_content(&toast.message, toast.description.clone()))
-                    .children(toast.action.map(|action| {
-                        toast_action(("toast-action", id as usize), action.label()).on_click(
-                            cx.listener(move |this, _, window, cx| {
-                                if !this.toasts.contains(id) {
-                                    return;
+        Some(
+            div()
+                .absolute()
+                .top(px(12.0))
+                .right(px(20.0))
+                .w(px(TOAST_WIDTH))
+                .child(self.stacked_toast(toast, cx)),
+        )
+    }
+
+    fn stacked_toast(&self, toast: &Toast, cx: &mut Context<Self>) -> AnyElement {
+        let id = toast.id;
+        let (name, color) = match toast.kind {
+            ToastKind::Info => ("info", Role::Accent),
+            ToastKind::Success => ("circle-check", Role::Success),
+            ToastKind::Error => ("circle-x", Role::Danger),
+            ToastKind::Warning => ("triangle-alert", Role::Warning),
+            ToastKind::Update => ("download", Role::Accent),
+        };
+        let group: SharedString = format!("toast-{id}").into();
+
+        let lifetime = (!toast.persistent).then(|| life_bar(toast, self.toasts.paused));
+
+        let card = toast_card(("toast", id as usize))
+            .group(group.clone())
+            .children(lifetime.flatten())
+            .child(mark(icon(name).size(px(18.0)).text_color(paint(color))))
+            .child(toast_content(&toast.message, toast.description.clone()))
+            .children(toast.action.map(|action| {
+                toast_action(("toast-action", id as usize), action.label()).on_click(cx.listener(
+                    move |this, _, window, cx| {
+                        if !this.toasts.contains(id) {
+                            return;
+                        }
+                        // Taken first: dismissing settles an unused offer.
+                        let undo = (action == ToastAction::UndoDistribution)
+                            .then(|| this.distribution_undo.take())
+                            .flatten();
+                        this.toasts.dismiss(id);
+                        match action {
+                            ToastAction::RetryLibrary => this.retry_library(cx),
+                            ToastAction::RetryStage => this.retry_stage(cx),
+                            ToastAction::ViewUpdate => {
+                                this.open_settings_at(UPDATES_SECTION, window, cx)
+                            }
+                            ToastAction::ManageCache => {
+                                this.open_settings_at(DATA_SECTION, window, cx)
+                            }
+                            ToastAction::OpenLogs => this.settings_open_logs(cx),
+                            ToastAction::UndoDistribution => {
+                                if let Some((_, snapshot)) = undo {
+                                    this.undo_distribution(snapshot, cx);
                                 }
-                                // Taken first: dismissing settles an unused offer.
-                                let undo = (action == ToastAction::UndoDistribution)
-                                    .then(|| this.distribution_undo.take())
-                                    .flatten();
+                            }
+                            ToastAction::InstallFfmpeg => {
+                                this.ffmpeg_install(window, cx);
+                            }
+                            ToastAction::ReviewCompression(id) => {
+                                this.open_review(id, cx);
+                            }
+                            ToastAction::RestartVideo(key) => this.restart_video(key, cx),
+                        }
+                        this.settle_distribution_undo(cx);
+                        cx.notify();
+                    },
+                ))
+            }))
+            .child(
+                // `.toast-dismiss`: revealed while the card is hovered. The
+                // outer layer is an opaque disc so the card, its border and
+                // the glyph mark underneath never show through the button.
+                div()
+                    .absolute()
+                    .top(px(-5.0))
+                    .left(px(-5.0))
+                    .size(px(22.0))
+                    .rounded_full()
+                    .bg(paint(Role::Shell))
+                    .opacity(0.0)
+                    // The disc reaches 5 px outside the card, where the card's
+                    // group is not hovered; the disc must stay visible there.
+                    .hover(|style| style.opacity(1.0))
+                    .group_hover(group, |style| style.opacity(1.0))
+                    .child(
+                        div()
+                            .id(("toast-close", id as usize))
+                            .size_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_full()
+                            .border_1()
+                            .border_color(paint(Role::LineStrong))
+                            // Lighter than the card (which uses SurfaceRaised), so
+                            // the button reads as a solid control, not a cut-out.
+                            .bg(paint(Role::SurfaceHover))
+                            .text_color(paint(Role::Text))
+                            .cursor_pointer()
+                            .hover(|style| {
+                                style
+                                    .bg(paint(Role::AccentSoftStrong))
+                                    .text_color(paint(Role::TextAccent))
+                            })
+                            .child(icon("close").size(px(14.0)))
+                            .on_click(cx.listener(move |this, _, _, cx| {
                                 this.toasts.dismiss(id);
-                                match action {
-                                    ToastAction::RetryLibrary => this.retry_library(cx),
-                                    ToastAction::RetryStage => this.retry_stage(cx),
-                                    ToastAction::ViewUpdate => {
-                                        this.open_settings_at(UPDATES_SECTION, window, cx)
-                                    }
-                                    ToastAction::ManageCache => {
-                                        this.open_settings_at(DATA_SECTION, window, cx)
-                                    }
-                                    ToastAction::UndoDistribution => {
-                                        if let Some((_, snapshot)) = undo {
-                                            this.undo_distribution(snapshot, cx);
-                                        }
-                                    }
-                                    ToastAction::InstallFfmpeg => {
-                                        this.ffmpeg_install(window, cx);
-                                    }
-                                    ToastAction::ReviewCompression(id) => {
-                                        this.open_review(id, cx);
-                                    }
-                                    ToastAction::RestartVideo(key) => this.restart_video(key, cx),
-                                }
                                 this.settle_distribution_undo(cx);
                                 cx.notify();
-                            }),
-                        )
-                    }))
-                    .child(
-                        // `.toast-dismiss`: revealed while the card is hovered. The
-                        // outer layer is an opaque disc so the card, its border and
-                        // the glyph mark underneath never show through the button.
-                        div()
-                            .absolute()
-                            .top(px(-5.0))
-                            .left(px(-5.0))
-                            .size(px(22.0))
-                            .rounded_full()
-                            .bg(paint(Role::Shell))
-                            .opacity(0.0)
-                            // The disc reaches 5 px outside the card, where the card's
-                            // group is not hovered; the disc must stay visible there.
-                            .hover(|style| style.opacity(1.0))
-                            .group_hover(group, |style| style.opacity(1.0))
-                            .child(
-                                div()
-                                    .id(("toast-close", id as usize))
-                                    .size_full()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded_full()
-                                    .border_1()
-                                    .border_color(paint(Role::LineStrong))
-                                    // Lighter than the card (which uses SurfaceRaised), so
-                                    // the button reads as a solid control, not a cut-out.
-                                    .bg(paint(Role::SurfaceHover))
-                                    .text_color(paint(Role::Text))
-                                    .cursor_pointer()
-                                    .hover(|style| {
-                                        style
-                                            .bg(paint(Role::AccentSoftStrong))
-                                            .text_color(paint(Role::TextAccent))
-                                    })
-                                    .child(icon("close").size(px(14.0)))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.toasts.dismiss(id);
-                                        this.settle_distribution_undo(cx);
-                                        cx.notify();
-                                    })),
-                            ),
-                    );
+                            })),
+                    ),
+            );
 
-                slide(card, id, toast.leaving.is_some())
-            }))
+        slide(card, id, toast.leaving.is_some())
     }
 
     /// `file-indexing` operation card.
@@ -573,20 +619,43 @@ impl Gallery {
     /// Operation card of the background thumbnail preparation.
     fn preparation_toast(&self, progress: Progress, cx: &mut Context<Self>) -> Stateful<Div> {
         let counts = format!("{} / {}", progress.done, progress.total);
-        let detail = if self.preparation.paused {
-            format!(
-                "{} · {counts}",
-                nexa_util::i18n::text("Пауза на время других задач")
-            )
-        } else {
-            counts
-        };
         let value = progress.done as f32 / progress.total.max(1) as f32;
+        let paused = self.preparation.paused;
+        let note = paused
+            .then(|| description(nexa_util::i18n::text("Пауза на время других задач").to_owned()));
+        let glyph = if paused {
+            icon("pause")
+                .size(px(18.0))
+                .text_color(paint(Role::Accent))
+                .into_any_element()
+        } else {
+            spinner("preparation-spinner", Role::Accent).into_any_element()
+        };
+        let title = div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(toast_content(
+                nexa_util::i18n::text("Подготовка миниатюр"),
+                None,
+            ))
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .font_family("Consolas")
+                    .text_size(px(nexa_appearance::text::CAPTION))
+                    .text_color(paint(Role::Muted))
+                    .child(counts),
+            );
 
         toast_card("toast-preparation")
-            .child(mark(spinner("preparation-spinner", Role::Accent)))
+            .child(mark(glyph))
             .child(
-                toast_content(nexa_util::i18n::text("Подготовка миниатюр"), Some(detail))
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(title)
+                    .children(note)
                     .child(self::progress("preparation-progress", Some(value))),
             )
             .child(
@@ -841,8 +910,13 @@ fn progress(id: &'static str, value: Option<f32>) -> Div {
                 .h_full()
                 .w(relative(value.clamp(0.0, 1.0)))
                 .rounded(px(3.0))
-                .bg(paint(Role::Accent)),
+                .bg(gpui::linear_gradient(
+                    90.0,
+                    gpui::linear_color_stop(paint(Role::AccentFill), 0.0),
+                    gpui::linear_color_stop(paint(Role::Accent), 1.0),
+                )),
         ),
+
         None => track.child(
             div()
                 .absolute()

@@ -17,6 +17,7 @@ macro_rules! icon {
 // Nexa's own icon set: every glyph the application and the gpui-component
 // widgets it uses request. No third-party icon bundle is embedded.
 const ICONS: &[(&str, &[u8])] = &[
+    icon!("arrow-down"),
     icon!("arrow-left"),
     icon!("arrow-right"),
     icon!("arrow-up"),
@@ -48,6 +49,7 @@ const ICONS: &[(&str, &[u8])] = &[
     icon!("files"),
     icon!("film"),
     icon!("folder"),
+    icon!("funnel"),
     icon!("folder-input"),
     icon!("git-branch"),
     icon!("glasses"),
@@ -93,6 +95,7 @@ const ICONS: &[(&str, &[u8])] = &[
     icon!("rotate-ccw"),
     icon!("scan"),
     icon!("search"),
+    icon!("sliders-horizontal"),
     icon!("settings"),
     icon!("share-2"),
     icon!("sort-ascending"),

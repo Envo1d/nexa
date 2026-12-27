@@ -4,7 +4,10 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use crate::facets::{Facets, label_seconds};
+use crate::{
+    columns::ColumnFilters,
+    facets::{Facets, label_seconds},
+};
 
 /// Records in the demo catalog.
 pub(super) const DEMO_COUNT: usize = 480;
@@ -23,6 +26,12 @@ pub enum SortMode {
     SmallestFirst,
     LongestFirst,
     ShortestFirst,
+    ArtistAscending,
+    ArtistDescending,
+    CopyrightAscending,
+    CopyrightDescending,
+    HighestResolution,
+    LowestResolution,
     /// A shuffle that stays the same for one seed, across pages and reloads.
     Random(u32),
 }
@@ -67,6 +76,12 @@ impl SortMode {
             Self::SmallestFirst => nexa_util::i18n::text("Сначала маленькие"),
             Self::LongestFirst => nexa_util::i18n::text("Сначала длинные"),
             Self::ShortestFirst => nexa_util::i18n::text("Сначала короткие"),
+            Self::ArtistAscending => nexa_util::i18n::text("По автору А → Я"),
+            Self::ArtistDescending => nexa_util::i18n::text("По автору Я → А"),
+            Self::CopyrightAscending => nexa_util::i18n::text("По произведению А → Я"),
+            Self::CopyrightDescending => nexa_util::i18n::text("По произведению Я → А"),
+            Self::HighestResolution => nexa_util::i18n::text("Сначала высокое разрешение"),
+            Self::LowestResolution => nexa_util::i18n::text("Сначала низкое разрешение"),
             Self::Random(_) => nexa_util::i18n::text("Случайный порядок"),
         }
     }
@@ -79,7 +94,6 @@ pub struct BrowseFilter {
     pub images_only: bool,
     pub gifs_only: bool,
     pub favorites_only: bool,
-    pub tagged_only: bool,
     pub sort: SortMode,
     pub facets: Facets,
 }
@@ -88,6 +102,16 @@ pub fn browse_with_counts(
     entries: &[Entry],
     query: &str,
     filter: BrowseFilter,
+) -> (Vec<usize>, [usize; 4]) {
+    browse_with_columns(entries, query, filter, &ColumnFilters::default())
+}
+
+/// The same with the name filters of the Library table columns.
+pub fn browse_with_columns(
+    entries: &[Entry],
+    query: &str,
+    filter: BrowseFilter,
+    columns: &ColumnFilters,
 ) -> (Vec<usize>, [usize; 4]) {
     let filename_prefixes = filter.path_search.then(|| {
         let query = normalized_path_query(query);
@@ -111,9 +135,8 @@ pub fn browse_with_counts(
     visible.retain(|&index| {
         let entry = &entries[index];
         let favorite_matches = !filter.favorites_only || entry.favorite;
-        let tags_match = !filter.tagged_only || !entry.tags.is_empty();
 
-        favorite_matches && tags_match && filter.facets.matches(entry, now)
+        favorite_matches && filter.facets.matches(entry, now) && columns.matches(entry)
     });
     let videos = visible
         .iter()
@@ -159,6 +182,29 @@ pub fn browse_with_counts(
                 entries[right].duration.as_deref().and_then(label_seconds),
                 filter.sort == SortMode::LongestFirst,
             ),
+            SortMode::ArtistAscending | SortMode::ArtistDescending => known_first(
+                entries[left]
+                    .details
+                    .artist
+                    .as_deref()
+                    .map(nexa_util::naming::name_key),
+                entries[right]
+                    .details
+                    .artist
+                    .as_deref()
+                    .map(nexa_util::naming::name_key),
+                filter.sort == SortMode::ArtistDescending,
+            ),
+            SortMode::CopyrightAscending | SortMode::CopyrightDescending => known_first(
+                first_copyright(&entries[left]),
+                first_copyright(&entries[right]),
+                filter.sort == SortMode::CopyrightDescending,
+            ),
+            SortMode::HighestResolution | SortMode::LowestResolution => known_first(
+                pixels(&entries[left]),
+                pixels(&entries[right]),
+                filter.sort == SortMode::HighestResolution,
+            ),
             SortMode::Random(seed) => {
                 shuffle_rank(left as u64, seed).cmp(&shuffle_rank(right as u64, seed))
             }
@@ -179,6 +225,22 @@ pub fn browse_with_counts(
     });
 
     (visible, counts)
+}
+
+fn first_copyright(entry: &Entry) -> Option<String> {
+    entry
+        .details
+        .copyrights
+        .iter()
+        .map(|name| nexa_util::naming::name_key(name))
+        .min()
+}
+
+fn pixels(entry: &Entry) -> Option<u64> {
+    entry
+        .details
+        .resolution
+        .map(|(width, height)| u64::from(width) * u64::from(height))
 }
 
 /// Whether the entry is an animated-image file, which has its own type filter

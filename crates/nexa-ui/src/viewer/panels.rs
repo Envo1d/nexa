@@ -312,8 +312,10 @@ impl Gallery {
                         ("F", nexa_util::i18n::text("Во весь экран")),
                     ]);
                 }
+                if !self.stage {
+                    rows.push(("S", nexa_util::i18n::text("Слайд-шоу")));
+                }
                 rows.extend([
-                    ("S", nexa_util::i18n::text("Слайд-шоу")),
                     ("I", nexa_util::i18n::text("Сведения")),
                     ("Del", nexa_util::i18n::text("Удалить")),
                     ("Esc", nexa_util::i18n::text("Закрыть панель или просмотр")),

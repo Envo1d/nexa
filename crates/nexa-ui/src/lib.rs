@@ -210,13 +210,19 @@ pub struct Gallery {
     images_only: bool,
     gifs_only: bool,
     favorites_only: bool,
-    tagged_only: bool,
-    hide_untagged: bool,
     show_previews: bool,
     list_mode: bool,
     sort: catalog::SortMode,
     facets: nexa_catalog::facets::Facets,
     facets_open: bool,
+    /// The catalog could not be opened at startup.
+    catalog_failed: bool,
+    /// Name filters of the Library table columns.
+    column_filters: nexa_catalog::columns::ColumnFilters,
+    column_menu: Option<collection::ColumnMenu>,
+    heading_focus: collection::HeadingFocus,
+    /// The press that closed the column menu began on its own button.
+    column_menu_closing: bool,
     slideshow: Option<viewer::Slideshow>,
     /// Seconds an image stays on screen in a slideshow.
     slideshow_interval: u64,
@@ -533,13 +539,16 @@ impl Gallery {
             images_only: false,
             gifs_only: false,
             favorites_only: false,
-            tagged_only: false,
-            hide_untagged: false,
             show_previews: true,
             list_mode: false,
             sort: catalog::SortMode::Newest,
             facets: Default::default(),
             facets_open: false,
+            catalog_failed: false,
+            column_filters: Default::default(),
+            column_menu: None,
+            heading_focus: collection::HeadingFocus::new(cx),
+            column_menu_closing: false,
             slideshow: None,
             slideshow_interval: viewer::DEFAULT_INTERVAL,
             sort_open: false,
@@ -637,7 +646,7 @@ impl Gallery {
         let layout = layout::CollectionLayout::new(self.collection_width, self.list_mode);
         let offset = f32::from(self.scroll.0.borrow().base_handle.offset().y);
         let previous = std::mem::take(&mut self.visible);
-        let (visible, type_counts) = catalog::browse_with_counts(
+        let (visible, type_counts) = catalog::browse_with_columns(
             &self.entries,
             &self.collection_query(),
             catalog::BrowseFilter {
@@ -646,10 +655,10 @@ impl Gallery {
                 images_only: self.images_only,
                 gifs_only: self.gifs_only,
                 favorites_only: !self.stage && self.favorites_only,
-                tagged_only: !self.stage && self.untagged_filter_active(),
                 sort: self.sort,
                 facets: self.facets,
             },
+            &self.table_filters(),
         );
         let scroll_row = if scroll == Some(false) {
             collection::preserved_scroll_row(
@@ -901,8 +910,13 @@ impl Render for Gallery {
             return nexa_appearance::in_dark(|| self.viewer_workspace(window, cx))
                 .into_any_element();
         }
+        let narrow_toolbar =
+            f32::from(window.viewport_size().width) < toolbar::NARROW_TOOLBAR_BELOW;
         let content = {
-            let list = self.list_mode && !self.visible.is_empty();
+            // A table filtered to nothing keeps the headers that filtered it.
+            let filtered = !self.stage && self.active_filters() > 0;
+            let list = self.list_mode
+                && (!self.visible.is_empty() || filtered || self.column_menu.is_some());
 
             div()
                 .flex()
@@ -915,7 +929,7 @@ impl Render for Gallery {
                         .border_color(paint(LINE))
                         .bg(nexa_appearance::pane(SURFACE))
                         .overflow_hidden()
-                        .child(self.list_header())
+                        .child(self.list_header(window, cx))
                 })
                 .child(self.collection(window, cx))
                 .into_any_element()
@@ -924,6 +938,7 @@ impl Render for Gallery {
         div()
             .key_context("NexaGallery")
             .on_action(cx.listener(|this, _: &NextFocus, window, cx| {
+                this.dismiss_column_menu(window, cx);
                 if this.settings.workflow.modal {
                     this.settings_modal_tab(false, window, cx);
                 } else if this.file_operation.is_some() && !this.viewer {
@@ -933,6 +948,7 @@ impl Render for Gallery {
                 }
             }))
             .on_action(cx.listener(|this, _: &PreviousFocus, window, cx| {
+                this.dismiss_column_menu(window, cx);
                 if this.settings.workflow.modal {
                     this.settings_modal_tab(true, window, cx);
                 } else if this.file_operation.is_some() && !this.viewer {
@@ -976,6 +992,10 @@ impl Render for Gallery {
                 }
             }))
             .on_action(cx.listener(|this, _: &CloseDetails, window, cx| {
+                // The column menu is the innermost layer.
+                if this.dismiss_column_menu(window, cx) {
+                    return;
+                }
                 if this.compression_dialog_open() {
                     this.close_compression(cx);
                     return;
@@ -1098,7 +1118,7 @@ impl Render for Gallery {
                                                 .when(self.stage && !self.viewer, |view| {
                                                     view.px_4()
                                                 })
-                                                .child(self.toolbar(cx)),
+                                                .child(self.toolbar(narrow_toolbar, cx)),
                                         )
                                     })
                                     .relative()

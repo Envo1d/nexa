@@ -1,29 +1,34 @@
 ## Highlights
 
-This release helps you find and watch your files, with new filters and a slideshow, and makes Nexa lighter on the disk at startup.
+This release turns the list view into a table you sort and filter from its column headings, and gives the whole interface a refresh.
 
-- **Find the right files:** filter by orientation, resolution, video length, date and format.
-- **Watch without hands:** play the selected files or the current view as a slideshow.
-- **Pick up where you left off:** longer videos continue from where you stopped.
-- **Starts sooner:** the window opens while the catalog is still loading.
+- **Sort and filter in place:** click a column heading to sort, or its funnel to filter.
+- **See what is filtered:** every active filter is shown under the toolbar and can be removed with one click.
+- **Room in smaller windows:** toolbar buttons shrink to icons when the window is narrow.
 
 ## Added
 
-- **Filters** in the Library and Stage: orientation, resolution, video length, date modified and several formats at once.
-- New sorting by size, by video length and in **Random order**. Choose Random again to reshuffle.
-- Excluding in the Library search: type `-name` to hide files with that tag or other name.
-- **Slideshow** from the toolbar or with S in the viewer. Images stay for 3, 5, 10 or 20 seconds, videos play to the end, and Space pauses on an image.
-- Videos of a minute or longer continue where you left them. **Start over** in the notification or Home plays from the beginning.
-- A **Cache limit** setting for thumbnails, from 256 MB to 10 GB.
-- **Prepare thumbnails in advance** (off by default): Nexa makes missing thumbnails in the background, pauses while you need the disk and shows when the cache is almost full.
-- F switches an image to fullscreen.
+- Sorting in the list view by author, work and resolution, besides name, size and date.
+- Filtering in the list view by author, work and tags, with search and file counts, including files that have none.
+- Filtering in the list view by file size: under 10 MB, 10–100 MB, 100 MB–1 GB, or 1 GB or more.
+- Keyboard control of the column headings and their menus: Tab, Enter, arrow keys and Escape.
+- A clear message when the selected filters match no files, with a **Reset filters** button.
+- A **Logs** button in the notification shown when the catalog cannot be opened.
+
+## Fixed
+
+- The notification about a resumed video, with its **Start over** button, was not visible in the viewer.
+- With filters that matched nothing, the Library could say it was empty.
+- The slideshow buttons in the viewer had misleading tooltips.
 
 ## Changed
 
-- The window appears right away and shows "Opening the catalog…" until your files are ready.
-- Automatic scanning and disk synchronization at startup wait until the thumbnails on screen have loaded, or 15 seconds at most.
+- In the Library list view the column headings replace the **Filters** button and the sort menu. The grid and Incoming keep them.
+- Incoming no longer offers a slideshow.
+- The **Hide untagged** button was removed. To pick files by tag, or files without tags, use the **Tags** column in the list view.
+- New look for the toolbar, the filters and sort menus, the slideshow controls, background task notifications and the thumbnail cache settings.
+- The scan button in Incoming matches the other toolbar buttons.
 
 ## Notes
 
-- Installed copies update through the usual signed update. Settings, the catalog and your data carry over.
-- If you change the cache limit or turn on advance preparation and then go back to an older version, that version starts with default settings.
+- Installed copies update through the usual signed update. Settings, the catalog and your data carry over unchanged.

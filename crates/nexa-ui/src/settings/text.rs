@@ -72,9 +72,6 @@ pub(super) fn text(key: &str) -> &'static str {
         "checkNow" => nexa_util::i18n::text("Проверить"),
         "chooseDirectoryError" => nexa_util::i18n::text("Не удалось выбрать папку: {error}"),
         "clearCache" => nexa_util::i18n::text("Очистить кэш"),
-        "clearDescription" => nexa_util::i18n::text(
-            "Удалить миниатюры из кэша. При необходимости они будут созданы заново.",
-        ),
         "copyrightDescription" => {
             nexa_util::i18n::text("Первое по алфавиту произведение становится папкой.")
         }

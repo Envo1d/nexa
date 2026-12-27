@@ -51,6 +51,17 @@ pub(super) fn sized_icon_button(
         _ => "",
     };
 
+    glyph_button(id, name, label, active, size)
+}
+
+/// A header button whose tooltip is not the usual one of its glyph.
+pub(super) fn glyph_button(
+    id: impl Into<gpui::ElementId>,
+    name: &'static str,
+    label: &'static str,
+    active: bool,
+    size: f32,
+) -> motion::MotionDiv {
     motion::button(id)
         .keyboard_focus(true)
         .size(px(36.0))
@@ -344,6 +355,8 @@ impl Gallery {
             body = body.child(self.video_diagnostics(cx));
         }
         body = body.children(self.slideshow_bar(cx));
+        body = body.children(self.viewer_notice(cx));
+
         if let Some(error) = self
             .viewer_state
             .save_error
@@ -519,14 +532,14 @@ impl Gallery {
                     )
                 }),
             )
-            .child(
-                icon_button("viewer-slideshow", "play", self.slideshow.is_some()).on_click(
-                    cx.listener(|this, _, window, cx| {
+            .when(!self.stage, |view| {
+                view.child(self.viewer_slideshow_button().on_click(cx.listener(
+                    |this, _, window, cx| {
                         this.toggle_slideshow(window, cx);
                         this.viewer_state.focus.focus(window, cx);
-                    }),
-                ),
-            )
+                    },
+                )))
+            })
             .child(
                 icon_button("viewer-external", "external-link", false)
                     .when(entry.demo, |view| {

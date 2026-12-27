@@ -565,7 +565,7 @@ impl Gallery {
                 self.library_type_counts
             };
         } else {
-            (self.visible, self.type_counts) = nexa_catalog::catalog::browse_with_counts(
+            (self.visible, self.type_counts) = nexa_catalog::catalog::browse_with_columns(
                 &self.entries,
                 &self.collection_query(),
                 nexa_catalog::catalog::BrowseFilter {
@@ -574,10 +574,10 @@ impl Gallery {
                     images_only: self.images_only,
                     gifs_only: self.gifs_only,
                     favorites_only: !self.stage && self.favorites_only,
-                    tagged_only: !self.stage && self.untagged_filter_active(),
                     sort: self.sort,
                     facets: self.facets,
                 },
+                &self.table_filters(),
             );
         }
         self.reload_stale_page(cx);

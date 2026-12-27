@@ -19,6 +19,7 @@ use rusqlite::{Connection, OpenFlags, params, params_from_iter, types::Value};
 use crate::{
     catalog::{Entry, EntryDetails, SortMode, shuffle_factors},
     category::Category,
+    columns::{Column, ColumnFilters, NO_VALUE},
     facets::Facets,
 };
 use nexa_platform::config::{Config, Mode, Paths};
@@ -84,20 +85,20 @@ pub struct BrowseQuery {
     pub search: String,
     pub kind: Kind,
     pub sort: SortMode,
-    pub tagged: bool,
     pub facets: Facets,
+    pub columns: ColumnFilters,
 }
 
 impl BrowseQuery {
     /// Stable signature used by the UI to skip redundant catalog requests.
     pub fn signature(&self, config: &Config) -> String {
         format!(
-            "{:?}\u{1f}{:?}\u{1f}{:?}\u{1f}{:?}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}",
+            "{:?}\u{1f}{:?}\u{1f}{:?}\u{1f}{:?}\u{1f}{:?}\u{1f}{}\u{1f}{}\u{1f}{}",
             self.scope,
             self.kind,
             self.sort,
             self.facets,
-            self.tagged,
+            self.columns,
             self.search.trim(),
             config.library_path.as_deref().unwrap_or_default(),
             config.staging_path.as_deref().unwrap_or_default(),
@@ -446,7 +447,7 @@ fn browse_with(
     );
     let filtered = base.filtered(query);
     // Like Stage, the type buttons count every active filter (scope, metadata
-    // search, tagged) except the type filter itself, so they always describe
+    // search) except the type filter itself, so they always describe
     // what each button would show.
     let counted = base.filtered(&BrowseQuery {
         kind: Kind::All,
@@ -490,6 +491,76 @@ fn browse_with(
     })
 }
 
+/// The names offered by a column filter with the number of Library files that
+/// have each, most used first. Files without a value come last, under
+/// [`crate::columns::NO_VALUE`].
+pub fn column_values(
+    paths: &Paths,
+    config: &Config,
+    scope: Scope,
+    column: Column,
+) -> Result<Vec<(String, usize)>, String> {
+    let connection = open_read(paths)?;
+
+    column_values_with(&connection, config, scope, column)
+}
+
+fn column_values_with(
+    connection: &Connection,
+    config: &Config,
+    scope: Scope,
+    column: Column,
+) -> Result<Vec<(String, usize)>, String> {
+    let Some(root) = root_key(config.library_path.as_deref()) else {
+        return Ok(Vec::new());
+    };
+
+    let staging_prefix = config.staging_path.as_deref().and_then(stage_prefix);
+    let base = Base::new(&root, staging_prefix.as_deref(), scope == Scope::Favorites);
+    let (joins, missing) = match column {
+        Column::Artist => ("JOIN artists d ON d.id=m.artist_id", "m.artist_id IS NULL"),
+        Column::Copyright => (
+            "JOIN media_copyrights l ON l.media_id=m.id JOIN copyrights d ON d.id=l.copyright_id",
+            "NOT EXISTS(SELECT 1 FROM media_copyrights l WHERE l.media_id=m.id)",
+        ),
+        Column::Tag => (
+            "JOIN media_tags l ON l.media_id=m.id JOIN tags d ON d.id=l.tag_id",
+            "NOT EXISTS(SELECT 1 FROM media_tags l WHERE l.media_id=m.id)",
+        ),
+    };
+    let sql = format!(
+        "SELECT d.name,count(*) c{MEDIA_FROM}{joins}{} GROUP BY d.id ORDER BY c DESC,d.name_key",
+        base.sql,
+    );
+    let mut statement = connection
+        .prepare(&sql)
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map(params_from_iter(base.values.iter()), |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                usize::try_from(row.get::<_, i64>(1)?).unwrap_or(0),
+            ))
+        })
+        .map_err(|error| error.to_string())?;
+    let mut values = rows
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| error.to_string())?;
+
+    let without: i64 = connection
+        .query_row(
+            &format!("SELECT count(*){MEDIA_FROM}{} AND {missing}", base.sql),
+            params_from_iter(base.values.iter()),
+            |row| row.get(0),
+        )
+        .map_err(|error| error.to_string())?;
+    if without > 0 {
+        values.push((NO_VALUE.to_owned(), usize::try_from(without).unwrap_or(0)));
+    }
+
+    Ok(values)
+}
+
 /// Animated GIF files are images with a `.gif` extension.
 const GIF_PREDICATE: &str = "lower(m.relative_path) LIKE '%.gif'";
 
@@ -509,6 +580,18 @@ fn order_by(sort: SortMode) -> Cow<'static, str> {
         SortMode::SmallestFirst => "m.size_bytes ASC NULLS LAST,m.id ASC",
         SortMode::LongestFirst => "v.duration_ms DESC NULLS LAST,m.id ASC",
         SortMode::ShortestFirst => "v.duration_ms ASC NULLS LAST,m.id ASC",
+        SortMode::ArtistAscending => "a.name_key ASC NULLS LAST,m.id ASC",
+        SortMode::ArtistDescending => "a.name_key DESC NULLS LAST,m.id ASC",
+        SortMode::CopyrightAscending => concat!(
+            "(SELECT min(c.name_key) FROM media_copyrights l JOIN copyrights c ",
+            "ON c.id=l.copyright_id WHERE l.media_id=m.id) ASC NULLS LAST,m.id ASC",
+        ),
+        SortMode::CopyrightDescending => concat!(
+            "(SELECT min(c.name_key) FROM media_copyrights l JOIN copyrights c ",
+            "ON c.id=l.copyright_id WHERE l.media_id=m.id) DESC NULLS LAST,m.id ASC",
+        ),
+        SortMode::HighestResolution => "m.width*m.height DESC NULLS LAST,m.id ASC",
+        SortMode::LowestResolution => "m.width*m.height ASC NULLS LAST,m.id ASC",
         SortMode::Random(seed) => {
             let (factor, offset) = shuffle_factors(seed);
             let mixed = format!("((m.id%2147483647*{factor}+{offset})%2147483647)");
@@ -579,12 +662,6 @@ impl Base {
             }
         }
 
-        if query.tagged {
-            filtered
-                .sql
-                .push_str(" AND EXISTS(SELECT 1 FROM media_tags WHERE media_id=m.id)");
-        }
-
         for value in query
             .search
             .split(';')
@@ -595,6 +672,9 @@ impl Base {
         }
 
         filtered.sql.push_str(&query.facets.sql(SystemTime::now()));
+        query
+            .columns
+            .push_sql(&mut filtered.sql, &mut filtered.values);
 
         filtered
     }
@@ -1454,6 +1534,7 @@ mod tests {
 
     use super::{BrowseQuery, Kind, Scope, StageQuery, format_duration};
     use crate::catalog::SortMode;
+    use crate::columns::{Column, NO_VALUE};
     use crate::facets::{Facets, Orientation};
     use nexa_platform::config::{Config, Mode, Paths};
 
@@ -1626,8 +1707,40 @@ mod tests {
         let page = super::browse(&paths, &config, &filtered, 0, 100).unwrap();
         assert_eq!((page.total, page.type_counts), (1, [1, 0, 1, 0]));
 
+        let names_of =
+            |column| super::column_values(&paths, &config, Scope::Gallery, column).unwrap();
+        assert_eq!(
+            names_of(Column::Tag),
+            [("Tagged".to_owned(), 1), (NO_VALUE.to_owned(), 2)]
+        );
+        assert_eq!(names_of(Column::Artist), [("Aster".to_owned(), 3)]);
+
+        let mut untagged = query("", SortMode::Oldest, Facets::default());
+        untagged.columns.toggle(Column::Tag, NO_VALUE);
+        assert_eq!(names(&paths, &config, &untagged), ["b.mp4", "c.jpg"]);
+
+        // Values of one column add up; different columns narrow each other.
+        untagged.columns.toggle(Column::Tag, "Tagged");
+        assert_eq!(names(&paths, &config, &untagged).len(), 3);
+        untagged.columns.toggle(Column::Artist, "Nobody");
+        assert!(names(&paths, &config, &untagged).is_empty());
+
+        // Every table order is accepted and keeps the whole selection.
+        for sort in [
+            SortMode::ArtistAscending,
+            SortMode::ArtistDescending,
+            SortMode::CopyrightAscending,
+            SortMode::CopyrightDescending,
+            SortMode::HighestResolution,
+            SortMode::LowestResolution,
+        ] {
+            let ordered = query("", sort, Facets::default());
+            assert_eq!(names(&paths, &config, &ordered).len(), 3);
+        }
+
         let mut videos = Facets::default();
         videos.toggle_format(6);
+
         let filtered = query("", SortMode::Oldest, videos);
         assert_eq!(names(&paths, &config, &filtered), ["b.mp4"]);
 
@@ -2056,19 +2169,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(searched.total, 3);
-
-        let tagged = super::browse(
-            &paths,
-            &config,
-            &BrowseQuery {
-                tagged: true,
-                ..Default::default()
-            },
-            0,
-            10,
-        )
-        .unwrap();
-        assert_eq!(tagged.total, 3);
 
         super::set_favorite(&paths, 1, true).unwrap();
         let favorites = super::browse(

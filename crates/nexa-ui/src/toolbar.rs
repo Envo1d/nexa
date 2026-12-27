@@ -13,6 +13,51 @@ use nexa_library::{indexing::SourceKind, taxonomy::Category};
 /// Filters shown inside the field before they collapse into "+N".
 const VISIBLE_CHIPS: usize = 2;
 
+/// Window width below which toolbar actions drop their labels.
+pub(crate) const NARROW_TOOLBAR_BELOW: f32 = 1100.0;
+
+/// A toolbar action: a quiet 36 px button that lights up while in use. A narrow
+/// toolbar shows only the icon and keeps the label as its tooltip.
+pub(crate) fn toolbar_button(
+    id: &'static str,
+    name: &'static str,
+    label: &str,
+    lit: bool,
+    narrow: bool,
+) -> motion::MotionDiv {
+    let glyph = icon(name).size(px(16.0)).into_any_element();
+
+    toolbar_action(id, glyph, label, lit, narrow)
+}
+
+/// The same button with a prepared glyph, such as a turning one.
+fn toolbar_action(
+    id: &'static str,
+    glyph: gpui::AnyElement,
+    label: &str,
+    lit: bool,
+    narrow: bool,
+) -> motion::MotionDiv {
+    let tooltip = label.to_owned();
+
+    crate::controls::button(id, "")
+        .bg(if lit {
+            paint(Role::AccentSoft)
+        } else {
+            nexa_appearance::clear()
+        })
+        .border_color(nexa_appearance::clear())
+        .text_color(paint(if lit { Role::Accent } else { MUTED }))
+        .hover_colors(Some(paint(Role::SurfaceHover).into()), None, None)
+        .child(glyph)
+        .when(!narrow, |view| view.child(label.to_owned()))
+        .when(narrow, |view| {
+            view.w(px(36.0)).px(px(0.0)).tooltip(move |window, cx| {
+                gpui_component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
+            })
+        })
+}
+
 impl Gallery {
     pub(super) fn search_box(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let chips: Vec<String> = if self.stage {
@@ -110,7 +155,19 @@ impl Gallery {
             .iter()
             .find(|record| nexa_util::naming::name_key(&record.name) == key)
             .map(|record| record.category);
+        // A leading hyphen excludes, unless a name itself is spelled with it.
+        let literal = self
+            .search_suggestions
+            .catalog
+            .records
+            .iter()
+            .any(|record| {
+                nexa_util::naming::name_key(&record.name) == nexa_util::naming::name_key(&term)
+            });
+        let excluded = term.strip_prefix('-').filter(|_| !literal);
+        let shown = excluded.map_or_else(|| term.clone(), |name| format!("−{name}"));
         let name = match category {
+            _ if excluded.is_some() => "minus",
             Some(Category::Copyright) => "copyright",
             Some(Category::Artist) => "artist",
             Some(Category::Character) => "person",
@@ -119,7 +176,7 @@ impl Gallery {
 
         crate::controls::chip(("search-chip", position), true)
             .child(icon(name).size(px(14.0)))
-            .child(term)
+            .child(shown)
             .child(icon("close").size(px(12.0)))
             .on_click(cx.listener(move |this, _, _, cx| this.remove_search_term(position, cx)))
     }
@@ -198,16 +255,18 @@ impl Gallery {
         .with_priority(40)
     }
 
-    pub(super) fn toolbar(&self, cx: &mut Context<Self>) -> Div {
-        let untagged_hidden = self.untagged_filter_active();
+    pub(super) fn toolbar(&self, narrow: bool, cx: &mut Context<Self>) -> Div {
+        // In the Library table the column headers sort and filter.
+        let table = self.list_mode && !self.stage;
+        let images_label = if narrow {
+            nexa_util::i18n::text("Фото")
+        } else {
+            nexa_util::i18n::text("Изображения")
+        };
 
-        div()
+        let row = div()
             .flex()
-            .flex_wrap()
             .items_center()
-            .flex_shrink_0()
-            .pt(px(4.0))
-            .pb(px(12.0))
             .gap(px(8.0))
             .child(
                 type_chip(
@@ -242,7 +301,7 @@ impl Gallery {
             .child(
                 type_chip(
                     "images",
-                    nexa_util::i18n::text("Изображения"),
+                    images_label,
                     "image",
                     self.type_counts[2],
                     self.images_only,
@@ -270,31 +329,29 @@ impl Gallery {
                 })),
             )
             .child(div().flex_1())
-            .when(!self.stage && !self.favorites_only, |view| {
+            .when(self.stage, |view| view.child(self.scan_button(narrow, cx)))
+            // Incoming is a queue to sort through, so it offers no slideshow.
+            .when(!self.stage, |view| {
                 view.child(
-                    crate::controls::chip("hide-untagged", untagged_hidden)
-                        .child(icon("tag").size(px(14.0)))
-                        .child(nexa_util::i18n::text("Скрыть без тегов"))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.tagged_only = false;
-                            this.hide_untagged = !untagged_hidden;
-                            this.refilter(true, cx);
-                        })),
+                    toolbar_button(
+                        "start-slideshow",
+                        "play",
+                        nexa_util::i18n::text("Слайд-шоу"),
+                        false,
+                        narrow,
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| this.start_slideshow(window, cx))),
                 )
             })
-            .when(self.stage, |view| view.child(self.scan_button(cx)))
-            .child(
-                crate::controls::chip("start-slideshow", false)
-                    .child(icon("play").size(px(14.0)))
-                    .child(nexa_util::i18n::text("Слайд-шоу"))
-                    .on_click(cx.listener(|this, _, window, cx| this.start_slideshow(window, cx))),
-            )
-            .child(self.facets_select(cx))
-            .child(self.sort_select(cx))
+            .when(!table, |view| {
+                view.child(self.facets_select(narrow, cx))
+                    .child(self.sort_select(narrow, cx))
+            })
             .child(
                 view_button("grid", "grid", !self.list_mode).on_click(cx.listener(
                     |this, _, _, cx| {
                         this.list_mode = false;
+                        this.close_column_menu();
                         this.marquee = None;
                         this.scroll.scroll_to_item(0, gpui::ScrollStrategy::Top);
                         cx.notify();
@@ -305,6 +362,8 @@ impl Gallery {
                 view_button("list", "list", self.list_mode).on_click(cx.listener(
                     |this, _, _, cx| {
                         this.list_mode = true;
+                        this.facets_open = false;
+                        this.sort_open = false;
                         this.marquee = None;
                         this.scroll.scroll_to_item(0, gpui::ScrollStrategy::Top);
                         cx.notify();
@@ -321,22 +380,31 @@ impl Gallery {
                         cx.notify();
                     },
                 )),
-            )
+            );
+
+        div()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .pt(px(4.0))
+            .pb(px(12.0))
+            .gap(px(8.0))
+            .child(row)
+            .children(self.filter_strip(cx))
     }
 }
 
 impl Gallery {
-    fn scan_button(&self, cx: &mut Context<Self>) -> motion::MotionDiv {
+    fn scan_button(&self, narrow: bool, cx: &mut Context<Self>) -> motion::MotionDiv {
         let running = self.settings.scan.running;
         let (name, label) = if running {
             ("loader", nexa_util::i18n::text("Сканирование…"))
         } else {
             ("scan", nexa_util::i18n::text("Сканировать"))
         };
+        let glyph = scan_icon(name, running);
 
-        crate::controls::button("toolbar-scan", "")
-            .child(scan_icon(name, running))
-            .child(label.to_owned())
+        toolbar_action("toolbar-scan", glyph, label, false, narrow)
             .when(running, |view| view.opacity(0.6).cursor_default())
             .on_click(cx.listener(|this, _, _, cx| this.settings_scan(SourceKind::Stage, cx)))
     }

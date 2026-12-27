@@ -186,7 +186,7 @@ impl Gallery {
 
         self.toasts.push_keyed(
             "preparation-full",
-            ToastKind::Info,
+            ToastKind::Warning,
             message,
             Some(detail),
             Some(ToastAction::ManageCache),

@@ -46,7 +46,6 @@ const THEMES: [&str; nexa_appearance::THEMES] = [
 #[derive(Clone, Copy)]
 pub(super) enum SettingsAction {
     OpenLogs,
-    ClearCache,
 }
 
 pub(super) struct Settings {
@@ -298,7 +297,7 @@ impl Gallery {
         cx.notify();
     }
 
-    fn settings_open_logs(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn settings_open_logs(&mut self, cx: &mut Context<Self>) {
         if self.dialog_open {
             return;
         }

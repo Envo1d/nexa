@@ -308,10 +308,10 @@ impl Gallery {
                 }))
             });
 
-        row(false)
+        div()
+            .flex()
             .flex_col()
-            .items_start()
-            .gap(px(10.0))
+            .gap(px(12.0))
             .child(label("cacheLimitTitle", "cacheLimit"))
             .child(div().flex().flex_wrap().gap(px(6.0)).children(choices))
     }
@@ -332,10 +332,16 @@ impl Gallery {
                 }
             },
             |usage| {
-                let value = format!("{:.2}", usage.bytes as f64 / 1_048_576.0);
+                let value = format!("{:.1}", usage.bytes as f64 / 1_048_576.0);
                 let value = value.trim_end_matches('0').trim_end_matches('.');
-                nexa_util::i18n::text("{value} МБ / {limit}")
-                    .replace("{value}", value)
+                let value = if nexa_util::i18n::english() {
+                    value.to_owned()
+                } else {
+                    value.replace('.', ",")
+                };
+
+                nexa_util::i18n::text("Занято {value} МБ из {limit}.")
+                    .replace("{value}", &value)
                     .replace("{limit}", &limit)
             },
         );
@@ -355,54 +361,57 @@ impl Gallery {
             Role::Accent
         };
 
-        panel()
-            .child(
-                div()
-                    .p(px(16.0))
-                    .border_b_1()
-                    .border_color(paint(LINE))
-                    .flex()
-                    .flex_col()
-                    .gap(px(10.0))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(12.0))
-                            .child(label("thumbnailCache", hint))
-                            .child(
-                                div()
-                                    .text_size(px(nexa_appearance::text::BODY))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(usage_label),
-                            ),
-                    )
-                    .child(track(fraction, fill)),
-            )
-            .child(self.settings_cache_limit_row(locked, cx))
-            .child(self.settings_toggle(
+        let clear_label = if self.settings.cache_clearing {
+            "clearingCache"
+        } else {
+            "clearCache"
+        };
+        let clear = action("settings-cache-clear", clear_label, Some("trash"))
+            .when(locked || self.settings.cache_clearing, |view| {
+                view.opacity(0.35).cursor_default()
+            })
+            .on_click(cx.listener(|this, _, _, cx| {
+                if this.dialog_open {
+                    return;
+                }
+                this.settings_clear_cache(cx)
+            }));
+        let title = div()
+            .flex()
+            .items_center()
+            .gap(px(12.0))
+            .child(label("thumbnailCache", hint).child(small(usage_label)))
+            .child(clear);
+        // The toggle is a settings row of its own; the card already pads it.
+        let preparation = self
+            .settings_toggle(
                 5,
                 "thumbnailPregeneration",
                 "thumbnailPregenerationDescription",
-                false,
+                true,
                 locked,
                 cx,
-            ))
-            .child(self.settings_action_row(
-                "clearCache",
-                text("clearDescription"),
-                if self.settings.cache_clearing {
-                    "clearingCache"
-                } else {
-                    "clearCache"
-                },
-                SettingsAction::ClearCache,
-                locked || self.settings.cache_clearing,
-                cx,
-            ))
-            .when_some(self.settings.cache_message.clone(), |card, message| {
-                card.child(div().px(px(16.0)).pb(px(16.0)).child(small(message)))
-            })
+            )
+            .p(px(0.0));
+        let divider = || div().h(px(1.0)).bg(paint(LINE));
+
+        panel().child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(12.0))
+                .px(px(16.0))
+                .py(px(14.0))
+                .child(title)
+                .child(track(fraction, fill))
+                .child(divider())
+                .child(self.settings_cache_limit_row(locked, cx))
+                .child(divider())
+                .child(preparation)
+                .when_some(self.settings.cache_message.clone(), |card, message| {
+                    card.child(small(message))
+                }),
+        )
     }
 
     pub(super) fn settings_catalog_card(&self, cx: &mut Context<Self>) -> Div {

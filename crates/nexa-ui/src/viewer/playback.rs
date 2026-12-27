@@ -7,13 +7,12 @@ use nexa_platform::config::TrackMemory;
 
 use crate::{
     Gallery,
-    toasts::{ToastAction, ToastKind},
+    toasts::{RESUME_TOAST_KEY, ToastAction, ToastKind},
 };
 
 /// How far playback moves before the position is written again, so that
 /// closing Nexa loses little.
 const SAVE_STEP: Duration = Duration::from_secs(10);
-const TOAST_KEY: &str = "resume-video";
 
 impl Gallery {
     fn playing_file_key(&self) -> Option<u64> {
@@ -44,7 +43,7 @@ impl Gallery {
         let message = nexa_util::i18n::text("Продолжено с {time}")
             .replace("{time}", &super::video::time(position.as_secs_f64()));
         self.toasts.push_keyed(
-            TOAST_KEY,
+            RESUME_TOAST_KEY,
             ToastKind::Info,
             message,
             None,

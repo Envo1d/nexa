@@ -16,6 +16,16 @@ fn action(id: &'static str, name: &'static str, label: &str) -> motion::MotionDi
 }
 
 fn state(name: &'static str, title: &str, note: String, actions: Vec<motion::MotionDiv>) -> Div {
+    state_in(Role::Accent, name, title, note, actions)
+}
+
+fn state_in(
+    tone: Role,
+    name: &'static str,
+    title: &str,
+    note: String,
+    actions: Vec<motion::MotionDiv>,
+) -> Div {
     div()
         .absolute()
         .inset_0()
@@ -26,7 +36,7 @@ fn state(name: &'static str, title: &str, note: String, actions: Vec<motion::Mot
         .justify_center()
         .gap(px(12.0))
         .text_center()
-        .child(icon(name).size(px(48.0)).text_color(paint(Role::Accent)))
+        .child(icon(name).size(px(48.0)).text_color(paint(tone)))
         .child(
             div()
                 .text_size(px(20.0))
@@ -93,16 +103,26 @@ impl Gallery {
 
             return state("loader", title, note.to_owned(), Vec::new());
         }
+        if self.catalog_failed && !self.stage {
+            return state_in(
+                Role::Muted,
+                "folder",
+                nexa_util::i18n::text("Библиотека пуста"),
+                nexa_util::i18n::text("Каталог не открылся, поэтому файлов не видно.").to_owned(),
+                Vec::new(),
+            );
+        }
         if self.first_run() {
             return self.first_run_state(cx);
         }
 
-        let filtered = !self.collection_query().trim().is_empty()
-            || self.videos_only
-            || self.images_only
-            || self.gifs_only
-            || self.untagged_filter_active();
-        if filtered {
+        let searched = !self.collection_query().trim().is_empty();
+        if !searched && self.active_filters() > 0 {
+            return self.filtered_empty_state(cx);
+        }
+
+        let narrowed = searched || self.videos_only || self.images_only || self.gifs_only;
+        if narrowed {
             return self.search_empty_state(cx);
         }
         if self.stage {
@@ -160,6 +180,24 @@ impl Gallery {
             )
             .to_owned(),
             vec![choose, settings],
+        )
+    }
+
+    /// Nothing matches the technical and column filters; nothing was searched.
+    fn filtered_empty_state(&self, cx: &mut Context<Self>) -> Div {
+        let reset = controls::primary(action(
+            "empty-reset-filters",
+            "reset",
+            nexa_util::i18n::text("Сбросить фильтры"),
+        ))
+        .on_click(cx.listener(|this, _, _, cx| this.clear_filters(cx)));
+
+        state_in(
+            Role::Muted,
+            "search",
+            nexa_util::i18n::text("Ничего не найдено"),
+            nexa_util::i18n::text("Под выбранные фильтры не подходит ни один файл.").to_owned(),
+            vec![reset],
         )
     }
 

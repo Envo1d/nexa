@@ -202,24 +202,10 @@ fn browsing_combines_filters_sorts_dates_and_reflects_favorite_removal() {
     entries[0].tags.push("Nature".into());
     entries[1].tags.push("Nature".into());
     assert_eq!(browse(&entries, "", BrowseFilter::default()), vec![2, 1, 0]);
-    assert_eq!(
-        browse(
-            &entries,
-            "",
-            BrowseFilter {
-                facets: Default::default(),
-                tagged_only: true,
-                sort: SortMode::Oldest,
-                ..Default::default()
-            }
-        ),
-        vec![0, 1]
-    );
     let favorites = || BrowseFilter {
         facets: Default::default(),
         favorites_only: true,
         images_only: true,
-        tagged_only: true,
         ..Default::default()
     };
     assert_eq!(browse(&entries, "nature", favorites()), vec![0]);

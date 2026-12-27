@@ -8,7 +8,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui::{AnyElement, Context, FontWeight, ObjectFit, Window, div, img, prelude::*, px};
+use gpui::{
+    Animation, AnimationExt, AnyElement, Context, FontWeight, ObjectFit, Transformation, Window,
+    div, img, percentage, prelude::*, px,
+};
 use nexa_appearance::{Role, paint, text};
 use nexa_catalog::catalog_db::Snapshot;
 
@@ -148,8 +151,10 @@ impl Gallery {
         self.entries = snapshot.library;
         self.visible = (0..self.entries.len()).collect();
 
-        if let Some(error) = snapshot.error {
-            self.toast_error(error);
+        self.catalog_failed = snapshot.error.is_some();
+        if self.catalog_failed {
+            // The cause is already in the logs; the card says where to look.
+            self.toast_catalog_failed();
         }
 
         self.refresh_search_catalog();
@@ -291,12 +296,32 @@ impl Gallery {
                     .flex_col()
                     .items_center()
                     .justify_center()
-                    .gap(px(12.0))
+                    .gap(px(14.0))
                     .text_center()
                     .child(
-                        icon("loader")
-                            .size(px(48.0))
-                            .text_color(paint(Role::Accent)),
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(96.0))
+                            .rounded(px(24.0))
+                            .border_1()
+                            .border_color(paint(Role::Line))
+                            .bg(paint(Role::Surface))
+                            .child(
+                                icon("loader")
+                                    .size(px(48.0))
+                                    .text_color(paint(Role::Accent))
+                                    .with_animation(
+                                        "opening-spinner",
+                                        Animation::new(Duration::from_millis(1200)).repeat(),
+                                        |icon, delta| {
+                                            icon.transform(Transformation::rotate(percentage(
+                                                delta,
+                                            )))
+                                        },
+                                    ),
+                            ),
                     )
                     .child(
                         div()

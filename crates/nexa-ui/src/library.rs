@@ -14,11 +14,6 @@ use nexa_catalog::catalog::SortMode;
 use nexa_catalog::catalog_db::{self, BrowseQuery, Kind, PAGE_SIZE, Scope};
 
 impl Gallery {
-    /// The "Hide untagged" filter exists only on Main; Favorites has no such control.
-    pub(super) fn untagged_filter_active(&self) -> bool {
-        !self.favorites_only && (self.tagged_only || self.hide_untagged)
-    }
-
     pub(super) fn library_query(&self) -> BrowseQuery {
         BrowseQuery {
             scope: if self.favorites_only {
@@ -38,7 +33,16 @@ impl Gallery {
             },
             sort: self.sort,
             facets: self.facets,
-            tagged: self.untagged_filter_active(),
+            columns: self.table_filters(),
+        }
+    }
+
+    /// The column filters, which only the Library table offers.
+    pub(super) fn table_filters(&self) -> nexa_catalog::columns::ColumnFilters {
+        if self.stage {
+            Default::default()
+        } else {
+            self.column_filters.clone()
         }
     }
 
@@ -379,9 +383,8 @@ impl Gallery {
         self.videos_only = false;
         self.images_only = false;
         self.gifs_only = false;
-        self.tagged_only = false;
-        self.hide_untagged = false;
         self.facets = Default::default();
+        self.column_filters = Default::default();
         if !self.stage {
             self.sort = SortMode::Newest;
         }

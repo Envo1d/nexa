@@ -7,7 +7,10 @@ use nexa_appearance::{Role, paint, tint};
 
 use nexa_catalog::catalog::SortMode;
 
-use super::{ACCENT, Gallery, MUTED, TEXT, shell::icon};
+use super::{ACCENT, Gallery, TEXT, shell::icon, toolbar::toolbar_button};
+
+/// Menu positions that start a new group.
+const GROUP_STARTS: [usize; 2] = [4, 8];
 
 const MODES: [SortMode; 9] = [
     SortMode::Newest,
@@ -41,12 +44,13 @@ fn chosen(item: SortMode) -> SortMode {
 }
 
 impl Gallery {
-    pub(super) fn sort_select(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn sort_select(&self, narrow: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let gallery = cx.weak_entity();
         let open_gallery = gallery.clone();
 
         Popover::new("collection-sort")
             .appearance(false)
+            .anchor(gpui::Anchor::TopRight)
             .open(self.sort_open)
             .on_open_change(move |open, window, cx| {
                 let _ = open_gallery.update(cx, |this, cx| {
@@ -68,6 +72,7 @@ impl Gallery {
                 sort: self.sort,
                 open: self.sort_open,
                 focus: self.sort_focus.clone(),
+                narrow,
             })
             // Popover adds a 4px anchor offset; the wanted gap is 6px.
             .pt(px(2.0))
@@ -87,16 +92,16 @@ impl Gallery {
                     .track_focus(&state.focus_handle(cx))
                     .flex()
                     .flex_col()
-                    .w(px(190.0))
-                    .p(px(5.0))
-                    .rounded(px(9.0))
+                    .w(px(214.0))
+                    .p(px(6.0))
+                    .rounded(px(nexa_appearance::radius::MD))
                     .border_1()
-                    .border_color(paint(Role::AccentLine))
+                    .border_color(paint(Role::LineStrong))
                     .bg(paint(Role::SurfaceRaised))
                     .shadow(vec![BoxShadow {
-                        color: tint(Role::Shadow, 0x80).into(),
-                        offset: point(px(0.0), px(10.0)),
-                        blur_radius: px(28.0),
+                        color: tint(Role::Shadow, 0x8c).into(),
+                        offset: point(px(0.0), px(20.0)),
+                        blur_radius: px(56.0),
                         spread_radius: px(0.0),
                         inset: false,
                     }])
@@ -141,30 +146,32 @@ impl Gallery {
                         let hover_gallery = gallery.clone();
                         let click_gallery = gallery.clone();
 
-                        div()
+                        let chosen_here = same_item(mode, selected);
+                        let mark = div()
+                            .flex()
+                            .flex_shrink_0()
+                            .w(px(16.0))
+                            .text_color(paint(ACCENT))
+                            .when(chosen_here, |view| view.child(icon("check").size(px(16.0))));
+                        let item = div()
                             .id(("sort-option", index))
                             .flex()
                             .items_center()
-                            .justify_between()
-                            .gap(px(6.0))
-                            .px(px(7.0))
-                            .py(px(9.0))
-                            .rounded(px(5.0))
-                            .text_size(px(nexa_appearance::text::CAPTION))
-                            .line_height(px(15.0))
-                            .text_color(paint(if same_item(mode, selected) {
-                                ACCENT
-                            } else {
-                                TEXT
-                            }))
-                            .when(index == active, |view| view.bg(paint(Role::AccentSoft)))
+                            .gap(px(10.0))
+                            .h(px(32.0))
+                            .flex_shrink_0()
+                            .px(px(10.0))
+                            .rounded(px(6.0))
+                            .text_size(px(nexa_appearance::text::SMALL))
+                            .text_color(paint(TEXT))
+                            .when(index == active, |view| view.bg(paint(Role::SurfaceHover)))
+                            .when(chosen_here, |view| view.bg(paint(Role::AccentSoft)))
                             .cursor_pointer()
+                            .child(mark)
                             .child(mode.label())
-                            .when(same_item(mode, selected), |view| {
-                                view.child(
-                                    gpui_component::Icon::new(gpui_component::IconName::Check)
-                                        .size(px(14.0)),
-                                )
+                            .when(matches!(mode, SortMode::Random(_)), |view| {
+                                view.child(div().flex_1())
+                                    .child(icon("repeat").size(px(14.0)))
                             })
                             .on_hover(move |hovered, _, cx| {
                                 if !hovered {
@@ -184,7 +191,15 @@ impl Gallery {
                                     this.refilter(true, cx);
                                 });
                                 state.dismiss(window, cx);
-                            }))
+                            }));
+
+                        div()
+                            .flex()
+                            .flex_col()
+                            .when(GROUP_STARTS.contains(&index), |view| {
+                                view.child(div().h(px(1.0)).my(px(4.0)).bg(paint(Role::Line)))
+                            })
+                            .child(item)
                     }))
                     .map(|menu| super::motion::menu_in(menu, "sort-entrance", 0.0))
             })
@@ -197,6 +212,7 @@ struct SortTrigger {
     sort: SortMode,
     open: bool,
     focus: gpui::FocusHandle,
+    narrow: bool,
 }
 
 impl Selectable for SortTrigger {
@@ -212,46 +228,36 @@ impl Selectable for SortTrigger {
 
 impl RenderOnce for SortTrigger {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        super::motion::button("sort-trigger")
-            .track_focus(&self.focus)
-            .tab_index(0)
-            .flex()
-            .items_center()
-            .justify_center()
-            .h(px(36.0))
-            .px(px(14.0))
-            .gap(px(8.0))
-            .border_1()
-            .border_color(if self.open {
-                paint(ACCENT)
-            } else {
-                nexa_appearance::clear()
-            })
-            .rounded(px(nexa_appearance::radius::MD))
-            .text_color(paint(MUTED))
-            .text_size(px(nexa_appearance::text::SMALL))
-            .font_weight(gpui::FontWeight::SEMIBOLD)
-            .line_height(px(16.0))
-            .whitespace_nowrap()
-            .cursor_pointer()
-            .hover_colors(Some(paint(Role::SurfaceHover).into()), None, None)
-            .child(icon("arrow-up-down").size(px(16.0)))
-            .child(self.sort.label())
-            .on_key_down(move |event, _, cx| {
-                if matches!(
-                    event.keystroke.key.as_str(),
-                    "enter" | "space" | "up" | "down"
-                ) {
-                    let _ = self.gallery.update(cx, |this, cx| {
-                        this.sort_open = true;
-                        this.sort_active = MODES
-                            .iter()
-                            .position(|mode| same_item(*mode, this.sort))
-                            .unwrap_or(0);
-                        cx.notify();
-                    });
-                    cx.stop_propagation();
-                }
-            })
+        let label = if self.narrow {
+            nexa_util::i18n::text("Сортировка")
+        } else {
+            self.sort.label()
+        };
+
+        toolbar_button(
+            "sort-trigger",
+            "arrow-up-down",
+            label,
+            self.open,
+            self.narrow,
+        )
+        .track_focus(&self.focus)
+        .tab_index(0)
+        .on_key_down(move |event, _, cx| {
+            if matches!(
+                event.keystroke.key.as_str(),
+                "enter" | "space" | "up" | "down"
+            ) {
+                let _ = self.gallery.update(cx, |this, cx| {
+                    this.sort_open = true;
+                    this.sort_active = MODES
+                        .iter()
+                        .position(|mode| same_item(*mode, this.sort))
+                        .unwrap_or(0);
+                    cx.notify();
+                });
+                cx.stop_propagation();
+            }
+        })
     }
 }

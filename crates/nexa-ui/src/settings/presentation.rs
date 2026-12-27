@@ -135,7 +135,7 @@ impl Gallery {
         last: bool,
         locked: bool,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> gpui::Stateful<Div> {
         row(last)
             .id(("settings-toggle", index))
             .cursor_pointer()
@@ -200,7 +200,6 @@ impl Gallery {
     ) -> Div {
         let name = match operation {
             SettingsAction::OpenLogs => "folder",
-            SettingsAction::ClearCache => "trash",
         };
         row(true).child(described(text(title), description)).child(
             action(button, button, Some(name))
@@ -211,7 +210,6 @@ impl Gallery {
                     }
                     match operation {
                         SettingsAction::OpenLogs => this.settings_open_logs(cx),
-                        SettingsAction::ClearCache => this.settings_clear_cache(cx),
                     }
                 })),
         )

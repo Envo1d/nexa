@@ -10,8 +10,11 @@ use super::{ACCENT, Gallery, MUTED, TEXT, shell::icon};
 
 mod card;
 mod empty;
+mod header;
 mod list;
 pub(crate) mod placeholder;
+
+pub(crate) use header::{ColumnMenu, HeadingFocus};
 
 const BACK_TO_TOP_SIZE: f32 = 40.0;
 const BACK_TO_TOP_RIGHT: f32 = 22.0;

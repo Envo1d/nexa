@@ -62,6 +62,32 @@ impl Age {
     }
 }
 
+/// File size ranges; a megabyte is 1,048,576 bytes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FileSize {
+    #[default]
+    Any,
+    Under10Mb,
+    To100Mb,
+    To1Gb,
+    Larger,
+}
+
+impl FileSize {
+    /// Lowest size included and lowest size excluded.
+    fn bounds(self) -> Option<(u64, u64)> {
+        const MB: u64 = 1024 * 1024;
+
+        match self {
+            Self::Any => None,
+            Self::Under10Mb => Some((0, 10 * MB)),
+            Self::To100Mb => Some((10 * MB, 100 * MB)),
+            Self::To1Gb => Some((100 * MB, 1024 * MB)),
+            Self::Larger => Some((1024 * MB, i64::MAX as u64)),
+        }
+    }
+}
+
 /// Format groups offered as filters, with the extensions of each.
 pub const FORMATS: [(&str, &[&str]); 11] = [
     ("JPEG", &["jpg", "jpeg"]),
@@ -83,6 +109,7 @@ pub struct Facets {
     pub resolution: Resolution,
     pub length: Length,
     pub age: Age,
+    pub size: FileSize,
     /// Bit per [`FORMATS`] group; none set means any format.
     formats: u16,
 }
@@ -102,6 +129,7 @@ impl Facets {
             + usize::from(self.resolution != Resolution::Any)
             + usize::from(self.length != Length::Any)
             + usize::from(self.age != Age::Any)
+            + usize::from(self.size != FileSize::Any)
             + usize::from(self.formats != 0)
     }
 
@@ -143,6 +171,12 @@ impl Facets {
             }
             Length::Longer => " AND m.kind='video' AND v.duration_ms>=1200000",
         });
+
+        if let Some((from, below)) = self.size.bounds() {
+            sql.push_str(&format!(
+                " AND m.size_bytes>={from} AND m.size_bytes<{below}"
+            ));
+        }
 
         if let Some(cutoff) = self.age.cutoff(now) {
             let millis = cutoff
@@ -202,7 +236,14 @@ impl Facets {
                 .extensions()
                 .any(|extension| entry.extension.eq_ignore_ascii_case(extension));
 
-        orientation && resolution && length && age && format
+        let bytes = self.size.bounds().is_none_or(|(from, below)| {
+            entry
+                .details
+                .size
+                .is_some_and(|size| (from..below).contains(&size))
+        });
+
+        orientation && resolution && length && age && bytes && format
     }
 }
 
