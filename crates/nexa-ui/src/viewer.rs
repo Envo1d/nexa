@@ -22,6 +22,7 @@ mod presentation;
 mod reload;
 mod slideshow;
 mod speed;
+mod system_media;
 mod tracks;
 mod video;
 mod view_mode;
@@ -103,6 +104,7 @@ pub(super) struct Viewer {
     camera_moves: u64,
     /// Where the open video was last recorded to be.
     saved_position: Duration,
+    system_media: system_media::SystemMedia,
     subscriptions: Vec<Subscription>,
     tag_focused: bool,
     tag_active: Option<usize>,
@@ -175,6 +177,7 @@ impl Viewer {
             fov_bounds: Default::default(),
             camera_moves: 0,
             saved_position: Duration::ZERO,
+            system_media: Default::default(),
             subscriptions: Vec::new(),
             tag_focused: false,
             tag_active: None,
@@ -329,6 +332,7 @@ impl Gallery {
         };
 
         retire_players(vec![player], cx);
+        self.system_media_released(cx);
     }
 
     pub(super) fn open_viewer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -381,6 +385,7 @@ impl Gallery {
                 self.slide_past_error(cx);
             } else {
                 let path = entry.path.clone();
+                self.prepare_system_media(window, cx);
                 player::open(self, path, cx);
             }
         } else {
@@ -445,6 +450,7 @@ impl Gallery {
             .subscriptions
             .push(cx.observe(&player, |this, _, cx| {
                 this.track_playback(cx);
+                this.sync_system_media(cx);
                 cx.notify();
             }));
         let window = self.viewer_state.window;
@@ -523,6 +529,7 @@ impl Gallery {
             },
         ));
         self.player = Some(player);
+        self.show_system_media(cx);
     }
 
     fn fail_video(&mut self, cx: &mut Context<Self>) {
@@ -535,6 +542,7 @@ impl Gallery {
             tracing::error!(operation = "media_viewer", "Video playback failed");
         }
         self.slide_past_error(cx);
+        self.settle_system_media(cx);
         cx.notify();
     }
 

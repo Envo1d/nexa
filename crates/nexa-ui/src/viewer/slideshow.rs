@@ -25,6 +25,17 @@ pub(crate) struct Slideshow {
     choosing_interval: bool,
 }
 
+impl Slideshow {
+    pub(super) fn paused(&self) -> bool {
+        self.paused
+    }
+
+    /// The files of a slideshow over a selection.
+    pub(super) fn files(&self) -> Option<&[PathBuf]> {
+        self.files.as_deref()
+    }
+}
+
 /// The position after `current`, starting over at the end.
 pub(super) fn following(order: &[usize], current: Option<usize>) -> Option<usize> {
     let next = order
